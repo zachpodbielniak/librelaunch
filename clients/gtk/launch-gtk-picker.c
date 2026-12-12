@@ -163,6 +163,15 @@ launch_selected(
 	item = gtk_single_selection_get_selected_item(picker->selection);
 	if (item == NULL)
 		return;
+	/* a running instance tracks sessions: hand the launch over and go */
+	if (launch_control_forward_launch(launch_item_get_id(item), NULL, FALSE, NULL, NULL, &error))
+	{
+		gtk_window_close(picker->window);
+		return;
+	}
+	if (!g_error_matches(error, LAUNCH_ERROR, LAUNCH_ERROR_NO_INSTANCE))
+		g_warning("picker: the running instance refused the launch: %s", error->message);
+	g_clear_error(&error);
 	if (launch_service_launch(picker->service, item, NULL, &error) == NULL)
 	{
 		g_printerr("librelaunch: %s\n", error->message);

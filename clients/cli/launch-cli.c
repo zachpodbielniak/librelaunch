@@ -287,48 +287,14 @@ cli_format_time(
 	return g_date_time_format(when, "%Y-%m-%d %H:%M");
 }
 
-/* one item as a JSON object */
 JsonNode *
 cli_item_to_json(
 	CliContext *cli,
 	LaunchItem *item
 ){
-	g_autoptr(JsonBuilder) builder = NULL;
-	const gchar * const *tags;
-	guint i;
-
+	/* the shared JSON form: the same fields as the control socket and MCP */
 	(void)cli;
-	builder = json_builder_new();
-	json_builder_begin_object(builder);
-#define STR(key, value) json_builder_set_member_name(builder, key); json_builder_add_string_value(builder, value);
-#define INT(key, value) json_builder_set_member_name(builder, key); json_builder_add_int_value(builder, value);
-#define BOOL(key, value) json_builder_set_member_name(builder, key); json_builder_add_boolean_value(builder, value);
-	STR("id", launch_item_get_id(item))
-	STR("title", launch_item_get_title(item))
-	STR("kind", launch_enum_to_nick(LAUNCH_TYPE_ITEM_KIND, launch_item_get_kind(item)))
-	STR("provider", launch_item_get_provider(item))
-	STR("provider_ref", launch_item_get_provider_ref(item))
-	STR("icon", launch_item_get_icon(item))
-	STR("description", launch_item_get_description(item))
-	BOOL("favorite", launch_item_get_favorite(item))
-	BOOL("hidden", launch_item_get_hidden(item))
-	INT("rating", launch_item_get_rating(item))
-	STR("status", launch_enum_to_nick(LAUNCH_TYPE_ITEM_STATUS, launch_item_get_status(item)))
-	INT("added", launch_item_get_added(item))
-	INT("last_played", launch_item_get_last_played(item))
-	INT("playtime", launch_item_get_playtime(item))
-	INT("launch_count", launch_item_get_launch_count(item))
-#undef STR
-#undef INT
-#undef BOOL
-	json_builder_set_member_name(builder, "tags");
-	json_builder_begin_array(builder);
-	tags = launch_item_get_tags(item);
-	for (i = 0; tags[i] != NULL; i++)
-		json_builder_add_string_value(builder, tags[i]);
-	json_builder_end_array(builder);
-	json_builder_end_object(builder);
-	return json_builder_get_root(builder);
+	return launch_item_to_json(item);
 }
 
 void

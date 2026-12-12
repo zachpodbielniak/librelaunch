@@ -7,7 +7,7 @@
 
 Items are listed most recently played first, then by title, so the game you played last night is one =RET= away. Each row shows the item's generated monogram tile, its title, provider and tags.
 
-After a launch the window disappears at once, but the process stays until the launched program exits so its session (playtime, exit status, log) is recorded, exactly as =librelaunch launch= does. Once the control socket lands (M5) the picker will hand the launch to the primary instance instead when one is running.
+After a launch the window disappears at once, but the process stays until the launched program exits so its session (playtime, exit status, log) is recorded, exactly as =librelaunch launch= does. When a primary instance runs (the GTK client or =--daemon=), the picker hands the launch to it and closes immediately instead.
 
 * Binding it to a key
 The picker is meant for a compositor keybinding (gowl, GNOME custom shortcuts, or any compositor's spawn binding) that runs:

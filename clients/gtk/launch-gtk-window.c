@@ -236,6 +236,50 @@ select_position(
 	}
 }
 
+/**
+ * launch_gtk_window_select_item:
+ * @self: a #LaunchGtkWindow
+ * @item: an item of the library
+ *
+ * Selects @item when the current view shows it.
+ *
+ * Returns: %TRUE when it was selected
+ */
+gboolean
+launch_gtk_window_select_item(
+	LaunchGtkWindow *self,
+	LaunchItem      *item
+){
+	guint i;
+
+	g_return_val_if_fail(LAUNCH_IS_GTK_WINDOW(self), FALSE);
+	for (i = 0; i < n_visible(self); i++)
+	{
+		g_autoptr(LaunchItem) candidate = g_list_model_get_item(G_LIST_MODEL(self->selection), i);
+
+		if (candidate == item)
+		{
+			select_position(self, i);
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+/**
+ * launch_gtk_window_get_commands:
+ * @self: a #LaunchGtkWindow
+ *
+ * Returns: (transfer none): the window's command registry
+ */
+LaunchCommands *
+launch_gtk_window_get_commands(
+	LaunchGtkWindow *self
+){
+	g_return_val_if_fail(LAUNCH_IS_GTK_WINDOW(self), NULL);
+	return self->commands;
+}
+
 /* how many cards fit across the grid */
 static guint
 grid_columns(

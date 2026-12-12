@@ -134,6 +134,7 @@ One bump per landing, the highest kind it contains: a run of commits that lands 
 ## GTK4 and libadwaita
 
 The GTK frontend is `clients/gtk/` (details in `docs/clients/gtk.org`). The library grid and lists are `GtkGridView`/`GtkListView`s bound to `LaunchLibrary` (a `GListModel`); keep them model-backed views, never a box of every row. These pitfalls are carried over from the sibling GTK clients:
+- The `xvfb-run` wrapper gives the command a private `XDG_RUNTIME_DIR`, so a GTK instance under it serves a different control socket than your shell sees: export `LAUNCH_CONTROL_SOCKET` to one path for every process when testing the control socket by hand.
 
 ### Theming
 

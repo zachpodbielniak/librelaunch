@@ -23,6 +23,7 @@ struct _LaunchApp
 	LaunchLibrary          *library;
 	LaunchService          *service;
 	LaunchFrontendRegistry *frontends;
+	LaunchControlServer    *control;
 };
 
 G_DEFINE_FINAL_TYPE(LaunchApp, launch_app, G_TYPE_OBJECT)
@@ -34,6 +35,9 @@ launch_app_dispose(
 	LaunchApp *self;
 
 	self = LAUNCH_APP(object);
+	if (self->control != NULL)
+		launch_control_server_stop(self->control);
+	g_clear_object(&self->control);
 	g_clear_object(&self->frontends);
 	g_clear_object(&self->service);
 	g_clear_object(&self->library);
@@ -162,4 +166,51 @@ launch_app_get_library(
 ){
 	g_return_val_if_fail(LAUNCH_IS_APP(self), NULL);
 	return self->library;
+}
+
+/**
+ * launch_app_start_control:
+ * @self: a started #LaunchApp
+ * @error: return location for a #GError
+ *
+ * Serves the control socket and so makes this process the primary
+ * instance, unless `control.enabled` is off (then it does nothing and
+ * succeeds).  Fails with %LAUNCH_ERROR_CONFLICT when another instance is
+ * already primary: hand work to it with #LaunchControlClient.
+ *
+ * Returns: %TRUE when this process is primary or control is disabled
+ */
+gboolean
+launch_app_start_control(
+	LaunchApp  *self,
+	GError    **error
+){
+	g_return_val_if_fail(LAUNCH_IS_APP(self), FALSE);
+	g_return_val_if_fail(self->library != NULL, FALSE);
+
+	if (!self->config->control.enabled)
+		return TRUE;
+	if (self->control == NULL)
+		self->control = launch_control_server_new(self);
+	if (!launch_control_server_start(self->control, NULL, error))
+	{
+		g_clear_object(&self->control);
+		return FALSE;
+	}
+	return TRUE;
+}
+
+/**
+ * launch_app_get_control:
+ * @self: a #LaunchApp
+ *
+ * Returns: (transfer none) (nullable): the control server while this
+ *   process is the primary instance
+ */
+LaunchControlServer *
+launch_app_get_control(
+	LaunchApp *self
+){
+	g_return_val_if_fail(LAUNCH_IS_APP(self), NULL);
+	return self->control;
 }

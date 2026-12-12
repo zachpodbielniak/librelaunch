@@ -466,8 +466,27 @@ launch_and_wait(
 	gboolean     quiet
 ){
 	g_autoptr(GError) error = NULL;
+	g_autoptr(JsonObject) forwarded = NULL;
 	LaunchSession *session;
 	WaitState state;
+	gint status;
+
+	/* a running instance (GTK or --daemon) owns session tracking: hand it over */
+	status = -1;
+	if (launch_control_forward_launch(launch_item_get_id(item), profile, !detach, &forwarded, &status, &error))
+	{
+		if (!quiet)
+		{
+			g_printerr("librelaunch: launched %s through the running instance (pid %" G_GINT64_FORMAT ")\n",
+			           launch_item_get_title(item), json_object_get_int_member_with_default(forwarded, "pid", 0));
+			if (!detach)
+				g_printerr("librelaunch: %s exited with status %d\n", launch_item_get_title(item), status);
+		}
+		return CLI_OK;
+	}
+	if (!g_error_matches(error, LAUNCH_ERROR, LAUNCH_ERROR_NO_INSTANCE))
+		return cli_report(error);
+	g_clear_error(&error);
 
 	session = launch_service_launch(cli->service, item, profile, &error);
 	if (session == NULL)
@@ -546,6 +565,56 @@ verb_launch(
 		return CLI_OK;
 	}
 	return launch_and_wait(cli, item, profile, detach, quiet);
+}
+
+/*
+ * verb_stop:
+ *
+ * Running sessions live in the primary instance (GTK or --daemon), so
+ * stopping one is a request to it.
+ */
+static gint
+verb_stop(
+	CliContext  *cli,
+	gint         argc,
+	gchar      **argv
+){
+	g_autoptr(LaunchControlClient) client = NULL;
+	g_autoptr(JsonObject) params = NULL;
+	g_autoptr(JsonNode) result = NULL;
+	g_autoptr(GError) error = NULL;
+	gboolean force = FALSE;
+	LaunchItem *item;
+	gint status;
+	GOptionEntry entries[] = {
+		{ "force", 'f', 0, G_OPTION_ARG_NONE, &force, "Kill at once instead of asking it to quit", NULL },
+		{ NULL }
+	};
+
+	if (!cli_parse(verb("stop"), entries,
+	               "Stops an item's running session in the running instance (librelaunch or --daemon).\n\n"
+	               "Examples:\n  librelaunch stop 'Half-Life 2'\n  librelaunch stop hl2 --force",
+	               &argc, &argv))
+		return CLI_USAGE;
+	if (argc != 2)
+	{
+		g_printerr("librelaunch stop: name one item\n");
+		return CLI_USAGE;
+	}
+	status = CLI_OK;
+	item = cli_lookup(cli, argv[1], &status);
+	if (item == NULL)
+		return status;
+	client = launch_control_client_connect(NULL, &error);
+	if (client == NULL)
+		return cli_report(error);
+	params = json_object_new();
+	json_object_set_string_member(params, "item", launch_item_get_id(item));
+	json_object_set_boolean_member(params, "force", force);
+	result = launch_control_client_call(client, "sessions.stop", params, &error);
+	if (result == NULL)
+		return cli_report(error);
+	return CLI_OK;
 }
 
 /*
@@ -1545,6 +1614,7 @@ const CliVerb launch_cli_verbs[] = {
 	{ "show", "ITEM", "Show an item: details, profiles, notes, history", verb_show },
 	{ "launch", "ITEM", "Launch an item", verb_launch },
 	{ "pick", "", "Choose with fzf and launch", verb_pick },
+	{ "stop", "ITEM", "Stop an item's running session (needs a running instance)", verb_stop },
 	{ "scan", "[PROVIDER]", "Scan providers for items", verb_scan },
 	{ "add", "PROGRAM", "Add an item", verb_add },
 	{ "edit", "ITEM", "Change an item's fields", verb_edit },

@@ -1,0 +1,68 @@
+#+title: librelaunchctl
+#+description: Drive a running librelaunch instance from the shell, scripts, Emacs or an AI agent
+
+=librelaunchctl= talks to the primary instance (the GTK client or =librelaunch --daemon=) over the [[file:protocol.org][control socket]]. It links no librelaunch code, so it builds anywhere with GLib, json-glib and mcp-glib (=make ctl=). =man librelaunchctl= has the same reference.
+
+* Choosing the instance
+| Option | Socket |
+|--------+--------|
+| (none) | =$LAUNCH_CONTROL_SOCKET=, else =$XDG_RUNTIME_DIR/librelaunch/control.sock= |
+| =-S PATH= | that socket |
+| =-i NAME= | =$XDG_RUNTIME_DIR/librelaunch/NAME.sock= (an instance with =control.name: NAME=) |
+
+* Output
+Commands print text for people (=list= and =search= print =id<TAB>title<TAB>provider<TAB>tags=, ready for =fzf= and =cut=); =-j= prints compact JSON and =-p= indented JSON. =show= and =query= print indented JSON by default.
+
+* Commands
+| Command | Does | Method |
+|---------+------+--------|
+| =info= | the instance: pid, version, frontend, sockets | =instance.info= |
+| =methods= | every method with a description | =methods.list= |
+| =call METHOD [JSON or K=V...]= | any method; =true=, =false= and integers become JSON scalars | (any) |
+| =watch [TOPIC...]= | events, one JSON object per line, until the instance stops | =events.subscribe= |
+| =list [K=V...]= | items (=kind=, =provider=, =tag=, =favorites=true=, =limit==) | =items.list= |
+| =search TEXT= | full-text search | =items.search= |
+| =show ITEM= | an item with profiles, notes, links, metadata, sessions | =items.get= |
+| =launch ITEM [PROFILE] [--wait]= | launch; =--wait= stays until it exits and exits with its status | =launch= |
+| =stop ITEM [--force]= | stop its running session | =sessions.stop= |
+| =sessions [--history]= | running sessions, or the stored history | =sessions.list= |
+| =scan [PROVIDER]= | scan and wait for the result | =scan= |
+| =query LQL= | an LQL query | =query= |
+| =tag ITEM TAG=, =untag ITEM TAG= | tags | =tags.add=, =tags.remove= |
+| =note ITEM TEXT= | add a note | =notes.add= |
+| =config get [KEY]=, =config set KEY VALUE [--confirm]= | read or set (and save) options | =config.get=, =config.set= |
+| =ui show= | raise the window, or start one under =--daemon= | =ui.show= |
+| =run COMMAND [ARG]= | run a GTK command (=librelaunchctl call commands.list= lists them) | =commands.run= |
+| =quit= | stop a =--daemon= instance | =instance.quit= |
+| =mcp= | serve MCP on stdio, see [[file:mcp.org][MCP]] | |
+| =completion bash= | a bash completion script | |
+
+* Exit status
+| Status | Meaning |
+|--------+---------|
+| 0 | success (for =launch --wait=: the program's own status) |
+| 1 | an error |
+| 2 | usage, or invalid parameters |
+| 3 | not found (item, method, session...) |
+| 4 | conflict |
+| 6 | denied: a security option needs =--confirm= |
+| 7 | no running instance |
+
+* Recipes
+#+begin_src bash
+# launch with fzf through the running instance
+librelaunchctl list | fzf --with-nth=2.. | cut -f1 | xargs -r librelaunchctl launch
+
+# a notification when any game exits
+librelaunchctl watch session | while read -r line; do
+	[[ $(yq -p json '.type' <<< "${line}") == exited ]] && \
+		notify-send "$(yq -p json '.data.title' <<< "${line}") exited"
+done
+
+# favourite everything tagged co-op
+librelaunchctl -j list tag=co-op | yq -p json '.[].id' | \
+	xargs -I{} librelaunchctl call items.update item={} favorite=true
+
+# completion in ~/.bashrc
+eval "$(librelaunchctl completion bash)"
+#+end_src

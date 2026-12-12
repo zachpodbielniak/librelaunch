@@ -185,6 +185,7 @@ launch_commands_run(
 	const gchar     *argument,
 	GError         **error
 ){
+	g_autoptr(LaunchCommands) keep = NULL;
 	CommandEntry *entry;
 
 	g_return_val_if_fail(LAUNCH_IS_COMMANDS(self), FALSE);
@@ -195,6 +196,9 @@ launch_commands_run(
 		g_set_error(error, LAUNCH_ERROR, LAUNCH_ERROR_NOT_FOUND, "no command \"%s\"", name != NULL ? name : "");
 		return FALSE;
 	}
+	/* a command may destroy the registry's owner ("quit" closes the
+	 * window): keep the registry alive until "ran" was emitted */
+	keep = g_object_ref(self);
 	if (!entry->func(argument, entry->user_data, error))
 		return FALSE;
 	g_signal_emit(self, command_signals[CMD_SIGNAL_RAN], 0, name);

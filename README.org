@@ -6,7 +6,7 @@ librelaunch launches your apps and games, whatever they are and wherever they ca
 It is written in gnu89 C on GLib/GObject, library first: everything is in =librelaunch-1.0= (GIR namespace =Launch-1.0=), so any program, in C or any GI language, can embed it.
 
 #+begin_quote
-*Status:* early development. The library, the CLI and the GTK client work today (local launches, path/system/flatpak/AppImage providers, sessions, LQL); Steam, Lutris, emulators, metadata, the control socket and plugins land one tagged minor release at a time. See [[file:roadmap.org][roadmap.org]].
+*Status:* early development. The library, the CLI, the GTK client, the daemon, =librelaunchctl= and MCP work today (local launches, path/system/flatpak/AppImage providers, sessions, LQL, the control socket); Steam, Lutris, emulators, metadata and plugins land one tagged minor release at a time. See [[file:roadmap.org][roadmap.org]].
 #+end_quote
 
 [[file:docs/images/grid.png]]
@@ -70,6 +70,7 @@ librelaunchctl watch session                  # follow launches from another ter
 - [[file:docs/getting-started/building.org][Building]]
 - [[file:docs/architecture/overview.org][Architecture overview]]
 - [[file:docs/clients/gtk.org][The GTK client]], [[file:docs/clients/picker.org][the picker]] and [[file:docs/clients/cli.org][the CLI]]
+- [[file:docs/architecture/process-model.org][The process model]], [[file:docs/control/protocol.org][the control protocol]], [[file:docs/control/librelaunchctl.org][librelaunchctl]] and [[file:docs/control/mcp.org][MCP]]
 - [[file:docs/configuration/themes.org][Themes]] and [[file:docs/configuration/keybindings.org][keybindings]]
 - [[file:docs/development/contributing.org][Contributing]] and [[file:AGENTS.md][AGENTS.md]]
 - [[file:docs/development/versioning.org][Versioning]]

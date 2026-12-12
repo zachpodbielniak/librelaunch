@@ -199,6 +199,8 @@ typedef struct
 {
 	LaunchApp *app;
 	gboolean   picker;
+	gboolean   primary;     /* this process serves the control socket */
+	gboolean   held;        /* ui.keep_running holds the application */
 } RunData;
 
 static void
@@ -222,8 +224,62 @@ on_activate(
 		window = launch_gtk_picker_new(ADW_APPLICATION(application), data->app);
 	else
 		window = GTK_WINDOW(launch_gtk_window_new(ADW_APPLICATION(application), data->app));
+	/* the primary instance may outlive its window (ui.keep_running): the
+	 * window hides on close and `librelaunchctl ui show` brings it back */
+	if (data->primary && !data->picker && launch_app_get_config(data->app)->ui.keep_running)
+	{
+		gtk_window_set_hide_on_close(window, TRUE);
+		if (!data->held)
+		{
+			g_application_hold(application);
+			data->held = TRUE;
+		}
+	}
 	launch_gtk_screenshot_arm(window);
 	gtk_window_present(window);
+}
+
+/*
+ * become_primary:
+ *
+ * Serves the control socket.  When another instance already does, asks it
+ * to raise its window: a GTK primary does and this process exits; a
+ * --daemon primary has no window, so this process runs attached to it
+ * (launches still go to the daemon through the picker and CLI).
+ *
+ * Returns: TRUE to go on, FALSE when the other instance took over
+ */
+static gboolean
+become_primary(
+	RunData *data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LaunchControlClient) client = NULL;
+	g_autoptr(JsonObject) params = NULL;
+	g_autoptr(JsonNode) result = NULL;
+
+	if (launch_app_start_control(data->app, &error))
+	{
+		data->primary = launch_app_get_control(data->app) != NULL;
+		return TRUE;
+	}
+	if (!g_error_matches(error, LAUNCH_ERROR, LAUNCH_ERROR_CONFLICT))
+	{
+		g_warning("gtk: no control socket: %s", error->message);
+		return TRUE;
+	}
+	g_clear_error(&error);
+	client = launch_control_client_connect(NULL, &error);
+	if (client == NULL)
+		return TRUE;
+	params = json_object_new();
+	json_object_set_boolean_member(params, "spawn", FALSE);
+	result = launch_control_client_call(client, "ui.show", params, &error);
+	if (result != NULL && JSON_NODE_HOLDS_OBJECT(result) &&
+	    json_object_get_boolean_member_with_default(json_node_get_object(result), "shown", FALSE))
+		return FALSE;
+	g_message("gtk: attached to the running instance");
+	return TRUE;
 }
 
 static gint
@@ -239,7 +295,6 @@ gtk_run(
 	gchar *gapp_argv[2];
 	gint i;
 
-	(void)frontend;
 	if (!launch_app_startup(app, &error))
 	{
 		g_printerr("librelaunch: %s\n", error->message);
@@ -247,17 +302,28 @@ gtk_run(
 	}
 	data.app = app;
 	data.picker = FALSE;
+	data.primary = FALSE;
+	data.held = FALSE;
 	for (i = 1; i < argc; i++)
 	{
 		if (g_strcmp0(argv[i], "--picker") == 0)
 			data.picker = TRUE;
 	}
 
-	/* non-unique for now: one process per window (the primary-instance
-	 * logic arrives with the control socket) */
+	/* the control socket decides uniqueness, not D-Bus: a second
+	 * `librelaunch` raises the first window (see docs/architecture/
+	 * process-model.org); the picker is a short-lived helper and never
+	 * primary.  Screenshot runs stay out of it. */
+	if (!data.picker && g_getenv("LAUNCH_SCREENSHOT") == NULL && !become_primary(&data))
+		return 0;
 	application = adw_application_new(data.picker ? "org.librelaunch.Picker" : "org.librelaunch.Launcher",
 	                                  G_APPLICATION_NON_UNIQUE);
 	g_signal_connect(application, "activate", G_CALLBACK(on_activate), &data);
+	if (data.primary)
+	{
+		g_object_set_data(G_OBJECT(launch_app_get_control(app)), "launch-frontend", frontend);
+		launch_gtk_control_register(GTK_APPLICATION(application), launch_app_get_control(app));
+	}
 	gapp_argv[0] = argv[0];
 	gapp_argv[1] = NULL;
 	return g_application_run(G_APPLICATION(application), 1, gapp_argv);

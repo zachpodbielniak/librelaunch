@@ -30,6 +30,7 @@ typedef struct _LaunchLibrary          LaunchLibrary;
 typedef struct _LaunchService          LaunchService;
 typedef struct _LaunchSession          LaunchSession;
 typedef struct _LaunchProvider         LaunchProvider;
+typedef struct _LaunchControlServer    LaunchControlServer;
 
 G_END_DECLS
 
