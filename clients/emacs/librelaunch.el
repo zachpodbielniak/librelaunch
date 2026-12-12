@@ -577,6 +577,50 @@ TITLE names it in messages."
                                          (librelaunch--json "media" "episodes" id))))
     (librelaunch--media-play id (librelaunch--get entry 'ref) (librelaunch--get entry 'label))))
 
+(defun librelaunch--library-candidates (libraries)
+  "A table of LIBRARIES (alists from `media libraries') by their label.
+The label is \"SERVER / NAME\"; the value is the library."
+  (let ((table (make-hash-table :test #'equal)))
+    (dolist (library libraries)
+      (puthash (format "%s / %s" (librelaunch--get library 'server_name)
+                       (librelaunch--get library 'name))
+               library table))
+    table))
+
+(defun librelaunch--library-annotation (library)
+  "Kind, item count and All items state of LIBRARY, for completion."
+  (format "  %s, %s items%s" (librelaunch--get library 'kind)
+          (or (librelaunch--get library 'items) 0)
+          (if (librelaunch--get library 'in_all_items) "" ", not in All items")))
+
+;;;###autoload
+(defun librelaunch-media-libraries ()
+  "Put a media server's library in All items, or keep it out.
+Completes over every server's libraries (Jellyfin views, Plex sections)
+and switches the one chosen."
+  (interactive)
+  (let* ((servers (librelaunch--json "media" "servers"))
+         (libraries (mapcar (lambda (library)
+                              (let ((server (seq-find (lambda (s) (equal (librelaunch--get s 'id)
+                                                                         (librelaunch--get library 'server)))
+                                                      servers)))
+                                (cons (cons 'server_name (if server (librelaunch--get server 'name)
+                                                           (librelaunch--get library 'server)))
+                                      library)))
+                            (librelaunch--json "media" "libraries")))
+         (table (if libraries
+                    (librelaunch--library-candidates libraries)
+                  (user-error "No media libraries (add a server and sync it first)")))
+         (completion-extra-properties
+          (list :annotation-function
+                (lambda (label) (librelaunch--library-annotation (gethash label table)))))
+         (library (gethash (completing-read "Library: " table nil t) table))
+         (show (not (librelaunch--get library 'in_all_items))))
+    (librelaunch--call "media" "library" (if show "show" "hide")
+                       (librelaunch--get library 'server) (librelaunch--get library 'id))
+    (message "librelaunch: %s %s All items" (librelaunch--get library 'name)
+             (if show "is back in" "left"))))
+
 ;;;###autoload
 (defun librelaunch-media-sync (&optional full)
   "Sync the media servers into the library; with a prefix argument, FULL."

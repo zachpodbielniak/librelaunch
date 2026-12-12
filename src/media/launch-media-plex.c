@@ -620,29 +620,103 @@ plex_get_info(
 
 /* -- library ------------------------------------------------------------------- */
 
-/* the Plex type number of a section's top-level items, or 0 to skip it */
+/* a section's type as a library kind, or -1 to skip it (photos, clips) */
 static gint
-section_type(
+section_kind(
 	const gchar *type
 ){
 	if (g_strcmp0(type, "movie") == 0)
-		return 1;
+		return LAUNCH_MEDIA_LIBRARY_MOVIES;
 	if (g_strcmp0(type, "show") == 0)
-		return 2;
+		return LAUNCH_MEDIA_LIBRARY_SHOWS;
 	if (g_strcmp0(type, "artist") == 0)
+		return LAUNCH_MEDIA_LIBRARY_MUSIC;
+	return -1;
+}
+
+/* the Plex type number of a library's top-level items */
+static gint
+section_type(
+	LaunchMediaLibraryKind kind
+){
+	switch (kind)
+	{
+	case LAUNCH_MEDIA_LIBRARY_SHOWS:
+		return 2;
+	case LAUNCH_MEDIA_LIBRARY_MUSIC:
 		return 9; /* its albums */
-	return 0;
+	case LAUNCH_MEDIA_LIBRARY_MOVIES:
+	case LAUNCH_MEDIA_LIBRARY_MIXED:
+	case LAUNCH_MEDIA_LIBRARY_OTHER:
+	default:
+		return 1;
+	}
+}
+
+/* the server's sections (/library/sections) that hold movies, shows or
+ * music: its libraries */
+static GPtrArray *
+plex_libraries(
+	SoupSession              *session,
+	const LaunchMediaServer  *server,
+	const gchar              *token,
+	GCancellable             *cancellable,
+	GError                  **error
+){
+	g_autoptr(JsonNode) sections = NULL;
+	GPtrArray *libraries;
+	JsonArray *directories;
+	guint i;
+
+	sections = plex_get(session, server, token, "/library/sections", cancellable, error);
+	if (sections == NULL)
+		return NULL;
+	libraries = g_ptr_array_new_with_free_func((GDestroyNotify)launch_media_library_free);
+	directories = array_member(container_of(sections), "Directory");
+	for (i = 0; directories != NULL && i < json_array_get_length(directories); i++)
+	{
+		JsonObject *section = json_array_get_object_element(directories, i);
+		g_autofree gchar *key = NULL;
+		LaunchMediaLibrary *library;
+		gint kind;
+
+		if (section == NULL)
+			continue;
+		kind = section_kind(launch_media_json_string(section, "type"));
+		if (kind < 0)
+			continue;
+		key = launch_media_json_string(section, "key") != NULL ? g_strdup(launch_media_json_string(section, "key"))
+		      : g_strdup_printf("%" G_GINT64_FORMAT, launch_media_json_int(section, "key"));
+		library = launch_media_library_new(NULL, key, launch_media_json_string(section, "title"),
+		                                   (LaunchMediaLibraryKind)kind);
+		library->position = (gint)libraries->len;
+		g_ptr_array_add(libraries, library);
+	}
+	return libraries;
+}
+
+static GPtrArray *
+plex_list_libraries(
+	LaunchMediaBackend  *backend,
+	LaunchMediaServer   *server,
+	const gchar         *token,
+	GCancellable        *cancellable,
+	GError             **error
+){
+	g_autoptr(SoupSession) session = launch_media_http_session(server);
+
+	(void)backend;
+	return plex_libraries(session, server, token, cancellable, error);
 }
 
 /* pages through one section's items, optionally filtered */
 static gboolean
 scan_section(
-	SoupSession              *session,
-	const LaunchMediaServer  *server,
-	const gchar              *token,
-	const gchar              *key,
-	gint                      type,
-	const gchar              *filter,
+	SoupSession               *session,
+	const LaunchMediaServer   *server,
+	const gchar               *token,
+	const LaunchMediaLibrary  *library,
+	const gchar               *filter,
 	GHashTable               *seen,
 	GPtrArray                *results,
 	GCancellable             *cancellable,
@@ -666,8 +740,8 @@ scan_section(
 		guint n;
 		guint i;
 
-		path = g_strdup_printf("/library/sections/%s/all?type=%d%s%s", key, type, filter != NULL ? "&" : "",
-		                       filter != NULL ? filter : "");
+		path = g_strdup_printf("/library/sections/%s/all?type=%d%s%s", library->id, section_type(library->kind),
+		                       filter != NULL ? "&" : "", filter != NULL ? filter : "");
 		url = launch_media_server_build_url(server, path);
 		start_header = g_strdup_printf("X-Plex-Container-Start: %" G_GINT64_FORMAT, start);
 		size_header = g_strdup_printf("X-Plex-Container-Size: %d", PLEX_PAGE);
@@ -707,6 +781,9 @@ scan_section(
 				continue;
 			}
 			g_hash_table_add(seen, g_strdup(result->provider_ref));
+			/* the section it came from */
+			launch_scan_result_set_field(result, "media_library", library->id);
+			launch_scan_result_set_field(result, "media_library_name", library->name);
 			g_ptr_array_add(results, result);
 		}
 		if (n == 0 || (gint64)n < PLEX_PAGE)
@@ -725,17 +802,16 @@ plex_scan(
 	GError             **error
 ){
 	g_autoptr(SoupSession) session = launch_media_http_session(server);
-	g_autoptr(JsonNode) sections = NULL;
+	g_autoptr(GPtrArray) libraries = NULL;
 	g_autoptr(GHashTable) seen = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	g_autoptr(GPtrArray) results = g_ptr_array_new_with_free_func((GDestroyNotify)launch_scan_result_free);
 	g_autofree gchar *changed = NULL;
 	g_autofree gchar *viewed = NULL;
-	JsonArray *directories;
 	guint i;
 
 	(void)backend;
-	sections = plex_get(session, server, token, "/library/sections", cancellable, error);
-	if (sections == NULL)
+	libraries = plex_libraries(session, server, token, cancellable, error);
+	if (libraries == NULL)
 		return NULL;
 	/* a change after @since: "updatedAt>>=" (metadata) or
 	 * "lastViewedAt>>=" (watched) -- ">>" is Plex's "after" */
@@ -744,20 +820,13 @@ plex_scan(
 		changed = g_strdup_printf("updatedAt%%3E%%3E=%" G_GINT64_FORMAT, since);
 		viewed = g_strdup_printf("lastViewedAt%%3E%%3E=%" G_GINT64_FORMAT, since);
 	}
-	directories = array_member(container_of(sections), "Directory");
-	for (i = 0; directories != NULL && i < json_array_get_length(directories); i++)
+	for (i = 0; i < libraries->len; i++)
 	{
-		JsonObject *section = json_array_get_object_element(directories, i);
-		g_autofree gchar *key = NULL;
-		gint type = section_type(launch_media_json_string(section, "type"));
+		const LaunchMediaLibrary *library = g_ptr_array_index(libraries, i);
 
-		if (type == 0)
-			continue;
-		key = launch_media_json_string(section, "key") != NULL ? g_strdup(launch_media_json_string(section, "key"))
-		      : g_strdup_printf("%" G_GINT64_FORMAT, launch_media_json_int(section, "key"));
-		if (!scan_section(session, server, token, key, type, changed, seen, results, cancellable, error))
+		if (!scan_section(session, server, token, library, changed, seen, results, cancellable, error))
 			return NULL;
-		if (since > 0 && !scan_section(session, server, token, key, type, viewed, seen, results, cancellable, error))
+		if (since > 0 && !scan_section(session, server, token, library, viewed, seen, results, cancellable, error))
 			return NULL;
 	}
 	return g_steal_pointer(&results);
@@ -1048,6 +1117,7 @@ launch_media_plex_backend_init(
 	iface->report = plex_report;
 	iface->set_played = plex_set_played;
 	iface->get_image_headers = plex_get_image_headers;
+	iface->list_libraries = plex_list_libraries;
 }
 
 static void

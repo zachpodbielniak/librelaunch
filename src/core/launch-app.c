@@ -326,6 +326,59 @@ launch_app_get_media(
 }
 
 /**
+ * launch_app_item_in_all_items:
+ * @self: a #LaunchApp
+ * @item: a library item
+ *
+ * Whether @item belongs in the "All items" view.  It does not when:
+ *
+ * - it is marked hidden (and `ui.show_hidden` is off);
+ * - its kind is in `all_items.hide_kinds`, its provider in
+ *   `all_items.hide_providers`, or one of its tags in
+ *   `all_items.hide_tags`;
+ * - it came from a media-server library switched out of All items.
+ *
+ * Every client's All items uses this; other views (a provider, a tag, a
+ * media server or library, a search) show such items anyway.
+ *
+ * Returns: %TRUE when @item shows in All items
+ */
+gboolean
+launch_app_item_in_all_items(
+	LaunchApp  *self,
+	LaunchItem *item
+){
+	const LaunchConfigAllItems *rules;
+	const gchar * const *tags;
+	const gchar *kind;
+	guint i;
+
+	g_return_val_if_fail(LAUNCH_IS_APP(self), TRUE);
+	g_return_val_if_fail(LAUNCH_IS_ITEM(item), TRUE);
+
+	if (launch_item_get_hidden(item) && !self->config->ui.show_hidden)
+		return FALSE;
+
+	/* the general rules: kinds, providers, tags */
+	rules = &self->config->all_items;
+	kind = launch_enum_to_nick(LAUNCH_TYPE_ITEM_KIND, launch_item_get_kind(item));
+	if (rules->hide_kinds != NULL && kind != NULL && g_strv_contains((const gchar * const *)rules->hide_kinds, kind))
+		return FALSE;
+	if (rules->hide_providers != NULL &&
+	    g_strv_contains((const gchar * const *)rules->hide_providers, launch_item_get_provider(item)))
+		return FALSE;
+	tags = launch_item_get_tags(item);
+	for (i = 0; rules->hide_tags != NULL && tags != NULL && tags[i] != NULL; i++)
+	{
+		if (g_strv_contains((const gchar * const *)rules->hide_tags, tags[i]))
+			return FALSE;
+	}
+
+	/* a media library switched out */
+	return self->media == NULL || launch_media_manager_item_in_all_items(self->media, item);
+}
+
+/**
  * launch_app_get_gowl:
  * @self: a started #LaunchApp
  *

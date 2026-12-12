@@ -37,6 +37,7 @@ All methods except =get_id=, =get_name= and =get_capabilities= block on the netw
 | =report= | no | =gboolean= | =STARTED=, =PROGRESS= (with =paused=) and =STOPPED=, positions in milliseconds. Without it nothing is reported. |
 | =set_played= | no | =gboolean= | Mark an entry (or a whole show or album) watched or not. |
 | =get_image_headers= | no | =gchar **= | Headers image URLs need (a token). Keep the token out of the URL so the art cache key does not change with it. |
+| =list_libraries= | no | =LaunchMediaLibrary= array | The server's libraries in its order (=launch_media_library_new(NULL, id, name, kind)=; the manager fills in =server_id=). Without it the server has no library tree. A backend with libraries also sets the fields =media_library= (the library's id) and =media_library_name= on each scan result, so the sidebar, =get_item_library()= and the All items switch know where an item came from. |
 
 Errors use =LAUNCH_ERROR=: =AUTH= for refused credentials, =NETWORK= for the rest, =NOT_FOUND= for 404. =launch-media-private.h= has the helpers the built-in backends share: =launch_media_http_call()= (statuses, 503 retries, TLS opt-out), JSON accessors and =launch_media_random_hex()=. Out-of-tree backends use their own HTTP (libsoup).
 

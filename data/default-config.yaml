@@ -403,6 +403,19 @@ media:
   # Backends whose servers are not synced ("jellyfin", "plex"); their items stay playable.
   disabled: []
 
+# What the "All items" view leaves out.  Other views (a provider, a tag, a media
+# server or library, a search) still show it.  A media library can also be switched
+# out of All items on its own (`librelaunch media library hide SERVER LIBRARY`).
+all_items:
+  # Item kinds kept out of All items (app, game, rom, movie, show, album, ...).
+  hide_kinds: []
+
+  # Providers whose items are kept out of All items ("flatpak", "jellyfin", ...).
+  hide_providers: []
+
+  # Items with any of these tags are kept out of All items.
+  hide_tags: []
+
 # Diagnostics.
 logging:
   # Least severe message printed.

@@ -42,6 +42,8 @@ Add =-i NAME= or =-S PATH= before =mcp= for another instance.
 | =backup_saves= | =saves.backup= | [=items=, =all=, =changed=] |
 | =restore_saves= | =saves.restore= | =items=, [=backup=] |
 | =list_media_servers= | =media.servers= | [=backend=] |
+| =list_media_libraries= | =media.libraries= | [=server=] |
+| =set_media_library= | =media.library_update= | =server=, =library=, =in_all_items= |
 | =sync_media= | =media.sync= | [=server=, =full=] |
 | =media_continue= | =media.continue= | [=refresh=] |
 | =media_episodes= | =media.children= | =item=, [=ref=] |

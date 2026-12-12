@@ -83,6 +83,54 @@ librelaunch media server remove Parents --yes   # the server, its items and its 
 
 Removing a server removes its items, with their notes, tags and history, and forgets its token. The server itself is not touched.
 
+* Libraries
+A server's items come from its libraries: Jellyfin's views ("Movies", "Shows", "Music"), Plex's sections. A sync lists them first and then each library on its own, so every item knows the library it came from (its =media_library= and =media_library_name= metadata, the LQL column =library=).
+
+| Backend | What counts as a library | Left out |
+|---------+-------------------------+----------|
+| Jellyfin | the user's views (=/UserViews=): movies, TV shows and music; mixed and home-video views as =mixed= | collections, playlists, live TV, books, photos (they only regroup items listed elsewhere, or hold nothing librelaunch imports) |
+| Plex | the sections (=/library/sections=): movie, show and artist (music) | photos and other clips |
+
+An item a server lists in two libraries belongs to the first. A library a server stops listing is removed with the next sync; with a full sync its items go too.
+
+In the window, each server in the sidebar opens into its libraries (the arrow folds it), each with its item count; a library's row shows only its items.
+
+[[file:../images/media-libraries.png]] In the TUI, =g c= (=switch-collection=) lists servers and libraries. =librelaunch media libraries [SERVER]= prints them:
+
+#+begin_src bash
+librelaunch media libraries nas-main
+# nas-main  f137a8…  Movies  movies  2105 items  in All items
+# nas-main  7e64e3…  Shows   shows   170 items   in All items
+# nas-main  1b4fcc…  Music   music   4041 items  in All items
+#+end_src
+
+A server synced by a version before libraries (0.15) is listed in full once, so its existing items learn their library; after that, syncs are incremental again.
+
+* What All items shows
+The *All items* view (the GTK window, couch mode and the TUI's library view) leaves out:
+
+- items marked hidden, unless =ui.show_hidden= is on (as before);
+- items of a kind in =all_items.hide_kinds=, of a provider in =all_items.hide_providers=, or with a tag in =all_items.hide_tags=;
+- items of a media library switched out of All items.
+
+Every other view still shows them: a library's own row, its server's row, a provider, a tag, a collection, a search. =librelaunch list= and LQL queries list everything.
+
+Switch a library out (or back in):
+- GTK: right-click the library in the sidebar → /Show in All items/; or the switch on each library in the /Media servers/ dialog; or =toggle-in-all-items= (=M-x=) while viewing the library. A library out of All items shows a crossed-out eye in the sidebar.
+- CLI: =librelaunch media library hide nas-main Music= (=show= to put it back); the server and library by name or id.
+- Control socket: =media.library_update {server, library, in_all_items}=; MCP: =set_media_library=; Emacs: =M-x librelaunch-media-libraries=.
+
+The general rules are ordinary configuration:
+
+#+begin_src yaml
+all_items:
+  hide_kinds: [album]          # every album, from every server
+  hide_providers: [flatpak]    # whole providers
+  hide_tags: [work]
+#+end_src
+
+The predicate is one library call for every client: =launch_app_item_in_all_items()=.
+
 * What is imported
 | Server has | Library item kind | Notes |
 |------------+-------------------+-------|
@@ -260,6 +308,7 @@ launch_media_manager_play(media, item, entry->ref, -1, &error);
 | =add_server=, =update_server=, =remove_server=, =set_token= | no | main context |
 | =sync=, =list_continue=, =list_children=, =find_entry=, =set_played=, =test_server= | yes | for command-line tools |
 | =sync_async=, =list_continue_async=, =list_children_async=, =set_played_async= | no | clients use these |
+| =list_libraries=, =find_library=, =get_item_library=, =set_library_in_all_items=, =item_in_all_items= | no | from what the last sync stored; no network |
 | =play= | briefly | asks the server for the streams, then launches |
 
 The manager emits these signals:
@@ -268,7 +317,8 @@ The manager emits these signals:
 - =artwork-fetched= (server, stored, remaining): a step of the background artwork;
 - =progress= (item, entry, position, duration, paused);
 - =played= (item, entry, played);
-- =continue-changed=.
+- =continue-changed=;
+- =libraries-changed=: a server's libraries, the library of some items, or a library's switch may have changed.
 
 The control socket forwards them as the =media= event topic.
 

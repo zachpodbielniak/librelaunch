@@ -1724,6 +1724,71 @@ m_media_servers(
 	launch_control_invocation_return_value(inv, take_array(array));
 }
 
+/* media.libraries {server?}: each server's libraries with item counts */
+static void
+m_media_libraries(
+	LaunchControlServer     *server,
+	LaunchControlInvocation *inv,
+	gpointer                 user_data
+){
+	g_autoptr(GPtrArray) libraries = NULL;
+	const gchar *which = launch_control_invocation_get_string(inv, "server", FALSE, NULL);
+	JsonArray *array;
+	guint i;
+
+	(void)user_data;
+	if (which != NULL)
+	{
+		g_autoptr(LaunchMediaServer) found = launch_media_manager_find_server(MEDIA(server), which);
+
+		if (found == NULL)
+		{
+			g_autoptr(GError) error = g_error_new(LAUNCH_ERROR, LAUNCH_ERROR_NOT_FOUND, "no media server \"%s\"", which);
+
+			launch_control_invocation_return_error(inv, error);
+			return;
+		}
+	}
+	array = json_array_new();
+	libraries = launch_media_manager_list_libraries(MEDIA(server), which);
+	for (i = 0; i < libraries->len; i++)
+		json_array_add_element(array, launch_media_library_to_json(g_ptr_array_index(libraries, i)));
+	launch_control_invocation_return_value(inv, take_array(array));
+}
+
+/* media.library_update {server, library, in_all_items}: a library in or
+ * out of All items */
+static void
+m_media_library_update(
+	LaunchControlServer     *server,
+	LaunchControlInvocation *inv,
+	gpointer                 user_data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LaunchMediaLibrary) library = NULL;
+	const gchar *which = launch_control_invocation_get_string(inv, "server", TRUE, NULL);
+	const gchar *name = launch_control_invocation_get_string(inv, "library", TRUE, NULL);
+	JsonObject *params = launch_control_invocation_get_params(inv);
+
+	(void)user_data;
+	if (which == NULL || name == NULL || !json_object_has_member(params, "in_all_items"))
+	{
+		launch_control_invocation_return_error_literal(inv, LAUNCH_ERROR_INVALID,
+		                                               "server, library and in_all_items are required");
+		return;
+	}
+	if (!launch_media_manager_set_library_in_all_items(MEDIA(server), which, name,
+	                                                   launch_control_invocation_get_bool(inv, "in_all_items", TRUE),
+	                                                   &error))
+	{
+		launch_control_invocation_return_error(inv, error);
+		return;
+	}
+	library = launch_media_manager_find_library(MEDIA(server), which, name);
+	launch_control_invocation_return_value(inv, library != NULL ? launch_media_library_to_json(library)
+	                                                            : json_node_init_boolean(json_node_alloc(), TRUE));
+}
+
 /*
  * A sign-in in progress: the server being added, the login, and once a
  * PIN sign-in is done, the account's servers to choose from.  Kept on the
@@ -2549,6 +2614,10 @@ launch_control_methods_register(
 		{ "media.server_update", "Change a media server: {server, name, url, enabled, verify_tls}", m_media_server_update,
 		  NULL },
 		{ "media.server_remove", "Remove a media server with its items and token: {server}", m_media_server_remove, NULL },
+		{ "media.libraries", "Each media server's libraries (views, sections) with item counts: {server?}",
+		  m_media_libraries, NULL },
+		{ "media.library_update", "Put a media library in All items or keep it out: {server, library, in_all_items}",
+		  m_media_library_update, NULL },
 		{ "media.server_test", "Ask a media server who it is: {server}", m_media_server_test, NULL },
 		{ "media.sync", "Sync media servers: {server?, full}; answers when merged", m_media_sync, NULL },
 		{ "media.continue", "Continue watching across servers: {refresh}", m_media_continue, NULL },
@@ -2833,6 +2902,17 @@ on_media_servers_changed(
 }
 
 static void
+on_media_libraries_changed(
+	LaunchMediaManager *media,
+	gpointer            user_data
+){
+	Events *events = user_data;
+
+	(void)media;
+	launch_control_server_emit_event(events->server, "media", "libraries-changed", NULL);
+}
+
+static void
 on_media_continue_changed(
 	LaunchMediaManager *media,
 	gpointer            user_data
@@ -2898,6 +2978,8 @@ launch_control_events_connect(
 		watch(events, media, g_signal_connect(media, "played", G_CALLBACK(on_media_played_event), events));
 		watch(events, media, g_signal_connect(media, "servers-changed", G_CALLBACK(on_media_servers_changed), events));
 		watch(events, media, g_signal_connect(media, "continue-changed", G_CALLBACK(on_media_continue_changed), events));
+		watch(events, media, g_signal_connect(media, "libraries-changed", G_CALLBACK(on_media_libraries_changed),
+		                                      events));
 	}
 	return events;
 }

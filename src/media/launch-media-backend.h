@@ -40,7 +40,8 @@ G_DECLARE_INTERFACE(LaunchMediaBackend, launch_media_backend, LAUNCH, MEDIA_BACK
  * @scan: every movie, show and album on the server as #LaunchScanResult,
  *   with the entry's id as the reference, artwork as http(s) URLs and
  *   media fields; with a nonzero @since only what changed after it;
- *   required
+ *   a backend with libraries sets the fields `media_library` (the
+ *   library's id) and `media_library_name` on each; required
  * @list_children: the seasons of a show, the episodes of a season, or
  *   the tracks of an album; required
  * @list_continue: what to resume and what is next; optional, defaults to
@@ -53,6 +54,9 @@ G_DECLARE_INTERFACE(LaunchMediaBackend, launch_media_backend, LAUNCH, MEDIA_BACK
  * @set_played: marks an entry watched or unwatched; optional
  * @get_image_headers: request headers images need (a token); optional,
  *   defaults to none
+ * @list_libraries: the server's libraries (#LaunchMediaLibrary: Jellyfin
+ *   views, Plex sections) in the server's order; optional, defaults to
+ *   none (the server then shows no library tree)
  *
  * A kind of media server.  One backend object serves every server of its
  * kind: every call names the #LaunchMediaServer and passes its token.  All
@@ -100,9 +104,11 @@ struct _LaunchMediaBackendInterface
 	                                      GError **error);
 	gchar **                (*get_image_headers)(LaunchMediaBackend *self, LaunchMediaServer *server,
 	                                             const gchar *token);
+	GPtrArray *             (*list_libraries)(LaunchMediaBackend *self, LaunchMediaServer *server,
+	                                          const gchar *token, GCancellable *cancellable, GError **error);
 
 	/*< private >*/
-	gpointer padding[12];
+	gpointer padding[11];
 };
 
 const gchar *
@@ -179,6 +185,15 @@ launch_media_backend_list_children(
 
 GPtrArray *
 launch_media_backend_list_continue(
+	LaunchMediaBackend  *self,
+	LaunchMediaServer   *server,
+	const gchar         *token,
+	GCancellable        *cancellable,
+	GError             **error
+);
+
+GPtrArray *
+launch_media_backend_list_libraries(
 	LaunchMediaBackend  *self,
 	LaunchMediaServer   *server,
 	const gchar         *token,

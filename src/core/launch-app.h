@@ -76,6 +76,12 @@ launch_app_get_media(
 	LaunchApp *self
 );
 
+gboolean
+launch_app_item_in_all_items(
+	LaunchApp  *self,
+	LaunchItem *item
+);
+
 LaunchGowl *
 launch_app_get_gowl(
 	LaunchApp *self

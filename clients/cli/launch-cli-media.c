@@ -302,6 +302,83 @@ list_servers(
 	return CLI_OK;
 }
 
+/* `media libraries [SERVER]`: each server's libraries */
+static gint
+list_libraries(
+	CliContext  *cli,
+	const gchar *server,
+	gboolean     json
+){
+	LaunchMediaManager *media = launch_app_get_media(cli->app);
+	g_autoptr(GPtrArray) libraries = NULL;
+	g_autoptr(GPtrArray) servers = launch_media_manager_list_servers(media, NULL);
+	guint i;
+
+	if (server != NULL)
+	{
+		g_autoptr(LaunchMediaServer) found = launch_media_manager_find_server(media, server);
+
+		if (found == NULL)
+		{
+			g_printerr("librelaunch media libraries: no media server \"%s\"\n", server);
+			return CLI_NOT_FOUND;
+		}
+	}
+	libraries = launch_media_manager_list_libraries(media, server);
+	if (json)
+	{
+		JsonArray *array = json_array_new();
+		g_autoptr(JsonNode) node = json_node_new(JSON_NODE_ARRAY);
+
+		for (i = 0; i < libraries->len; i++)
+			json_array_add_element(array, launch_media_library_to_json(g_ptr_array_index(libraries, i)));
+		json_node_take_array(node, array);
+		cli_print_json(node);
+		return CLI_OK;
+	}
+	for (i = 0; i < libraries->len; i++)
+	{
+		LaunchMediaLibrary *library = g_ptr_array_index(libraries, i);
+		const gchar *server_name = library->server_id;
+		guint s;
+
+		for (s = 0; s < servers->len; s++)
+		{
+			LaunchMediaServer *candidate = g_ptr_array_index(servers, s);
+
+			if (g_strcmp0(candidate->id, library->server_id) == 0)
+				server_name = candidate->name;
+		}
+		g_print("%s\t%s\t%s\t%s\t%u items\t%s\n", server_name, library->id, library->name,
+		        launch_enum_to_nick(LAUNCH_TYPE_MEDIA_LIBRARY_KIND, library->kind), library->items,
+		        library->in_all_items ? "in All items" : "not in All items");
+	}
+	return CLI_OK;
+}
+
+/* `media library show|hide SERVER LIBRARY` */
+static gint
+library_action(
+	CliContext  *cli,
+	gint         argc,
+	gchar      **argv
+){
+	g_autoptr(GError) error = NULL;
+	gboolean show;
+
+	if (argc < 5 || (g_strcmp0(argv[2], "show") != 0 && g_strcmp0(argv[2], "hide") != 0))
+	{
+		g_printerr("librelaunch media library: show|hide SERVER LIBRARY\n");
+		return CLI_USAGE;
+	}
+	show = g_strcmp0(argv[2], "show") == 0;
+	if (!launch_media_manager_set_library_in_all_items(launch_app_get_media(cli->app), argv[3], argv[4], show,
+	                                                   &error))
+		return cli_report(error);
+	g_print("%s %s All items\n", argv[4], show ? "is in" : "left");
+	return CLI_OK;
+}
+
 /* on a terminal: a server's items are stored (artwork comes after) */
 static void
 on_cli_synced(
@@ -659,6 +736,9 @@ cli_verb_media(
 	               "  server test SERVER          ask the server who it is\n"
 	               "  server remove SERVER --yes  remove it, its items and its token\n"
 	               "  sync [SERVER] [--full]      bring the library up to date\n"
+	               "  libraries [SERVER]          each server's libraries (views, sections)\n"
+	               "  library show|hide SERVER LIBRARY\n"
+	               "                              put a library in All items, or keep it out\n"
 	               "  continue                    what to resume, every server\n"
 	               "  episodes ITEM [--season N]  a show's seasons and episodes, an album's tracks\n"
 	               "  play ITEM [--episode E]     play (a show: its next episode)\n"
@@ -670,6 +750,8 @@ cli_verb_media(
 	               "  librelaunch media server add plex --pin --server 'Den'\n"
 	               "  pass show plex | librelaunch media server add plex http://10.0.0.5:32400 --token-stdin\n"
 	               "  librelaunch media sync --full\n"
+	               "  librelaunch media libraries nas-main\n"
+	               "  librelaunch media library hide nas-main Music\n"
 	               "  librelaunch media continue\n"
 	               "  librelaunch media episodes Firefly --season 1\n"
 	               "  librelaunch media play Firefly --episode S01E02\n"
@@ -715,6 +797,10 @@ cli_verb_media(
 		status = server_action(cli, argc, argv, &how, name, insecure, no_sync, yes);
 	else if (g_strcmp0(action, "sync") == 0)
 		status = run_sync(cli, argc > 2 ? argv[2] : NULL, full);
+	else if (g_strcmp0(action, "libraries") == 0)
+		status = list_libraries(cli, argc > 2 ? argv[2] : NULL, json);
+	else if (g_strcmp0(action, "library") == 0)
+		status = library_action(cli, argc, argv);
 	else if (g_strcmp0(action, "continue") == 0)
 	{
 		g_autoptr(GPtrArray) entries_found = launch_media_manager_list_continue(media, refresh, NULL, &error);

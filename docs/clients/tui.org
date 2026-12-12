@@ -44,6 +44,8 @@ Launches go to a running instance (the GTK window or =librelaunch --daemon=) whe
 =open-item= (=o=, =RET= in emacs =C-c o=) turns the detail into the whole page: every profile with its command, notes, and the recent sessions with their exit statuses. =describe-bindings= (=?=, =SPC h b=) lists every command with its keys. =ESC=, =C-g= or =go-back= return.
 
 * Media servers
+=g c= (=switch-collection=) also lists each media server and its libraries ("Living room / Music"); the library view leaves out what All items leaves out ([[file:../library/media.org][the all_items options and library switches]]), and a library's own view shows it.
+
 Items from Jellyfin and Plex servers ([[file:../library/media.org][media servers]]) show their server and state in the detail ("Living room · 1:00 / 2:00:00 · in progress"). A show's or album's expanded page (=o=) lists its seasons and episodes, or its tracks:
 - =✓= watched;
 - =◐= in progress, with the position.

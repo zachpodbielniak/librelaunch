@@ -482,6 +482,29 @@ launch_library_remove_media_server(
 	GError        **error
 );
 
+GPtrArray *
+launch_library_list_media_libraries(
+	LaunchLibrary *self,
+	const gchar   *server_id
+);
+
+gboolean
+launch_library_store_media_libraries(
+	LaunchLibrary  *self,
+	const gchar    *server_id,
+	GPtrArray      *libraries,
+	GError        **error
+);
+
+gboolean
+launch_library_set_media_library_in_all_items(
+	LaunchLibrary  *self,
+	const gchar    *server_id,
+	const gchar    *library_id,
+	gboolean        in_all_items,
+	GError        **error
+);
+
 G_END_DECLS
 
 #endif /* LAUNCH_LIBRARY_H */

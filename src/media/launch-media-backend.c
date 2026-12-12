@@ -357,6 +357,40 @@ launch_media_backend_list_continue(
 	return iface->list_continue(self, server, token, cancellable, error);
 }
 
+/**
+ * launch_media_backend_list_libraries:
+ * @self: a #LaunchMediaBackend
+ * @server: a server
+ * @token: its token
+ * @cancellable: (nullable): a #GCancellable
+ * @error: return location for a #GError
+ *
+ * The server's libraries (Jellyfin views, Plex sections), each with
+ * @server_id empty: the manager fills it in.  A backend that has none
+ * returns an empty array.
+ *
+ * Returns: (transfer container) (element-type LaunchMediaLibrary) (nullable):
+ *   the libraries in the server's order
+ */
+GPtrArray *
+launch_media_backend_list_libraries(
+	LaunchMediaBackend  *self,
+	LaunchMediaServer   *server,
+	const gchar         *token,
+	GCancellable        *cancellable,
+	GError             **error
+){
+	LaunchMediaBackendInterface *iface;
+
+	g_return_val_if_fail(LAUNCH_IS_MEDIA_BACKEND(self), NULL);
+	g_return_val_if_fail(server != NULL, NULL);
+
+	iface = LAUNCH_MEDIA_BACKEND_GET_IFACE(self);
+	if (iface->list_libraries == NULL)
+		return g_ptr_array_new_with_free_func((GDestroyNotify)launch_media_library_free);
+	return iface->list_libraries(self, server, token, cancellable, error);
+}
+
 /* the default next-up: the first episode not watched, season by season */
 static LaunchMediaEntry *
 first_unplayed(

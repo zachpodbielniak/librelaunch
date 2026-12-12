@@ -58,6 +58,8 @@ struct _LaunchMediaManager
 	GHashTable         *art_wanted;     /* URLs queued or downloading, so none is fetched twice */
 	GCancellable       *art_cancellable;
 	gboolean            art_running;    /* a chunk is downloading */
+	GHashTable         *item_library;   /* item id -> library id (media_library metadata); NULL: read again */
+	GHashTable         *hidden_libraries; /* "server\x1flibrary" kept out of All items; NULL: read again */
 };
 
 enum
@@ -68,6 +70,7 @@ enum
 	SIGNAL_PLAYED,
 	SIGNAL_CONTINUE_CHANGED,
 	SIGNAL_ARTWORK_FETCHED,
+	SIGNAL_LIBRARIES_CHANGED,
 	N_SIGNALS
 };
 
@@ -144,6 +147,10 @@ launch_media_manager_dispose(
 ){
 	LaunchMediaManager *self = LAUNCH_MEDIA_MANAGER(object);
 
+	if (self->library != NULL)
+		g_signal_handlers_disconnect_by_data(self->library, self);
+	g_clear_pointer(&self->item_library, g_hash_table_unref);
+	g_clear_pointer(&self->hidden_libraries, g_hash_table_unref);
 	if (self->service != NULL)
 	{
 		launch_service_remove_launch_hook(self->service, on_launch_hook, self);
@@ -248,6 +255,16 @@ launch_media_manager_class_init(
 	 * a few dozen pictures at a time; this is emitted after each step
 	 * (@remaining 0: all done).
 	 */
+	/**
+	 * LaunchMediaManager::libraries-changed:
+	 * @self: the manager
+	 *
+	 * A server's libraries, the library of some items, or a library's
+	 * "show in All items" switch may have changed: read them again.
+	 */
+	signals[SIGNAL_LIBRARIES_CHANGED] = g_signal_new("libraries-changed", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST,
+	                                                 0, NULL, NULL, NULL, G_TYPE_NONE, 0);
+
 	signals[SIGNAL_ARTWORK_FETCHED] = g_signal_new("artwork-fetched", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0,
 	                                               NULL, NULL, NULL, G_TYPE_NONE, 3, G_TYPE_STRING, G_TYPE_UINT,
 	                                               G_TYPE_UINT);
@@ -265,6 +282,51 @@ launch_media_manager_init(
 	self->art_queue = g_queue_new();
 	self->art_wanted = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	self->art_cancellable = g_cancellable_new();
+}
+
+/* items came or went, or an item's library may have changed: the
+ * item -> library map is read again when next needed */
+static void
+on_library_item(
+	LaunchLibrary *library,
+	LaunchItem    *item,
+	gpointer       user_data
+){
+	LaunchMediaManager *self = user_data;
+
+	(void)library;
+	(void)item;
+	g_clear_pointer(&self->item_library, g_hash_table_unref);
+}
+
+static void
+on_library_records(
+	LaunchLibrary *library,
+	const gchar   *item_id,
+	const gchar   *what,
+	gpointer       user_data
+){
+	LaunchMediaManager *self = user_data;
+
+	(void)library;
+	(void)item_id;
+	(void)what;
+	g_clear_pointer(&self->item_library, g_hash_table_unref);
+}
+
+/* the library was reloaded (another process wrote it: a CLI sync, a
+ * library switched off with the CLI): read everything again */
+static void
+on_library_reloaded(
+	LaunchLibrary *library,
+	gpointer       user_data
+){
+	LaunchMediaManager *self = user_data;
+
+	(void)library;
+	g_clear_pointer(&self->item_library, g_hash_table_unref);
+	g_clear_pointer(&self->hidden_libraries, g_hash_table_unref);
+	g_signal_emit(self, signals[SIGNAL_LIBRARIES_CHANGED], 0);
 }
 
 /**
@@ -299,6 +361,10 @@ launch_media_manager_new(
 	g_signal_connect(service, "session-started", G_CALLBACK(on_session_started), self);
 	g_signal_connect(service, "session-ended", G_CALLBACK(on_session_ended), self);
 	launch_service_add_launch_hook(service, on_launch_hook, self, NULL);
+	g_signal_connect(library, "item-added", G_CALLBACK(on_library_item), self);
+	g_signal_connect(library, "item-removed", G_CALLBACK(on_library_item), self);
+	g_signal_connect(library, "records-changed::metadata", G_CALLBACK(on_library_records), self);
+	g_signal_connect(library, "collections-changed", G_CALLBACK(on_library_reloaded), self);
 
 	jellyfin = launch_media_jellyfin_new();
 	plex = launch_media_plex_new();
@@ -1011,6 +1077,242 @@ launch_media_manager_choose_address(
 	return FALSE;
 }
 
+/* -- libraries ------------------------------------------------------------------ */
+
+/* "server\x1flibrary" */
+static gchar *
+library_key(
+	const gchar *server_id,
+	const gchar *library_id
+){
+	return g_strconcat(server_id, "\x1f", library_id, NULL);
+}
+
+/* item id -> library id, read once and kept until something changes */
+static GHashTable *
+item_libraries(
+	LaunchMediaManager *self
+){
+	if (self->item_library == NULL)
+		self->item_library = launch_library_get_metadata_column(self->library, "media_library");
+	return self->item_library;
+}
+
+/* the libraries switched out of All items */
+static GHashTable *
+hidden_libraries(
+	LaunchMediaManager *self
+){
+	if (self->hidden_libraries == NULL)
+	{
+		g_autoptr(GPtrArray) libraries = launch_library_list_media_libraries(self->library, NULL);
+		guint i;
+
+		self->hidden_libraries = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+		for (i = 0; i < libraries->len; i++)
+		{
+			const LaunchMediaLibrary *library = g_ptr_array_index(libraries, i);
+
+			if (!library->in_all_items)
+				g_hash_table_add(self->hidden_libraries, library_key(library->server_id, library->id));
+		}
+	}
+	return self->hidden_libraries;
+}
+
+/**
+ * launch_media_manager_list_libraries:
+ * @self: a #LaunchMediaManager
+ * @server: (nullable): one server (id or name), or every server
+ *
+ * The libraries the last sync of each server found (Jellyfin views, Plex
+ * sections), with how many library items each holds.
+ *
+ * Returns: (transfer container) (element-type LaunchMediaLibrary): the
+ *   libraries, by server and in each server's order; empty for an unknown
+ *   server
+ */
+GPtrArray *
+launch_media_manager_list_libraries(
+	LaunchMediaManager *self,
+	const gchar        *server
+){
+	g_autoptr(LaunchMediaServer) one = NULL;
+	g_autoptr(GHashTable) counts = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	GHashTableIter iter;
+	gpointer item_id;
+	gpointer library_id;
+	GPtrArray *libraries;
+	guint i;
+
+	g_return_val_if_fail(LAUNCH_IS_MEDIA_MANAGER(self), NULL);
+	if (server != NULL)
+	{
+		one = launch_media_manager_find_server(self, server);
+		if (one == NULL)
+			return g_ptr_array_new_with_free_func((GDestroyNotify)launch_media_library_free);
+	}
+	libraries = launch_library_list_media_libraries(self->library, one != NULL ? one->id : NULL);
+
+	/* items per library: one pass over the item -> library map */
+	g_hash_table_iter_init(&iter, item_libraries(self));
+	while (g_hash_table_iter_next(&iter, &item_id, &library_id))
+	{
+		LaunchItem *item = launch_library_get_item_by_id(self->library, item_id);
+		g_autofree gchar *server_id = NULL;
+		gchar *key;
+
+		if (item == NULL || !launch_media_parse_ref(launch_item_get_provider_ref(item), &server_id, NULL))
+			continue;
+		key = library_key(server_id, library_id);
+		g_hash_table_replace(counts, key, GUINT_TO_POINTER(GPOINTER_TO_UINT(g_hash_table_lookup(counts, key)) + 1));
+	}
+	for (i = 0; i < libraries->len; i++)
+	{
+		LaunchMediaLibrary *library = g_ptr_array_index(libraries, i);
+		g_autofree gchar *key = library_key(library->server_id, library->id);
+
+		library->items = GPOINTER_TO_UINT(g_hash_table_lookup(counts, key));
+	}
+	return libraries;
+}
+
+/**
+ * launch_media_manager_find_library:
+ * @self: a #LaunchMediaManager
+ * @server: a server (id or name)
+ * @library: one of its libraries (id or name, any case)
+ *
+ * Returns: (transfer full) (nullable): the library, with its item count;
+ *   %NULL when unknown or when two libraries share the name
+ */
+LaunchMediaLibrary *
+launch_media_manager_find_library(
+	LaunchMediaManager *self,
+	const gchar        *server,
+	const gchar        *library
+){
+	g_autoptr(GPtrArray) libraries = NULL;
+	LaunchMediaLibrary *found = NULL;
+	guint i;
+
+	g_return_val_if_fail(LAUNCH_IS_MEDIA_MANAGER(self), NULL);
+	if (server == NULL || library == NULL)
+		return NULL;
+	libraries = launch_media_manager_list_libraries(self, server);
+	/* the id first, then a unique name */
+	for (i = 0; i < libraries->len; i++)
+	{
+		LaunchMediaLibrary *candidate = g_ptr_array_index(libraries, i);
+
+		if (g_strcmp0(candidate->id, library) == 0)
+			return launch_media_library_copy(candidate);
+	}
+	for (i = 0; i < libraries->len; i++)
+	{
+		LaunchMediaLibrary *candidate = g_ptr_array_index(libraries, i);
+
+		if (g_ascii_strcasecmp(candidate->name, library) != 0)
+			continue;
+		if (found != NULL)
+		{
+			launch_media_library_free(found);
+			return NULL;
+		}
+		found = launch_media_library_copy(candidate);
+	}
+	return found;
+}
+
+/**
+ * launch_media_manager_get_item_library:
+ * @self: a #LaunchMediaManager
+ * @item: a library item
+ *
+ * Returns: (transfer full) (nullable): the id of the server library a
+ *   media item came from (its server is in its reference); %NULL for
+ *   other items and for media synced before libraries were known
+ */
+gchar *
+launch_media_manager_get_item_library(
+	LaunchMediaManager *self,
+	LaunchItem         *item
+){
+	g_return_val_if_fail(LAUNCH_IS_MEDIA_MANAGER(self), NULL);
+	g_return_val_if_fail(LAUNCH_IS_ITEM(item), NULL);
+	return g_strdup(g_hash_table_lookup(item_libraries(self), launch_item_get_id(item)));
+}
+
+/**
+ * launch_media_manager_set_library_in_all_items:
+ * @self: a #LaunchMediaManager
+ * @server: a server (id or name)
+ * @library: one of its libraries (id or name)
+ * @in_all_items: whether its items show in "All items"
+ * @error: return location for a #GError
+ *
+ * A library kept out of All items still has its items: its own view, its
+ * server's, searches and queries show them.
+ *
+ * Returns: %TRUE on success; %LAUNCH_ERROR_NOT_FOUND for an unknown server
+ *   or library
+ */
+gboolean
+launch_media_manager_set_library_in_all_items(
+	LaunchMediaManager  *self,
+	const gchar         *server,
+	const gchar         *library,
+	gboolean             in_all_items,
+	GError             **error
+){
+	g_autoptr(LaunchMediaLibrary) found = NULL;
+
+	g_return_val_if_fail(LAUNCH_IS_MEDIA_MANAGER(self), FALSE);
+	found = launch_media_manager_find_library(self, server, library);
+	if (found == NULL)
+	{
+		g_set_error(error, LAUNCH_ERROR, LAUNCH_ERROR_NOT_FOUND, "no library \"%s\" on media server \"%s\"",
+		            library != NULL ? library : "", server != NULL ? server : "");
+		return FALSE;
+	}
+	if (!launch_library_set_media_library_in_all_items(self->library, found->server_id, found->id, in_all_items,
+	                                                   error))
+		return FALSE;
+	g_clear_pointer(&self->hidden_libraries, g_hash_table_unref);
+	g_signal_emit(self, signals[SIGNAL_LIBRARIES_CHANGED], 0);
+	return TRUE;
+}
+
+/**
+ * launch_media_manager_item_in_all_items:
+ * @self: a #LaunchMediaManager
+ * @item: a library item
+ *
+ * Returns: %FALSE for a media item whose server library is switched out
+ *   of "All items"; %TRUE otherwise
+ */
+gboolean
+launch_media_manager_item_in_all_items(
+	LaunchMediaManager *self,
+	LaunchItem         *item
+){
+	g_autofree gchar *server_id = NULL;
+	g_autofree gchar *key = NULL;
+	GHashTable *hidden;
+	const gchar *library_id;
+
+	g_return_val_if_fail(LAUNCH_IS_MEDIA_MANAGER(self), TRUE);
+	g_return_val_if_fail(LAUNCH_IS_ITEM(item), TRUE);
+	hidden = hidden_libraries(self);
+	if (g_hash_table_size(hidden) == 0 || !launch_media_manager_owns_item(self, item))
+		return TRUE;
+	library_id = g_hash_table_lookup(item_libraries(self), launch_item_get_id(item));
+	if (library_id == NULL || !launch_media_parse_ref(launch_item_get_provider_ref(item), &server_id, NULL))
+		return TRUE;
+	key = library_key(server_id, library_id);
+	return !g_hash_table_contains(hidden, key);
+}
+
 /* -- sync ----------------------------------------------------------------------- */
 
 /* one server's part of a sync: filled on the worker, merged on the main context */
@@ -1023,6 +1325,7 @@ typedef struct
 	gint64              started;  /* real time the listing began, Unix seconds */
 	GPtrArray          *results;  /* LaunchScanResult, references prefixed */
 	GPtrArray          *art;      /* ArtWant: pictures not in the cache yet */
+	GPtrArray          *libraries; /* LaunchMediaLibrary the server lists now */
 	gchar             **image_headers; /* for downloading them (may hold the token) */
 	GError             *error;
 } SyncJob;
@@ -1112,6 +1415,7 @@ sync_job_free(
 	g_free(job->token);
 	g_clear_pointer(&job->results, g_ptr_array_unref);
 	g_clear_pointer(&job->art, g_ptr_array_unref);
+	g_clear_pointer(&job->libraries, g_ptr_array_unref);
 	headers_free(job->image_headers);
 	g_clear_error(&job->error);
 	g_free(job);
@@ -1182,8 +1486,15 @@ sync_prepare(
 			server_backend(self, server, &job->error);
 		else
 			job->token = server_token(server, &job->error);
-		/* a little overlap: changes made while the last sync ran are seen */
-		job->since = full || server->last_sync == 0 ? 0 : MAX(server->last_sync - SYNC_SLACK, 1);
+		/* a little overlap: changes made while the last sync ran are seen;
+		 * a server whose libraries are not known yet (synced by an older
+		 * version) is listed whole once, so every item learns its library */
+		{
+			g_autoptr(GPtrArray) known = launch_library_list_media_libraries(self->library, server->id);
+
+			job->since = full || server->last_sync == 0 || known->len == 0
+			             ? 0 : MAX(server->last_sync - SYNC_SLACK, 1);
+		}
 		g_ptr_array_add(sync->jobs, job);
 	}
 	return sync;
@@ -1278,6 +1589,22 @@ sync_fetch(
 		if (job->error != NULL)
 			continue;
 		job->started = g_get_real_time() / G_USEC_PER_SEC;
+		/* the libraries first: a server that cannot list them fails here */
+		job->libraries = launch_media_backend_list_libraries(job->backend, job->server, job->token, cancellable,
+		                                                     &job->error);
+		if (job->libraries == NULL)
+		{
+			if (job->error == NULL)
+				g_set_error(&job->error, LAUNCH_ERROR, LAUNCH_ERROR_PROVIDER, "the libraries could not be listed");
+			continue;
+		}
+		for (r = 0; r < job->libraries->len; r++)
+		{
+			LaunchMediaLibrary *library = g_ptr_array_index(job->libraries, r);
+
+			g_free(library->server_id);
+			library->server_id = g_strdup(job->server->id);
+		}
 		job->results = launch_media_backend_scan(job->backend, job->server, job->token, job->since, cancellable,
 		                                         &job->error);
 		if (job->results == NULL)
@@ -1602,6 +1929,17 @@ sync_merge_job_finish(
 	/* the items are stored: their missing artwork is downloaded next */
 	art_enqueue(self, job);
 
+	/* the server's libraries as it lists them now (your switches kept) */
+	if (job->libraries != NULL)
+	{
+		g_autoptr(GError) local = NULL;
+
+		if (!launch_library_store_media_libraries(self->library, job->server->id, job->libraries, &local))
+			g_message("media: cannot store the libraries of %s: %s", job->server->name, local->message);
+	}
+	g_clear_pointer(&self->item_library, g_hash_table_unref);
+	g_clear_pointer(&self->hidden_libraries, g_hash_table_unref);
+
 	/* a full listing is the whole server: what it lacks is gone */
 	if (job->since == 0)
 	{
@@ -1680,6 +2018,18 @@ sync_merge_step(
 			continue;
 		}
 
+		/* removed while it was being listed: nothing of it comes back */
+		if (sync->result_index == 0)
+		{
+			g_autoptr(LaunchMediaServer) still = launch_library_get_media_server(self->library, job->server->id);
+
+			if (still == NULL)
+			{
+				sync->job_index++;
+				continue;
+			}
+		}
+
 		/* the next slice of this job: stored, then its watched state */
 		end = MIN(job->results->len, sync->result_index + MIN(budget, job->results->len - sync->result_index));
 		slice = g_ptr_array_new();
@@ -1731,7 +2081,10 @@ sync_merge_end(
 ){
 	g_clear_pointer(&self->continue_cache, g_ptr_array_unref);
 	if (sync->jobs->len > 0)
+	{
 		g_signal_emit(self, signals[SIGNAL_CONTINUE_CHANGED], 0);
+		g_signal_emit(self, signals[SIGNAL_LIBRARIES_CHANGED], 0);
+	}
 	if (sync->failed > 0 && sync->failed == sync->jobs->len)
 	{
 		/* keep the first failure's code (AUTH tells the caller to sign in) */

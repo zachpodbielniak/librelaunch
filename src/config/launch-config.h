@@ -381,6 +381,25 @@ typedef struct
 	gchar    **disabled;
 } LaunchConfigMedia;
 
+/**
+ * LaunchConfigAllItems:
+ * @hide_kinds: (array zero-terminated=1): `all_items.hide_kinds`, item
+ *   kinds kept out of "All items" ("album", "app")
+ * @hide_providers: (array zero-terminated=1): `all_items.hide_providers`,
+ *   providers whose items are kept out ("flatpak", "jellyfin")
+ * @hide_tags: (array zero-terminated=1): `all_items.hide_tags`, items
+ *   with any of these tags are kept out
+ *
+ * The `all_items` section: what the "All items" view leaves out (each
+ * media library also has its own switch).  Other views still show it.
+ */
+typedef struct
+{
+	gchar **hide_kinds;
+	gchar **hide_providers;
+	gchar **hide_tags;
+} LaunchConfigAllItems;
+
 #define LAUNCH_TYPE_CONFIG (launch_config_get_type ())
 G_DECLARE_FINAL_TYPE(LaunchConfig, launch_config, LAUNCH, CONFIG, GObject)
 
@@ -400,6 +419,7 @@ G_DECLARE_FINAL_TYPE(LaunchConfig, launch_config, LAUNCH, CONFIG, GObject)
  * @saves: the `saves` section
  * @gowl: the `gowl` section
  * @media: the `media` section
+ * @all_items: the `all_items` section
  *
  * The effective configuration.  Read members directly from C; from other
  * languages use launch_config_get_string() and friends.  Change values
@@ -427,6 +447,7 @@ struct _LaunchConfig
 	LaunchConfigSaves      saves;
 	LaunchConfigGowl       gowl;
 	LaunchConfigMedia      media;
+	LaunchConfigAllItems   all_items;
 };
 
 /**

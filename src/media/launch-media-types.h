@@ -307,6 +307,84 @@ launch_media_discovered_free(
 G_DEFINE_AUTOPTR_CLEANUP_FUNC(LaunchMediaDiscovered, launch_media_discovered_free)
 
 /**
+ * LaunchMediaLibraryKind:
+ * @LAUNCH_MEDIA_LIBRARY_MOVIES: films
+ * @LAUNCH_MEDIA_LIBRARY_SHOWS: television shows
+ * @LAUNCH_MEDIA_LIBRARY_MUSIC: music (albums)
+ * @LAUNCH_MEDIA_LIBRARY_MIXED: films and shows together (Jellyfin's
+ *   mixed and home-video libraries)
+ * @LAUNCH_MEDIA_LIBRARY_OTHER: anything else a backend lists
+ *
+ * What a server's library holds.  Append-only; the nicks ("movies",
+ * "shows", "music", "mixed", "other") are stored.
+ */
+typedef enum
+{
+	LAUNCH_MEDIA_LIBRARY_MOVIES,
+	LAUNCH_MEDIA_LIBRARY_SHOWS,
+	LAUNCH_MEDIA_LIBRARY_MUSIC,
+	LAUNCH_MEDIA_LIBRARY_MIXED,
+	LAUNCH_MEDIA_LIBRARY_OTHER
+} LaunchMediaLibraryKind;
+
+#define LAUNCH_TYPE_MEDIA_LIBRARY_KIND (launch_media_library_kind_get_type ())
+GType
+launch_media_library_kind_get_type(
+	void
+) G_GNUC_CONST;
+
+/**
+ * LaunchMediaLibrary:
+ * @server_id: the server it belongs to
+ * @id: the backend's id for it (a Jellyfin view id, a Plex section key)
+ * @name: its name on the server ("Movies", "Music")
+ * @kind: what it holds
+ * @in_all_items: whether its items show in "All items" (a library's own
+ *   view always shows them)
+ * @position: its place in the server's order
+ * @items: library items synced from it (filled by
+ *   launch_media_manager_list_libraries(); 0 otherwise)
+ *
+ * One library of a media server: a Jellyfin view or a Plex section.
+ */
+typedef struct
+{
+	gchar                  *server_id;
+	gchar                  *id;
+	gchar                  *name;
+	LaunchMediaLibraryKind  kind;
+	gboolean                in_all_items;
+	gint                    position;
+	guint                   items;
+} LaunchMediaLibrary;
+
+#define LAUNCH_TYPE_MEDIA_LIBRARY (launch_media_library_get_type ())
+GType
+launch_media_library_get_type(
+	void
+) G_GNUC_CONST;
+
+LaunchMediaLibrary *
+launch_media_library_new(
+	const gchar            *server_id,
+	const gchar            *id,
+	const gchar            *name,
+	LaunchMediaLibraryKind  kind
+);
+
+LaunchMediaLibrary *
+launch_media_library_copy(
+	const LaunchMediaLibrary *library
+);
+
+void
+launch_media_library_free(
+	LaunchMediaLibrary *library
+);
+
+G_DEFINE_AUTOPTR_CLEANUP_FUNC(LaunchMediaLibrary, launch_media_library_free)
+
+/**
  * LaunchMediaEntry:
  * @server_id: (nullable): the #LaunchMediaServer it is on (set by the
  *   manager)
