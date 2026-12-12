@@ -73,13 +73,27 @@ string_array(
  * One row per item.  Columns are part of the query language users write
  * smart collections in: never rename one.
  */
+/* metadata keys shown as item columns */
+static const struct { const gchar *column; const gchar *key; } compat_columns[] = {
+	{ "protondb", "protondb_tier" },
+	{ "deck", "deck_compat" },
+	{ "steamos", "steamos_compat" },
+	{ "machine", "machine_compat" },
+	{ "frame", "frame_compat" },
+};
+
 static LqlTable *
 items_table(
 	LaunchLibrary *library
 ){
+	g_autoptr(GPtrArray) backups = NULL;
+	GHashTable *compat[G_N_ELEMENTS(compat_columns)];
+	GHashTable *backup_counts;
+	GHashTable *backup_latest;
 	LqlTable *table;
 	guint n;
 	guint i;
+	guint c;
 
 	table = lql_table_new();
 	lql_table_add_column(table, "id", LQL_VALUE_TYPE_STRING);
@@ -100,6 +114,27 @@ items_table(
 	lql_table_add_column(table, "playtime", LQL_VALUE_TYPE_INT);
 	lql_table_add_column(table, "playtime_h", LQL_VALUE_TYPE_DOUBLE);
 	lql_table_add_column(table, "launch_count", LQL_VALUE_TYPE_INT);
+	/* compatibility (the protondb and steam-compat metadata sources) */
+	for (c = 0; c < G_N_ELEMENTS(compat_columns); c++)
+	{
+		lql_table_add_column(table, compat_columns[c].column, LQL_VALUE_TYPE_STRING);
+		compat[c] = launch_library_get_metadata_column(library, compat_columns[c].key);
+	}
+	lql_table_add_column(table, "backups", LQL_VALUE_TYPE_INT);
+	lql_table_add_column(table, "last_backup", LQL_VALUE_TYPE_TIMESTAMP);
+	backups = launch_library_list_save_backups(library, NULL);
+	backup_counts = g_hash_table_new(g_str_hash, g_str_equal);
+	backup_latest = g_hash_table_new(g_str_hash, g_str_equal);
+	for (i = 0; i < backups->len; i++)
+	{
+		LaunchSaveBackup *b = g_ptr_array_index(backups, i);
+
+		g_hash_table_insert(backup_counts, b->item_id,
+		                    GUINT_TO_POINTER(GPOINTER_TO_UINT(g_hash_table_lookup(backup_counts, b->item_id)) + 1));
+		/* newest first: the first seen is the latest */
+		if (!g_hash_table_contains(backup_latest, b->item_id))
+			g_hash_table_insert(backup_latest, b->item_id, b);
+	}
 
 	n = g_list_model_get_n_items(G_LIST_MODEL(library));
 	for (i = 0; i < n; i++)
@@ -127,6 +162,62 @@ items_table(
 		lql_record_take(row, "playtime", lql_value_new_int(launch_item_get_playtime(item)));
 		lql_record_take(row, "playtime_h", lql_value_new_double((gdouble)launch_item_get_playtime(item) / 3600.0));
 		lql_record_take(row, "launch_count", lql_value_new_int(launch_item_get_launch_count(item)));
+		for (c = 0; c < G_N_ELEMENTS(compat_columns); c++)
+		{
+			const gchar *value = g_hash_table_lookup(compat[c], launch_item_get_id(item));
+
+			lql_record_take(row, compat_columns[c].column, value != NULL ? lql_value_new_string(value)
+			                                                             : lql_value_new_null());
+		}
+		{
+			LaunchSaveBackup *latest = g_hash_table_lookup(backup_latest, launch_item_get_id(item));
+
+			lql_record_take(row, "backups",
+			                lql_value_new_int(GPOINTER_TO_UINT(g_hash_table_lookup(backup_counts, launch_item_get_id(item)))));
+			lql_record_take(row, "last_backup", latest != NULL ? timestamp_or_null(latest->created) : lql_value_new_null());
+		}
+		lql_table_take_row(table, row);
+	}
+	for (c = 0; c < G_N_ELEMENTS(compat_columns); c++)
+		g_hash_table_unref(compat[c]);
+	g_hash_table_unref(backup_counts);
+	g_hash_table_unref(backup_latest);
+	return table;
+}
+
+/* one row per save backup, newest first */
+static LqlTable *
+backups_table(
+	LaunchLibrary *library
+){
+	g_autoptr(GPtrArray) backups = launch_library_list_save_backups(library, NULL);
+	LqlTable *table = lql_table_new();
+	guint i;
+
+	lql_table_add_column(table, "id", LQL_VALUE_TYPE_INT);
+	lql_table_add_column(table, "item_id", LQL_VALUE_TYPE_STRING);
+	lql_table_add_column(table, "title", LQL_VALUE_TYPE_STRING);
+	lql_table_add_column(table, "created", LQL_VALUE_TYPE_TIMESTAMP);
+	lql_table_add_column(table, "size", LQL_VALUE_TYPE_INT);
+	lql_table_add_column(table, "files", LQL_VALUE_TYPE_INT);
+	lql_table_add_column(table, "format", LQL_VALUE_TYPE_STRING);
+	lql_table_add_column(table, "reason", LQL_VALUE_TYPE_STRING);
+	lql_table_add_column(table, "path", LQL_VALUE_TYPE_STRING);
+	for (i = 0; i < backups->len; i++)
+	{
+		LaunchSaveBackup *b = g_ptr_array_index(backups, i);
+		LaunchItem *item = launch_library_get_item_by_id(library, b->item_id);
+		LqlRecord *row = lql_record_new();
+
+		lql_record_take(row, "id", lql_value_new_int(b->id));
+		lql_record_take(row, "item_id", lql_value_new_string(b->item_id));
+		lql_record_take(row, "title", lql_value_new_string(item != NULL ? launch_item_get_title(item) : ""));
+		lql_record_take(row, "created", timestamp_or_null(b->created));
+		lql_record_take(row, "size", lql_value_new_int(b->size));
+		lql_record_take(row, "files", lql_value_new_int(b->files));
+		lql_record_take(row, "format", lql_value_new_string(b->format));
+		lql_record_take(row, "reason", lql_value_new_string(b->reason));
+		lql_record_take(row, "path", lql_value_new_string(b->path));
 		lql_table_take_row(table, row);
 	}
 	return table;
@@ -265,13 +356,13 @@ register_table(
  * launch_query_list_sources:
  *
  * Returns: (transfer full) (array zero-terminated=1): the source commands
- *   queries can start with: "items", "sessions", "tags", "collections"
+ *   queries can start with: "items", "sessions", "tags", "collections", "backups"
  */
 gchar **
 launch_query_list_sources(
 	void
 ){
-	const gchar *names[] = { "items", "sessions", "tags", "collections", NULL };
+	const gchar *names[] = { "items", "sessions", "tags", "collections", "backups", NULL };
 
 	return g_strdupv((gchar **)names);
 }
@@ -283,8 +374,8 @@ launch_query_list_sources(
  * @error: return location for a #GError
  *
  * Runs @text against snapshots of the library.  The sources are `items`,
- * `sessions`, `tags` and `collections` (see docs/library/lql.org for
- * their columns); everything else is standard LQL.
+ * `sessions`, `tags`, `collections` and `backups` (see
+ * docs/library/lql.org for their columns); everything else is standard LQL.
  *
  * Returns: (transfer full) (nullable): the result
  */
@@ -310,7 +401,8 @@ launch_query_run(
 	if (!register_table(env, "items", items_table(library), &local) ||
 	    !register_table(env, "sessions", sessions_table(library), &local) ||
 	    !register_table(env, "tags", tags_table(library), &local) ||
-	    !register_table(env, "collections", collections_table(library), &local))
+	    !register_table(env, "collections", collections_table(library), &local) ||
+	    !register_table(env, "backups", backups_table(library), &local))
 	{
 		g_set_error(error, LAUNCH_ERROR, LAUNCH_ERROR_FAILED, "cannot set up the query sources: %s", local->message);
 		return NULL;

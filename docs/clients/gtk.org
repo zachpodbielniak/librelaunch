@@ -74,6 +74,21 @@ Under them the exact command those fields would run is shown live, or why it can
 
 [[file:../images/profile-editor.png]]
 
+** Save games
+The Save games button in the header (=save-backups=) opens a dialog with every game that has saves or backups, found in the background from the Ludusavi manifest and the folders you added. Each has a check box (All and None tick or clear them): *Back up* backs up every ticked game, each into its own archive, and *Restore newest…* asks, then restores each ticked game's newest backup after a safety backup of its current saves. The dialog also sets the archive format, how many backups to keep per game, and the automatic backups (=saves.format=, =saves.keep=, =saves.auto_backup=).
+
+An item's page has a *Save games* section: where its saves are (a folder button opens each in the file manager), its backups (date, size, files, format and why it was made) with *Restore* (asks first) and *Delete*, *Back up now*, and *Add a save folder…* for games the manifest does not know. See [[file:../library/saves.org][save-game backups]].
+
+[[file:../images/saves.png]]
+
+** Compatibility chips
+For Steam items with fetched metadata the page's hero shows the ProtonDB tier (coloured by tier) and Steam's verdict for each device: =✓= verified, =◐= playable, =✗= unsupported, for the Steam Deck, SteamOS, the Steam Machine, the Steam Frame and any device Valve adds later. Hovering a chip lists the checks behind it. See [[file:../library/metadata.org][metadata]].
+
+** Window placement (gowl)
+While the gowl compositor runs, an item's page has a *Window placement (gowl)* section: the tag and output its windows go to and whether they are full screen or floating, saved as you change them. See [[file:gowl.org][gowl]].
+
+[[file:../images/detail-saves.png]]
+
 ** Session logs
 Every launch writes its output to a log under =launch.log_dir=. The terminal button on a recent-session row opens the last 256 KiB of it, scrolled to the end where a crash usually is.
 
@@ -108,19 +123,21 @@ Every action is a named command from the =LaunchCommands= registry, so a key, a 
 | =toggle-couch-mode= | full screen, large covers, the gamepad legend (see [[file:couch.org][couch mode]]) |
 | =next-view= / =previous-view= | step through the sidebar's views, collections, providers and tags |
 | =edit-profile= / =new-profile= | the profile editor for the selection |
+| =save-backups= | the Save games dialog: back up or restore several games at once |
+| =backup-saves= / =restore-saves= | back up the selection's saves / restore its newest backup (asks first) |
 
 * Mouse
 Everything works without a keyboard: click a card to select it, double-click (or activate) to open its page, and use the header and detail-page buttons - Play, the profile arrow, favourite, stop, note and link entries; the sidebar switches views and the header buttons switch layout, scan and open preferences.
 
 * Preferences
-The preferences dialog (=C-,=, the gear button, or =SPC o p=) is generated from the configuration schema, so every option has a row: switches for booleans, spin buttons for numbers, drop-downs for choices (the theme drop-down lists user themes too) and entries for text. Pages: appearance, keyboard, library, launching, plugins, advanced.
+The preferences dialog (=C-,=, the gear button, or =SPC o p=) is generated from the configuration schema, so every option has a row: switches for booleans, spin buttons for numbers, drop-downs for choices (the theme drop-down lists user themes too) and entries for text. Pages: appearance, keys and controllers, library, launching, save games, desktop (gowl), plugins, advanced.
 
 A change is validated, applied at once (themes, view, card size, keys, sort) and written to your YAML file with its comments preserved; see [[file:../configuration/index.org][configuration]]. Options that weaken a safety default (for example plugin grants) ask first; an invalid or refused change puts the row back. Options that need a restart say so in a toast.
 
 [[file:../images/prefs.png]]
 
 * Screenshots and smoke tests
-=LAUNCH_SCREENSHOT=/path.png= makes the client render one page to a PNG and quit: =LAUNCH_SCREENSHOT_PAGE= is one of =grid=, =list=, =detail=, =profile-editor=, =lql=, =couch=, =minibuffer=, =whichkey=, =prefs= or =mx=, and =LAUNCH_SCREENSHOT_SIZE=WxH= sets the window size. =make screenshots= renders =docs/images/= from a demo library, and =make gui-smoke= renders every page into the build directory and checks the PNGs; both run only under =xvfb-run=. See [[file:../development/testing.org][testing]].
+=LAUNCH_SCREENSHOT=/path.png= makes the client render one page to a PNG and quit: =LAUNCH_SCREENSHOT_PAGE= is one of =grid=, =list=, =detail=, =profile-editor=, =lql=, =couch=, =saves=, =minibuffer=, =whichkey=, =prefs= or =mx=, and =LAUNCH_SCREENSHOT_SIZE=WxH= sets the window size. =make screenshots= renders =docs/images/= from a demo library, and =make gui-smoke= renders every page into the build directory and checks the PNGs; both run only under =xvfb-run=. See [[file:../development/testing.org][testing]].
 
 * Source map
 | File | Holds |
@@ -133,3 +150,5 @@ A change is validated, applied at once (themes, view, card size, keys, sort) and
 | =clients/gtk/launch-gtk-prefs.c= | the schema-driven preferences dialog |
 | =clients/gtk/launch-gtk-picker.c= | the quick-launch picker |
 | =clients/gtk/launch-gtk-profile-editor.c= | the profile editor, the session log viewer, the image viewer |
+| =clients/gtk/launch-gtk-saves.c= | the Save games dialog and an item's Save games section |
+| =clients/gtk/launch-gtk-gowl.c= | an item's Window placement (gowl) section |

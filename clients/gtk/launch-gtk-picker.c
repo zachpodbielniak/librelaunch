@@ -267,6 +267,29 @@ on_activate_row(
 	launch_selected(picker);
 }
 
+static gboolean
+on_float(
+	gpointer user_data
+){
+	Picker *picker = user_data;
+	LaunchConfig *config = launch_app_get_config(picker->app);
+	g_autoptr(GError) error = NULL;
+
+	if (!launch_gowl_float_own_windows(config, config->ui.picker_width, 520, &error))
+		g_debug("picker: %s", error->message);
+	return G_SOURCE_REMOVE;
+}
+
+/* the window is mapped: gowl knows it now */
+static void
+on_mapped(
+	GtkWidget *widget,
+	gpointer   user_data
+){
+	(void)widget;
+	g_timeout_add(50, on_float, user_data);
+}
+
 GtkWindow *
 launch_gtk_picker_new(
 	AdwApplication *application,
@@ -329,5 +352,7 @@ launch_gtk_picker_new(
 	g_signal_connect(keys, "key-pressed", G_CALLBACK(on_key), picker);
 	gtk_widget_add_controller(GTK_WIDGET(picker->window), keys);
 	gtk_widget_grab_focus(GTK_WIDGET(picker->entry));
+	/* under gowl: a floating, centred box, not a tile */
+	g_signal_connect(picker->window, "map", G_CALLBACK(on_mapped), picker);
 	return picker->window;
 }

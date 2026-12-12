@@ -1,0 +1,64 @@
+#+title: gowl: where launched windows go
+#+description: Placing game windows on tags and outputs under the gowl compositor, following them, coming back, and a floating picker
+
+* Overview
+Under the gowl Wayland compositor (standalone, or embedded in cmacs as =cmacs --gowl=), librelaunch places the windows of what it launches: a game on its own tag, full screen, on the television's output; the view follows it and returns to what you were doing when it exits. The quick-launch picker floats, centred, instead of being tiled. Without gowl nothing changes.
+
+It speaks gowl's socket protocol (JSON-RPC 2.0, one object per line) at =gowl.socket=, else =$GOWL_SOCKET=, else =$XDG_RUNTIME_DIR/gowl.sock=. The library part is =LaunchGowl= (=launch-gowl.h=); =launch_app_get_gowl()= returns the application's.
+
+* How a window is placed
+1. A session starts (a launch from the window, the TUI, the CLI or the socket). librelaunch connects to gowl if it has not yet, subscribes to =window.added=, and asks which tags are in view (=tags.get=).
+2. A window maps. It belongs to the session when its process is in the session's systemd scope (=/proc/PID/cgroup=), descends from the session's process, or has an ancestor whose command line holds the provider's tracking pattern (so a Steam game started by Steam's reaper is still recognised). Windows of anything else are never touched.
+3. The item's rule is applied:
+   | Rule | gowl call |
+   |------+-----------|
+   | an output | =window.send_to_monitor= (with the tag, if one) |
+   | a tag, no output | =window.set_tags= |
+   | floating yes/no | =window.set_floating= |
+   | full screen yes/no | =window.set_fullscreen= |
+   With =gowl.follow= (and a tag or output in the rule), =window.focus= then views its tag and output.
+4. The session ends. With =gowl.return_on_exit=, if the view followed the game, the tags in view before it started are viewed again (=tags.view=). When no session is left the connection closes; the next launch opens it again.
+
+* Rules
+An item's rule says where its windows go. Fields left unset follow the defaults below.
+
+#+begin_src bash
+librelaunch gowl rule 'Elden Ring' tag=9 fullscreen=yes
+librelaunch gowl rule 'Krita' monitor=DP-2 tag=3 floating=no
+librelaunch gowl rule 'Krita'              # show it, and what is applied
+librelaunch gowl rule 'Krita' --clear
+librelaunch gowl rules                     # every item with a rule
+librelaunch gowl status                    # the socket, whether gowl runs, the defaults
+#+end_src
+
+| Field | Values |
+|-------+--------|
+| =tag= | 1-31; 0 for none |
+| =monitor= | an output name (=DP-1=, =HDMI-A-1=; =gowl-msg -c monitors.list= lists them); empty for none |
+| =fullscreen=, =floating= | =yes=, =no=, or =default= |
+
+Rules are stored as the item's metadata (=gowl_tag=, =gowl_monitor=, =gowl_fullscreen=, =gowl_floating=, source =user=), so they survive rescans and travel with library exports. In the window, an item's page has a "Window placement (gowl)" section while gowl is running: the tag, the output, full screen and floating, saved as you change them.
+
+* Defaults for games
+| Option | Default | Meaning |
+|--------+---------+---------|
+| =gowl.enabled= | =true= | use gowl when its socket is there |
+| =gowl.socket= | empty | the socket path; empty uses =$GOWL_SOCKET=, then =$XDG_RUNTIME_DIR/gowl.sock= |
+| =gowl.games_tag= | =0= | put game and ROM windows on this tag (1-31) when their rule has none; 0 leaves them |
+| =gowl.fullscreen_games= | =false= | make game and ROM windows full screen unless their rule says otherwise |
+| =gowl.follow= | =true= | view the tag a placed window went to |
+| =gowl.return_on_exit= | =true= | view the earlier tags again when a followed game exits |
+| =gowl.float_picker= | =true= | float and centre =librelaunch --picker= (=windows.list mine=true=, =window.center=) |
+
+Applications (kind =app=, =tool=, =link=) only get what their own rule says.
+
+* A picker key
+Bind a key in gowl's own configuration to run =librelaunch --picker=, and another to run =librelaunch --frontend tui= in your terminal. The picker floats itself, so no window rule is needed for it. To try it once from a shell: =gowl-msg -c spawn argv='["librelaunch","--picker"]'=.
+
+* Notes
+- Programs that hand their window to an already running process (most browsers, some flatpaks) map under another process: such windows are not recognised and stay where gowl puts them.
+- Under =cmacs --gowl=, windows embedded in Emacs buffers belong to Emacs; gowl refuses to move them, and librelaunch leaves it at that.
+- Nothing here needs gowl at build time: it is a socket protocol.
+
+* Testing
+=tests/test-gowl.c= runs a fake compositor on its own thread in a scratch directory; it records the requests and pushes =window.added= events, so placement, following, returning, rule defaults, the picker and "no gowl" are tested without touching a desktop.

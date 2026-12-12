@@ -6,7 +6,7 @@ librelaunch launches your apps and games, whatever they are and wherever they ca
 It is written in gnu89 C on GLib/GObject, library first: everything is in =librelaunch-1.0= (GIR namespace =Launch-1.0=), so any program, in C or any GI language, can embed it.
 
 #+begin_quote
-*Status:* early development. The library, the CLI, the GTK client, the daemon, =librelaunchctl= and MCP work today (every provider: system, path, flatpak, AppImage, Steam, Lutris, emulators, Wine/Proton/umu, source builds; sessions, LQL, the control socket); metadata and artwork from seven sources, and opt-in plugins in Lua, Tallow or C. A full-screen couch mode for game controllers, a profile editor and LQL search in the window, Heroic / itch.io / Bottles providers, an Emacs package and a terminal UI are in. See [[file:roadmap.org][roadmap.org]].
+*Status:* early development. The library, the CLI, the GTK client, the daemon, =librelaunchctl= and MCP work today (every provider: system, path, flatpak, AppImage, Steam, Lutris, emulators, Wine/Proton/umu, source builds; sessions, LQL, the control socket); metadata and artwork from seven sources, and opt-in plugins in Lua, Tallow or C. A full-screen couch mode for game controllers, a profile editor and LQL search in the window, Heroic / itch.io / Bottles providers, an Emacs package, a terminal UI, save-game backups (Ludusavi manifest; zip, tar.zst and more; automatic and scheduled), ProtonDB and Steam Deck / SteamOS / Machine / Frame verdicts, and gowl window placement are in. See [[file:roadmap.org][roadmap.org]].
 #+end_quote
 
 [[file:docs/images/grid.png]]
@@ -24,14 +24,19 @@ All rendered headless (=make screenshots=, under =xvfb-run=) from a demo library
 | =librelaunch --picker= for a compositor keybinding | The catppuccin-latte theme |
 | [[file:docs/images/couch.png]] | [[file:docs/images/profile-editor.png]] |
 | Couch mode: full screen, driven by a gamepad | The profile editor with the live command |
-| [[file:docs/images/lql.png]] | |
-| An LQL search: =\| filter playtime_h > 0.5 \| sort playtime DESC= | |
+| [[file:docs/images/lql.png]] | [[file:docs/images/saves.png]] |
+| An LQL search: =\| filter playtime_h > 0.5 \| sort playtime DESC= | Save games: back up or restore several games at once |
+| [[file:docs/images/detail-saves.png]] | |
+| Compatibility chips, save backups, gowl window placement | |
 
 * Features (planned and landing)
 - *Many providers*: system and =$PATH= binaries, local binaries, AppImages (icons read without executing them), flatpak user/system, source builds with per-profile build options, Steam, Lutris, Heroic (Epic, GOG, Amazon), itch.io, Bottles, emulator folders, Wine/Proton/umu runners, and "launch through another item" chains. Plugins can add more.
 - *Auto-detection*: scan Steam and Lutris libraries and ROM folders; rescans merge without losing your edits.
 - *Profiles*: several command lines per item, environment presets, ordered wrappers (sandbox, gamemode, mangohud, gamescope, any prefix command), GPU selection, pre/post scripts.
 - *Tracking*: every launch runs in its own systemd user scope; playtime, history, exit codes, logs, stop and kill.
+- *Save games*: where saves are from the Ludusavi manifest (Steam/Proton prefixes, Wine, Heroic, Lutris, Bottles, flatpaks) and your own folders; back up and restore many games at once in tar.zst, zip, tar.gz, tar.xz or tar.bz2; after exit, before launch, and a scheduled routine.
+- *Compatibility*: ProtonDB tiers and Steam's own Deck, SteamOS, Steam Machine and Steam Frame verdicts on each game's page and in LQL.
+- *gowl*: games go to their tag and output, full screen, the view follows and comes back; the picker floats.
 - *Organization*: tags, collections, favourites, ratings, status, notes, related links, and *smart collections* that are saved LQL (libre query language) queries. Metadata and artwork from SteamGridDB, Steam, IGDB, ScreenScraper, libretro-thumbnails, AppStream and Wikipedia.
 - *GTK4 client*: cover-art grid, hero detail pages, themes (Catppuccin, Gruvbox, Nord, Dracula, Tokyo Night, your own CSS), doom (default), emacs and vim keybindings with a minibuffer and which-key, fully usable with the mouse, and a small quick-launch picker.
 - *CLI*: =librelaunch list --format=fzf=, =librelaunch pick=, =librelaunch launch=, =librelaunch query=, JSON/YAML/TSV output.

@@ -13,8 +13,8 @@
 # -- Project ----------------------------------------------------------------
 PROJECT_NAME  = librelaunch
 VERSION_MAJOR = 0
-VERSION_MINOR = 13
-VERSION_MICRO = 1
+VERSION_MINOR = 14
+VERSION_MICRO = 0
 VERSION       = $(VERSION_MAJOR).$(VERSION_MINOR).$(VERSION_MICRO)
 API_VERSION   = 1.0
 
@@ -88,7 +88,7 @@ OBJ_DIRS_STAMP = $(OBJDIR)/.dirs-stamp
 
 # -- Library dependencies (no toolkit here, ever) ---------------------------
 LIB_PKG_DEPS = glib-2.0 gobject-2.0 gio-2.0 gio-unix-2.0 gmodule-2.0 json-glib-1.0 \
-               yaml-0.1 libsoup-3.0 sqlite3
+               yaml-0.1 libsoup-3.0 sqlite3 libarchive
 
 LIB_PKG_CFLAGS := $(patsubst -I/%,-isystem /%,$(shell pkg-config --cflags $(LIB_PKG_DEPS) 2>/dev/null))
 LIB_PKG_LIBS   := $(shell pkg-config --libs $(LIB_PKG_DEPS) 2>/dev/null)

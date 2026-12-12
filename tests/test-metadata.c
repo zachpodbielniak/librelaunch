@@ -79,6 +79,30 @@ handler(
 	}
 
 	/* the Steam store */
+	/* ProtonDB: 620 has reports, 999 none */
+	if (g_str_equal(path, "/protondb/api/v1/reports/summaries/620.json"))
+	{
+		json(msg, "{\"bestReportedTier\":\"platinum\",\"confidence\":\"strong\",\"score\":0.88,"
+		          "\"tier\":\"gold\",\"total\":356,\"trendingTier\":\"platinum\"}");
+		return;
+	}
+	if (g_str_has_prefix(path, "/protondb/"))
+	{
+		reply(msg, 404, NULL, NULL, 0);
+		return;
+	}
+	/* Steam's device verdicts, with a device this librelaunch has never heard of */
+	if (g_str_equal(path, "/steam-compat/saleaction/ajaxgetdeckappcompatibilityreport"))
+	{
+		json(msg, "{\"success\":1,\"results\":{\"appid\":620,\"resolved_category\":3,\"resolved_items\":["
+		          "{\"display_type\":4,\"loc_token\":\"#SteamDeckVerified_TestResult_DefaultControllerConfigFullyFunctional\"}],"
+		          "\"steamos_resolved_category\":2,\"steamos_resolved_items\":[{\"display_type\":3,"
+		          "\"loc_token\":\"#SteamOS_TestResult_GameStartupFunctional\"}],"
+		          "\"machine_resolved_category\":1,\"machine_resolved_items\":[],"
+		          "\"frame_resolved_category\":null,\"frame_resolved_items\":null,"
+		          "\"visor_resolved_category\":3,\"visor_resolved_items\":[]}}");
+		return;
+	}
 	if (g_str_equal(path, "/steam/api/appdetails"))
 	{
 		g_autofree gchar *body = g_strdup_printf(
@@ -336,6 +360,78 @@ test_steam_store(
 
 	/* fetching again changes nothing */
 	g_assert_cmpuint(fetch(f, item, sources, FALSE, NULL), ==, 0);
+}
+
+/* ProtonDB's tier and every Steam device verdict, a new device included */
+static void
+test_compat(
+	Fixture       *f,
+	gconstpointer  data
+){
+	static const gchar *sources[] = { "protondb", "steam-compat", NULL };
+	LaunchItem *portal = add_item(f, "Portal 2", LAUNCH_ITEM_KIND_GAME, LAUNCH_PROVIDER_STEAM, "620");
+	LaunchItem *unrated = add_item(f, "Unrated", LAUNCH_ITEM_KIND_GAME, LAUNCH_PROVIDER_STEAM, "999");
+	LaunchItem *native = add_item(f, "Native", LAUNCH_ITEM_KIND_GAME, LAUNCH_PROVIDER_PATH, "/bin/true");
+	const gchar *id;
+	g_autofree gchar *tier = NULL;
+	g_autofree gchar *trending = NULL;
+	g_autofree gchar *reports = NULL;
+	g_autofree gchar *deck = NULL;
+	g_autofree gchar *deck_notes = NULL;
+	g_autofree gchar *steamos = NULL;
+	g_autofree gchar *machine = NULL;
+	g_autofree gchar *frame = NULL;
+	g_autofree gchar *visor = NULL;
+	g_autofree gchar *visor_name = NULL;
+
+	(void)data;
+	g_assert_cmpuint(fetch(f, portal, sources, FALSE, NULL), >, 0);
+	id = launch_item_get_id(portal);
+	tier = launch_library_get_metadata(f->library, id, "protondb_tier");
+	trending = launch_library_get_metadata(f->library, id, "protondb_trending");
+	reports = launch_library_get_metadata(f->library, id, "protondb_reports");
+	g_assert_cmpstr(tier, ==, "gold");
+	g_assert_cmpstr(trending, ==, "platinum");
+	g_assert_cmpstr(reports, ==, "356");
+	g_assert_true(has_link(f, portal, "https://www.protondb.com/app/620"));
+
+	deck = launch_library_get_metadata(f->library, id, "deck_compat");
+	deck_notes = launch_library_get_metadata(f->library, id, "deck_compat_notes");
+	steamos = launch_library_get_metadata(f->library, id, "steamos_compat");
+	machine = launch_library_get_metadata(f->library, id, "machine_compat");
+	frame = launch_library_get_metadata(f->library, id, "frame_compat");
+	visor = launch_library_get_metadata(f->library, id, "visor_compat");
+	g_assert_cmpstr(deck, ==, "verified");
+	g_assert_cmpstr(deck_notes, ==, "✓ Default controller config fully functional");
+	g_assert_cmpstr(steamos, ==, "playable");
+	g_assert_cmpstr(machine, ==, "unsupported");
+	/* not rated for the Frame yet: nothing stored */
+	g_assert_null(frame);
+	/* a device added later needs no code */
+	g_assert_cmpstr(visor, ==, "verified");
+	visor_name = launch_compat_device_name("visor");
+	g_assert_cmpstr(visor_name, ==, "Visor");
+	g_assert_cmpstr(launch_compat_category_label(0), ==, "unknown");
+
+	/* ProtonDB without reports is no error; the Steam endpoint answers the same for any id here */
+	fetch(f, unrated, sources, FALSE, NULL);
+	{
+		g_autofree gchar *none = launch_library_get_metadata(f->library, launch_item_get_id(unrated), "protondb_tier");
+
+		g_assert_null(none);
+	}
+	/* not a Steam item: neither source is asked */
+	g_assert_cmpuint(fetch(f, native, sources, FALSE, NULL), ==, 0);
+
+	/* the LQL columns */
+	{
+		g_autoptr(GError) error = NULL;
+		g_autoptr(GListModel) items = launch_query_items(f->library, "items | filter deck == \"verified\" and protondb == \"gold\"",
+		                                                 &error);
+
+		g_assert_no_error(error);
+		g_assert_cmpuint(g_list_model_get_n_items(items), ==, 1);
+	}
 }
 
 static void
@@ -695,6 +791,7 @@ main(
 	g_test_add_func("/metadata/secrets", test_secrets);
 #define ADD(path, func) g_test_add(path, Fixture, NULL, fixture_setup, func, fixture_teardown)
 	ADD("/metadata/steam-store", test_steam_store);
+	ADD("/metadata/compat", test_compat);
 	ADD("/metadata/user-edits-win", test_user_edits_win);
 	ADD("/metadata/priority-and-secrets", test_priority_and_secrets);
 	ADD("/metadata/igdb", test_igdb);

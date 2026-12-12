@@ -35,6 +35,8 @@ Item arguments accept an id, an id prefix of 8+ characters, or a title (case-ins
 | =secret set NAME= / =secret delete NAME= | store (value read from stdin) or remove a source's API key |
 | =plugin ACTION= | =list=, =info ID=, =enable ID [--grant CAP] [--yes]= (asks first), =disable ID=, =run ID COMMAND [ARG]=, =new lua/tallow/crispy ID=; see [[file:../plugins/index.org][plugins]] |
 | =desktop ITEM= | write a =.desktop= entry so the desktop's menus start the item through librelaunch (=--remove= deletes it); see [[file:../library/items-and-profiles.org][desktop entries]] |
+| =saves ACTION= | save games: =locate ITEM...= (or =--all=), =list [ITEM]=, =backup ITEM...= / =--all= (=--changed=, =--format=FMT=, =--reason=), =restore ITEM...= (=--backup ID=, =--no-safety=, =--dry-run=), =path ITEM [add\|remove PATH]=, =prune [ITEM]=, =delete ID...=, =update-manifest= (=--force=), =routine=; see [[file:../library/saves.org][save-game backups]] |
+| =gowl ACTION= | the gowl compositor: =status=, =rule ITEM [tag=N monitor=NAME fullscreen=yes\|no\|default floating=…]= (=--clear=), =rules=; see [[file:gowl.org][gowl]] |
 | =build ITEM= | clones (git) and builds a source item with its profile's options (=-p PROFILE=, =--update= pulls first), see [[file:../providers/source.org][source]] |
 
 * Output formats

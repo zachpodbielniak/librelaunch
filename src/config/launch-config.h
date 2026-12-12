@@ -292,6 +292,64 @@ typedef struct
 	gboolean   couch_mode;
 } LaunchConfigGamepad;
 
+/**
+ * LaunchConfigSaves:
+ * @enabled: `saves.enabled`
+ * @dir: `saves.dir`, where backups are kept ("" for the data dir)
+ * @format: `saves.format`, "tar.zst", "tar.gz", "tar.xz", "tar.bz2",
+ *   "tar" or "zip"
+ * @compression_level: `saves.compression_level`, 0 for the default
+ * @keep: `saves.keep`, backups kept per item (0: all)
+ * @auto_backup: `saves.auto_backup`, "off", "after-exit",
+ *   "before-launch" or "both"
+ * @interval_hours: `saves.interval_hours`, the scheduled routine (0: off)
+ * @only_changed: `saves.only_changed`, skip unchanged saves
+ * @include_config: `saves.include_config`, also configuration files
+ * @manifest: `saves.manifest`, a local Ludusavi manifest ("" downloads)
+ * @manifest_url: `saves.manifest_url`
+ * @manifest_max_age_days: `saves.manifest_max_age_days`
+ *
+ * The `saves` section.
+ */
+typedef struct
+{
+	gboolean   enabled;
+	gchar     *dir;
+	gchar     *format;
+	gint       compression_level;
+	gint       keep;
+	gchar     *auto_backup;
+	gint       interval_hours;
+	gboolean   only_changed;
+	gboolean   include_config;
+	gchar     *manifest;
+	gchar     *manifest_url;
+	gint       manifest_max_age_days;
+} LaunchConfigSaves;
+
+/**
+ * LaunchConfigGowl:
+ * @enabled: `gowl.enabled`
+ * @socket: `gowl.socket` ("" for $GOWL_SOCKET or the runtime dir's)
+ * @games_tag: `gowl.games_tag`, the tag for game windows (0: leave)
+ * @fullscreen_games: `gowl.fullscreen_games`
+ * @follow: `gowl.follow`, view the launched window's tag
+ * @return_on_exit: `gowl.return_on_exit`, view the earlier tags again
+ * @float_picker: `gowl.float_picker`, float and centre the picker
+ *
+ * The `gowl` section.
+ */
+typedef struct
+{
+	gboolean   enabled;
+	gchar     *socket;
+	gint       games_tag;
+	gboolean   fullscreen_games;
+	gboolean   follow;
+	gboolean   return_on_exit;
+	gboolean   float_picker;
+} LaunchConfigGowl;
+
 #define LAUNCH_TYPE_CONFIG (launch_config_get_type ())
 G_DECLARE_FINAL_TYPE(LaunchConfig, launch_config, LAUNCH, CONFIG, GObject)
 
@@ -331,6 +389,8 @@ struct _LaunchConfig
 	LaunchConfigLogging    logging;
 	LaunchConfigEmulation  emulation;
 	LaunchConfigGamepad    gamepad;
+	LaunchConfigSaves      saves;
+	LaunchConfigGowl       gowl;
 };
 
 /**

@@ -22,6 +22,10 @@ Each query starts with one of these source commands. Their column names are part
 | =playtime= | int | seconds |
 | =playtime_h= | double | hours |
 | =launch_count= | int | |
+| =protondb= | string | ProtonDB tier (=platinum=, =gold=, ...); null when unknown |
+| =deck=, =steamos=, =machine=, =frame= | string | Steam's verdict (=verified=, =playable=, =unsupported=); null when not rated |
+| =backups= | int | how many save backups it has |
+| =last_backup= | timestamp | its newest save backup; null when none |
 
 ** =sessions=
 =id=, =item_id=, =title=, =profile_id=, =started=, =ended= (null while running), =duration= (seconds; null while running), =exit_status=, =scope= (the systemd unit, when one was used), =log= (the output file).
@@ -32,7 +36,15 @@ Each query starts with one of these source commands. Their column names are part
 ** =collections=
 =id=, =name=, =description=, =smart= (boolean), =query=.
 
+** =backups=
+=id=, =item_id=, =title=, =created=, =size= (bytes), =files=, =format=, =reason= (=manual=, =after-exit=, =before-launch=, =scheduled=, =before-restore=), =path=. See [[file:saves.org][save-game backups]].
+
 * Examples
+#+begin_src bash
+librelaunch query 'items | filter kind == "game" and backups == 0'          # never backed up
+librelaunch query 'items | filter frame == "verified" | fields title'       # ready for the Steam Frame
+librelaunch query 'backups | summarize mb = sum(size) / 1048576, by: title'  # space per game
+#+end_src
 #+begin_src bash
 librelaunch query 'items | filter favorite | sort last_played DESC | limit 10'
 librelaunch query 'items | filter "rpg" in tags and playtime_h < 1 | fields title'

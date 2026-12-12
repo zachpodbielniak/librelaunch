@@ -159,7 +159,7 @@ Descriptions, artwork and links from online sources. API keys are never stored h
 
 - =metadata.auto_fetch= (boolean; default =false=) :: Fetch metadata and artwork for newly found items automatically.
 
-- =metadata.sources= (string-list; default =steamgriddb,steam,igdb,screenscraper,libretro-thumbnails,appstream,wikipedia=) :: Sources to ask, in priority order.
+- =metadata.sources= (string-list; default =steamgriddb,steam,igdb,screenscraper,libretro-thumbnails,appstream,wikipedia,protondb,steam-compat=) :: Sources to ask, in priority order.
 
 - =metadata.language= (string; default =en=) :: Preferred language for descriptions.
 
@@ -212,6 +212,50 @@ Game controllers in the window (couch mode).
 - =gamepad.deadzone= (integer, 10 to 90; default =50=) :: How far (percent) a stick must move to count as a direction.
 
 - =gamepad.couch_mode= (boolean; default =false=) :: Start the window in couch mode: full screen, large covers, a button legend.
+
+* =saves=
+Save-game backups: where games keep their saves comes from the Ludusavi manifest.
+
+- =saves.enabled= (boolean; default =true=) :: Back up and restore save games.
+
+- =saves.dir= (string; default empty) :: Where backups are kept; empty uses $XDG_DATA_HOME/librelaunch/saves. A path; =~/= is expanded.
+
+- =saves.format= (one of: tar.zst, tar.gz, tar.xz, tar.bz2, tar, zip; default =tar.zst=) :: Archive format of new backups (restoring reads any of them).
+
+- =saves.compression_level= (integer, 0 to 22; default =0=) :: Compression level (0 is the format's default; zstd goes to 22, gzip/xz/bzip2/zip to 9).
+
+- =saves.keep= (integer, 0 to 10000; default =10=) :: Backups kept per item; older ones are deleted.  0 keeps every backup.
+
+- =saves.auto_backup= (one of: off, after-exit, before-launch, both; default =after-exit=) :: Back up an item's saves automatically when it exits, before it starts, or both.
+
+- =saves.interval_hours= (integer, 0 to 8760; default =24=) :: The routine: every this many hours the running instance (GTK or --daemon) backs up every item whose saves changed.  0 turns it off.
+
+- =saves.only_changed= (boolean; default =true=) :: Skip automatic and scheduled backups when the save files are the same as in the last one.
+
+- =saves.include_config= (boolean; default =false=) :: Also back up files the manifest marks as configuration, not only saves.
+
+- =saves.manifest= (string; default empty) :: A local Ludusavi manifest to use; empty downloads saves.manifest_url and keeps it cached. A path; =~/= is expanded.
+
+- =saves.manifest_url= (string; default =https://raw.githubusercontent.com/mtkennerly/ludusavi-manifest/master/data/manifest.yaml=) :: Where the Ludusavi manifest is downloaded from.
+
+- =saves.manifest_max_age_days= (integer, 0 to 365; default =7=) :: Download the manifest again when the cached copy is older than this (0: never refresh).
+
+* =gowl=
+The gowl compositor (standalone or cmacs --gowl): where game windows go.
+
+- =gowl.enabled= (boolean; default =true=) :: Talk to gowl when its socket is there: place launched windows, follow them, float the picker.
+
+- =gowl.socket= (string; default empty) :: gowl's socket; empty uses $GOWL_SOCKET, then $XDG_RUNTIME_DIR/gowl.sock. A path; =~/= is expanded.
+
+- =gowl.games_tag= (integer, 0 to 31; default =0=) :: Put game and ROM windows on this tag (1-31); 0 leaves them where they open. An item's own rule (`librelaunch gowl rule`) wins.
+
+- =gowl.fullscreen_games= (boolean; default =false=) :: Make game and ROM windows full screen when they open.
+
+- =gowl.follow= (boolean; default =true=) :: View the tag a launched window was put on (focus it).
+
+- =gowl.return_on_exit= (boolean; default =true=) :: When a followed game exits, view again the tags you were on before it started.
+
+- =gowl.float_picker= (boolean; default =true=) :: Float and centre the quick-launch picker (`librelaunch --picker`) instead of tiling it.
 
 * =logging=
 Diagnostics.

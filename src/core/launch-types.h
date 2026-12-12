@@ -32,6 +32,8 @@ typedef struct _LaunchSession          LaunchSession;
 typedef struct _LaunchProvider         LaunchProvider;
 typedef struct _LaunchControlServer    LaunchControlServer;
 typedef struct _LaunchPluginManager    LaunchPluginManager;
+typedef struct _LaunchSaves            LaunchSaves;
+typedef struct _LaunchGowl             LaunchGowl;
 
 G_END_DECLS
 

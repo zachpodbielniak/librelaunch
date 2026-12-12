@@ -215,6 +215,37 @@ launch_gtk_window_set_search(
 	const gchar     *text
 );
 
+/* launch-gtk-saves.c */
+GtkWidget *
+launch_gtk_saves_section(
+	LaunchGtkWindow *window,
+	LaunchItem      *item
+);
+
+void
+launch_gtk_saves_present(
+	LaunchGtkWindow *window
+);
+
+void
+launch_gtk_saves_backup_item(
+	LaunchGtkWindow *window,
+	LaunchItem      *item
+);
+
+void
+launch_gtk_saves_restore_item(
+	LaunchGtkWindow *window,
+	LaunchItem      *item
+);
+
+/* launch-gtk-gowl.c */
+GtkWidget *
+launch_gtk_gowl_section(
+	LaunchGtkWindow *window,
+	LaunchItem      *item
+);
+
 G_END_DECLS
 
 #endif /* LAUNCH_GTK_PRIVATE_H */

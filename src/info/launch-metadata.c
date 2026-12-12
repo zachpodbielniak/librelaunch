@@ -59,7 +59,8 @@ launch_metadata_fetcher_init(
  * @config: the configuration (`metadata.*`)
  *
  * A fetcher with the built-in sources: steamgriddb, steam, igdb,
- * screenscraper, libretro-thumbnails, appstream and wikipedia.
+ * screenscraper, libretro-thumbnails, appstream, wikipedia, protondb and
+ * steam-compat (Deck, SteamOS, Machine, Frame).
  *
  * Returns: (transfer full): the fetcher
  */
@@ -68,7 +69,7 @@ launch_metadata_fetcher_new(
 	LaunchConfig *config
 ){
 	LaunchMetadataFetcher *self;
-	LaunchInfoProvider *builtins[7];
+	LaunchInfoProvider *builtins[9];
 	guint i;
 
 	g_return_val_if_fail(LAUNCH_IS_CONFIG(config), NULL);
@@ -81,6 +82,8 @@ launch_metadata_fetcher_new(
 	builtins[4] = launch_info_libretro_new();
 	builtins[5] = launch_info_appstream_new();
 	builtins[6] = launch_info_wikipedia_new();
+	builtins[7] = launch_info_protondb_new();
+	builtins[8] = launch_info_steam_compat_new();
 	for (i = 0; i < G_N_ELEMENTS(builtins); i++)
 	{
 		launch_metadata_fetcher_register(self, builtins[i], NULL);

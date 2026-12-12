@@ -157,6 +157,53 @@ launch_session_record_free(
 	LaunchSessionRecord *record
 );
 
+/**
+ * LaunchSaveBackup:
+ * @id: the backup's id
+ * @item_id: the item whose saves it holds
+ * @path: the archive file
+ * @created: when it was made, Unix seconds
+ * @size: the archive's size in bytes
+ * @files: how many files it holds
+ * @format: its format ("tar.zst", "zip", ...)
+ * @reason: why it was made ("manual", "after-exit", "before-launch",
+ *   "scheduled", "before-restore")
+ * @fingerprint: a digest of the save files' paths, sizes and times, to
+ *   skip backing up what has not changed
+ *
+ * One save-game backup of an item.
+ */
+typedef struct
+{
+	gint64  id;
+	gchar  *item_id;
+	gchar  *path;
+	gint64  created;
+	gint64  size;
+	gint    files;
+	gchar  *format;
+	gchar  *reason;
+	gchar  *fingerprint;
+} LaunchSaveBackup;
+
+#define LAUNCH_TYPE_SAVE_BACKUP (launch_save_backup_get_type ())
+GType
+launch_save_backup_get_type(
+	void
+) G_GNUC_CONST;
+
+LaunchSaveBackup *
+launch_save_backup_copy(
+	const LaunchSaveBackup *backup
+);
+
+void
+launch_save_backup_free(
+	LaunchSaveBackup *backup
+);
+
+G_DEFINE_AUTOPTR_CLEANUP_FUNC(LaunchSaveBackup, launch_save_backup_free)
+
 #define LAUNCH_TYPE_NOTE (launch_note_get_type ())
 GType
 launch_note_get_type(

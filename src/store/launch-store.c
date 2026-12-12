@@ -122,6 +122,23 @@ static const gchar migration_2_up[] =
 static const gchar migration_2_down[] =
 	"DROP TABLE item_aliases;";
 
+/*
+ * Migration 3: save-game backups.  The archives live on disk
+ * (`saves.dir`); this is their index, so listing and pruning need no
+ * directory walk.  Deleting the item deletes its rows, not its files.
+ */
+static const gchar migration_3_up[] =
+	"CREATE TABLE save_backups ("
+	"  id INTEGER PRIMARY KEY AUTOINCREMENT,"
+	"  item_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,"
+	"  path TEXT NOT NULL, created_at INTEGER NOT NULL, size INTEGER NOT NULL DEFAULT 0,"
+	"  files INTEGER NOT NULL DEFAULT 0, format TEXT NOT NULL, reason TEXT NOT NULL DEFAULT 'manual',"
+	"  fingerprint TEXT NOT NULL DEFAULT '');"
+	"CREATE INDEX save_backups_item ON save_backups(item_id, created_at);";
+
+static const gchar migration_3_down[] =
+	"DROP TABLE save_backups;";
+
 /* applies every pending migration */
 static gboolean
 migrate(
@@ -138,6 +155,7 @@ migrate(
 
 	migrations[0] = orm_migration_new(1, "initial library schema", migration_1_up, migration_1_down);
 	migrations[1] = orm_migration_new(2, "item aliases (merged duplicates)", migration_2_up, migration_2_down);
+	migrations[2] = orm_migration_new(3, "save-game backups", migration_3_up, migration_3_down);
 
 	cause = NULL;
 	migrator = orm_migrator_new(self->connection, (OrmMigration * const *)migrations, G_N_ELEMENTS(migrations),

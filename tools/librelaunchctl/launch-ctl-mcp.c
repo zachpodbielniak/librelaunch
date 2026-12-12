@@ -77,6 +77,19 @@ static const CtlTool tools[] = {
 	  "{\"type\":\"object\",\"properties\":{" ITEM_PROP ",\"force\":{\"type\":\"boolean\"}},\"required\":[\"item\"]}" },
 	{ "get_config", "config.get", "Read an option, or every option when no key is given.",
 	  "{\"type\":\"object\",\"properties\":{\"key\":{\"type\":\"string\"}}}" },
+	{ "locate_saves", "saves.locate", "Where an item's save games are on disk now.",
+	  "{\"type\":\"object\",\"properties\":{" ITEM_PROP "},\"required\":[\"item\"]}" },
+	{ "list_save_backups", "saves.list", "Save-game backups, newest first, of one item or all.",
+	  "{\"type\":\"object\",\"properties\":{" ITEM_PROP "}}" },
+	{ "backup_saves", "saves.backup",
+	  "Back up the save games of several items (each its own archive), or all items with all=true; "
+	  "changed=true skips unchanged saves.",
+	  "{\"type\":\"object\",\"properties\":{\"items\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},"
+	  "\"description\":\"item ids or titles\"},\"all\":{\"type\":\"boolean\"},\"changed\":{\"type\":\"boolean\"}}}" },
+	{ "restore_saves", "saves.restore",
+	  "Restore items' newest save backup (or a given backup id for one item); the current saves are backed up first.",
+	  "{\"type\":\"object\",\"properties\":{\"items\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},"
+	  "\"backup\":{\"type\":\"integer\"}},\"required\":[\"items\"]}" },
 };
 
 typedef struct

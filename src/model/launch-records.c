@@ -10,6 +10,7 @@
 /* -- boxed records: plain copy/free ----------------------------------------- */
 
 G_DEFINE_BOXED_TYPE(LaunchNote, launch_note, launch_note_copy, launch_note_free)
+G_DEFINE_BOXED_TYPE(LaunchSaveBackup, launch_save_backup, launch_save_backup_copy, launch_save_backup_free)
 G_DEFINE_BOXED_TYPE(LaunchLink, launch_link, launch_link_copy, launch_link_free)
 G_DEFINE_BOXED_TYPE(LaunchArtwork, launch_artwork, launch_artwork_copy, launch_artwork_free)
 G_DEFINE_BOXED_TYPE(LaunchMetadataEntry, launch_metadata_entry, launch_metadata_entry_copy,
@@ -589,4 +590,48 @@ launch_collection_set_position(
 		return;
 	self->position = position;
 	g_object_notify_by_pspec(G_OBJECT(self), col_props[COL_PROP_POSITION]);
+}
+
+/**
+ * launch_save_backup_copy:
+ * @backup: a #LaunchSaveBackup
+ *
+ * Returns: (transfer full): an independent copy
+ */
+LaunchSaveBackup *
+launch_save_backup_copy(
+	const LaunchSaveBackup *backup
+){
+	LaunchSaveBackup *copy;
+
+	g_return_val_if_fail(backup != NULL, NULL);
+	copy = g_new0(LaunchSaveBackup, 1);
+	copy->id = backup->id;
+	copy->item_id = g_strdup(backup->item_id);
+	copy->path = g_strdup(backup->path);
+	copy->created = backup->created;
+	copy->size = backup->size;
+	copy->files = backup->files;
+	copy->format = g_strdup(backup->format);
+	copy->reason = g_strdup(backup->reason);
+	copy->fingerprint = g_strdup(backup->fingerprint);
+	return copy;
+}
+
+/**
+ * launch_save_backup_free:
+ * @backup: (nullable): a #LaunchSaveBackup
+ */
+void
+launch_save_backup_free(
+	LaunchSaveBackup *backup
+){
+	if (backup == NULL)
+		return;
+	g_free(backup->item_id);
+	g_free(backup->path);
+	g_free(backup->format);
+	g_free(backup->reason);
+	g_free(backup->fingerprint);
+	g_free(backup);
 }
