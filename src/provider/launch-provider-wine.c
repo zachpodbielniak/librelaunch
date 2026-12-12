@@ -86,8 +86,54 @@ wine_build_command(
 }
 
 /*
- * The program's own icon: wrestool (icoutils) extracts the icon groups of
- * the .exe, icotool the images, and the largest becomes
+ * first_icon_group:
+ *
+ * The name of the first icon group (resource type 14) in @exe, from
+ * `wrestool -l -t 14`: lines like "--type=14 --name=100 --language=0 ..."
+ * or "--name='MAINICON'".  Windows shows that group as the program's
+ * icon.  Returns NULL when the program has none.
+ */
+static gchar *
+first_icon_group(
+	const gchar *wrestool,
+	const gchar *exe
+){
+	g_autofree gchar *listing = NULL;
+	const gchar *argv[6];
+	const gchar *start;
+	const gchar *end;
+	gint status = -1;
+
+	argv[0] = wrestool;
+	argv[1] = "-l";
+	argv[2] = "-t";
+	argv[3] = "14";
+	argv[4] = exe;
+	argv[5] = NULL;
+	if (!g_spawn_sync(NULL, (gchar **)argv, NULL, G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, &listing, NULL, &status,
+	                  NULL) || !g_spawn_check_wait_status(status, NULL) || listing == NULL)
+		return NULL;
+	start = strstr(listing, "--name=");
+	if (start == NULL)
+		return NULL;
+	start += strlen("--name=");
+	/* a string name is quoted: 'MAINICON' */
+	if (*start == '\'')
+	{
+		start++;
+		end = strchr(start, '\'');
+	}
+	else
+		end = start + strcspn(start, " \t\n");
+	if (end == NULL || end == start)
+		return NULL;
+	return g_strndup(start, (gsize)(end - start));
+}
+
+/*
+ * The program's own icon: wrestool (icoutils) extracts the first icon
+ * group of the .exe (the one Windows shows for the program), icotool its
+ * images, and the largest of those becomes
  * $XDG_CACHE_HOME/librelaunch/icons/HASH.png (keyed by path, size and
  * modification time).  Without icoutils there is no icon.
  */
@@ -106,6 +152,7 @@ wine_resolve_icon(
 	g_autofree gchar *target = NULL;
 	g_autofree gchar *work = NULL;
 	g_autofree gchar *best = NULL;
+	g_autofree gchar *group = NULL;
 	g_autoptr(GFile) exe_file = NULL;
 	g_autoptr(GFileInfo) info = NULL;
 	g_autoptr(GDir) dir = NULL;
@@ -130,21 +177,29 @@ wine_resolve_icon(
 	if (g_file_test(target, G_FILE_TEST_IS_REGULAR))
 		return g_steal_pointer(&target);
 
-	/* extract into a scratch directory, then keep the largest image */
+	/* the program's own icon is its first icon group (what Windows shows);
+	 * later groups are document, toolbar or dialog icons */
+	group = first_icon_group(wrestool, exe);
+	if (group == NULL)
+		return NULL;
+
+	/* extract that group into a scratch directory, then keep its largest image */
 	work = g_dir_make_tmp("librelaunch-icon-XXXXXX", NULL);
 	if (work == NULL)
 		return NULL;
 	{
-		const gchar *argv[8];
+		const gchar *argv[10];
 
 		argv[0] = wrestool;
 		argv[1] = "-x";
 		argv[2] = "-t";
 		argv[3] = "14";
-		argv[4] = "-o";
-		argv[5] = work;
-		argv[6] = exe;
-		argv[7] = NULL;
+		argv[4] = "-n";
+		argv[5] = group;
+		argv[6] = "-o";
+		argv[7] = work;
+		argv[8] = exe;
+		argv[9] = NULL;
 		g_spawn_sync(NULL, (gchar **)argv, NULL, G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL,
 		             NULL, NULL, NULL, NULL);
 	}
