@@ -468,12 +468,14 @@ SHOT_SIZE  ?= 1600x1000
 SHOT_HOME   = $(abspath $(OUTDIR)/screenshot-home)
 SHOT_ENV    = env HOME=$(SHOT_HOME) XDG_CONFIG_HOME=$(SHOT_HOME)/.config XDG_DATA_HOME=$(SHOT_HOME)/.local/share \
               XDG_CACHE_HOME=$(SHOT_HOME)/.cache XDG_STATE_HOME=$(SHOT_HOME)/.local/state LAUNCH_CONFIG= LAUNCH_C_CONFIG= \
-              GOWL_SOCKET=$(SHOT_HOME)/no-gowl.sock
+              XDG_RUNTIME_DIR=$(SHOT_HOME)/run GOWL_SOCKET=$(SHOT_HOME)/no-gowl.sock
 SHOT_DIR   ?= docs/images
 
 .PHONY: demo-library  ## Build a scratch demo library under build/ (used by screenshots)
 demo-library: $(BIN_TARGET)
-	@test -n "$(OUTDIR)" && rm -rf "$(SHOT_HOME)" && mkdir -p "$(SHOT_HOME)/themes"
+	@test -n "$(OUTDIR)" && rm -rf "$(SHOT_HOME)" && mkdir -p "$(SHOT_HOME)/themes" "$(SHOT_HOME)/run"
+	@# its own runtime directory: never your running instance's control socket
+	@chmod 700 "$(SHOT_HOME)/run"
 	$(SHOT_ENV) tools/launch-demo-library.sh $(abspath $(BIN_TARGET)) $(SHOT_HOME)
 	@for t in catppuccin-mocha catppuccin-latte gruvbox-dark nord dracula tokyo-night; do \
 		printf 'ui:\n  theme: %s\n' "$$t" > "$(SHOT_HOME)/themes/$$t.yaml"; done
