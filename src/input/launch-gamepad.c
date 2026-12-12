@@ -648,8 +648,8 @@ launch_gamepad_stop(
 /**
  * launch_gamepad_add_fd:
  * @self: a #LaunchGamepad
- * @fd: (transfer full): a file descriptor that delivers `struct
- *   input_event` records (an evdev node, a uinput device, a pipe in tests)
+ * @fd: a file descriptor that delivers `struct input_event` records (an
+ *   evdev node, a uinput device, a pipe in tests); @self owns it from now
  * @name: a name for it
  *
  * Reads events from @fd like from a gamepad found by
