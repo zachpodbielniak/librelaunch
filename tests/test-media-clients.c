@@ -219,6 +219,77 @@ test_cli(
 #undef RESET
 }
 
+/* the terminal UI with @keys on stdin; returns its last frame */
+static gchar *
+run_tui(
+	CliFixture  *f,
+	const gchar *keys
+){
+	g_autoptr(GSubprocessLauncher) launcher = NULL;
+	g_autoptr(GSubprocess) process = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GBytes) input = g_bytes_new(keys, strlen(keys));
+	g_autoptr(GBytes) err = NULL;
+	g_autofree gchar *snapshot = g_build_filename(f->dir, "frame.txt", NULL);
+	g_autofree gchar *socket = g_build_filename(f->dir, "no-instance.sock", NULL);
+	gchar *frame = NULL;
+
+	launcher = g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_STDIN_PIPE | G_SUBPROCESS_FLAGS_STDERR_PIPE);
+	g_subprocess_launcher_setenv(launcher, "LAUNCH_TUI_SNAPSHOT", snapshot, TRUE);
+	g_subprocess_launcher_setenv(launcher, "LAUNCH_TUI_SIZE", "120x48", TRUE);
+	g_subprocess_launcher_setenv(launcher, "LAUNCH_CONTROL_SOCKET", socket, TRUE);
+	process = g_subprocess_launcher_spawn(launcher, &error, g_getenv("LAUNCH_TEST_BIN"), "--no-c-config", "--config",
+	                                      f->config, "--frontend", "tui", NULL);
+	g_assert_no_error(error);
+	g_assert_true(g_subprocess_communicate(process, input, NULL, NULL, &err, &error));
+	g_assert_no_error(error);
+	g_assert_true(g_subprocess_get_successful(process));
+	/* a GLib critical or warning is a bug */
+	g_assert_cmpuint(g_bytes_get_size(err), ==, 0);
+	g_assert_true(g_file_get_contents(snapshot, &frame, NULL, NULL));
+	return frame;
+}
+
+static void
+test_tui(
+	CliFixture    *f,
+	gconstpointer  data
+){
+	g_autofree gchar *jf1 = g_strdup_printf("%s/jf1", fake.base);
+	g_autofree gchar *frame = NULL;
+	gchar *out = NULL;
+	gchar *err = NULL;
+
+	(void)data;
+	g_assert_cmpint(run_cli(f, "secret\n", &out, &err, "media", "server", "add", "jellyfin", jf1, "--user", "zach",
+	                        "--password-stdin", "--name", "Living room", NULL), ==, 0);
+	g_free(out);
+	g_free(err);
+
+	/* g w: continue watching, newest first; the detail says what plays */
+	frame = run_tui(f, "gw");
+	g_assert_nonnull(strstr(frame, "Continue watching"));
+	g_assert_nonnull(strstr(frame, "Firefly"));
+	g_assert_nonnull(strstr(frame, "Arrival"));
+	g_assert_true(strstr(frame, "▸") != NULL && strstr(strstr(frame, "▸"), "Firefly") != NULL);
+	g_assert_nonnull(strstr(frame, "next: Firefly · S01E02 · The Train Job at 0:30"));
+	g_clear_pointer(&frame, g_free);
+
+	/* the expanded page of a show: seasons and episodes, watched marks */
+	frame = run_tui(f, "/Firefly\ro");
+	g_assert_nonnull(strstr(frame, "Episodes"));
+	g_assert_nonnull(strstr(frame, "Season 1"));
+	g_assert_nonnull(strstr(frame, "✓  1. Serenity"));
+	g_assert_nonnull(strstr(frame, "◐  2. The Train Job  0:30 / 43:20"));
+	g_assert_nonnull(strstr(frame, "3. Bushwhacked"));
+	g_assert_null(strstr(frame, "Save games"));
+	g_clear_pointer(&frame, g_free);
+
+	/* the compact detail of a movie: its server, where it was left */
+	frame = run_tui(f, "/Arrival\r");
+	g_assert_nonnull(strstr(frame, "Living room · 1:00 / 2:00:00 · in progress"));
+}
+
 /* -- the control socket ------------------------------------------------------------- */
 
 typedef struct
@@ -508,6 +579,7 @@ main(
 	g_test_init(&argc, &argv, NULL);
 	fakes_start();
 	g_test_add("/media-clients/cli", CliFixture, NULL, cli_setup, test_cli, cli_teardown);
+	g_test_add("/media-clients/tui", CliFixture, NULL, cli_setup, test_tui, cli_teardown);
 	g_test_add("/media-clients/control", CtlFixture, NULL, ctl_setup, test_control, ctl_teardown);
 	status = g_test_run();
 	fakes_stop();
