@@ -91,10 +91,20 @@ fixture_setup(
 	f->socket = g_build_filename(runtime, "librelaunch", "control.sock", NULL);
 	f->env = g_get_environ();
 	f->env = g_environ_setenv(f->env, "HOME", f->dir, TRUE);
-	f->env = g_environ_setenv(f->env, "XDG_CONFIG_HOME", g_build_filename(f->dir, "config", NULL), TRUE);
-	f->env = g_environ_setenv(f->env, "XDG_DATA_HOME", g_build_filename(f->dir, "data", NULL), TRUE);
-	f->env = g_environ_setenv(f->env, "XDG_STATE_HOME", g_build_filename(f->dir, "state", NULL), TRUE);
-	f->env = g_environ_setenv(f->env, "XDG_CACHE_HOME", g_build_filename(f->dir, "cache", NULL), TRUE);
+	{
+		static const gchar * const names[][2] = {
+			{ "XDG_CONFIG_HOME", "config" }, { "XDG_DATA_HOME", "data" },
+			{ "XDG_STATE_HOME", "state" }, { "XDG_CACHE_HOME", "cache" },
+		};
+		guint i;
+
+		for (i = 0; i < G_N_ELEMENTS(names); i++)
+		{
+			g_autofree gchar *path = g_build_filename(f->dir, names[i][1], NULL);
+
+			f->env = g_environ_setenv(f->env, names[i][0], path, TRUE);
+		}
+	}
 	f->env = g_environ_setenv(f->env, "XDG_RUNTIME_DIR", runtime, TRUE);
 	f->env = g_environ_unsetenv(f->env, "LAUNCH_CONTROL_SOCKET");
 	f->env = g_environ_unsetenv(f->env, "LAUNCH_CONFIG");
