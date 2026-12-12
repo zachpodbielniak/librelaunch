@@ -60,6 +60,7 @@ static const gchar help_description[] =
 /* option storage, filled by GOptionContext */
 static gchar    *opt_frontend = NULL;
 static gboolean  opt_daemon = FALSE;
+static gboolean  opt_picker = FALSE;
 static gboolean  opt_list_frontends = FALSE;
 static gboolean  opt_version = FALSE;
 static gboolean  opt_license = FALSE;
@@ -75,6 +76,8 @@ static GOptionEntry entries[] = {
 	  "Frontend to run (gtk, cli, daemon)", "NAME" },
 	{ "daemon", 'd', 0, G_OPTION_ARG_NONE, &opt_daemon,
 	  "Run headless; same as --frontend=daemon", NULL },
+	{ "picker", 0, 0, G_OPTION_ARG_NONE, &opt_picker,
+	  "Open the small quick-launch window (GTK)", NULL },
 	{ "list-frontends", 0, 0, G_OPTION_ARG_NONE, &opt_list_frontends,
 	  "List the frontends built into this binary and exit", NULL },
 	{ "version", 'V', 0, G_OPTION_ARG_NONE, &opt_version,
@@ -327,6 +330,21 @@ main(
 	 */
 	if (opt_daemon && opt_frontend == NULL)
 		opt_frontend = g_strdup("daemon");
+	if (opt_picker)
+	{
+		/* the GTK frontend reads --picker from its own arguments */
+		gchar **with_picker = g_new0(gchar *, argc + 2);
+		gint i;
+
+		if (opt_frontend == NULL)
+			opt_frontend = g_strdup("gtk");
+		with_picker[0] = argv[0];
+		with_picker[1] = (gchar *)"--picker";
+		for (i = 1; i < argc; i++)
+			with_picker[i + 1] = argv[i];
+		argv = with_picker;
+		argc++;
+	}
 	frontend = NULL;
 	if (opt_frontend == NULL && argc > 1)
 	{

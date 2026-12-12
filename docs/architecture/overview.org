@@ -36,6 +36,8 @@ Every write has exactly one owner. Records (items, profiles, tags, notes, links,
 | =launch-command.h=, =launch-session.h= | commands and sessions |
 | =launch-query.h= | LQL over the library: see [[file:../library/lql.org][LQL]] |
 | =launch-provider.h=, =launch-provider-registry.h=, =launch-builtin-providers.h=, =launch-importer.h= | providers: see [[file:../providers/index.org][providers]] |
+| =launch-keymap.h=, =launch-commands.h= | key names, doom/emacs/vim keymaps, the named-command registry and the minibuffer model: see [[file:../configuration/keybindings.org][keybindings]] |
+| =launch-theme.h= | colour themes shared by graphical frontends: see [[file:../configuration/themes.org][themes]] |
 | =launch-frontend.h= | =LaunchFrontend=, see [[file:frontends.org][frontends]] |
 | =launch-frontend-registry.h= | =LaunchFrontendRegistry= and the selection rule |
 

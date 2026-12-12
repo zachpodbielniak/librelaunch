@@ -1,0 +1,292 @@
+/* launch-gtk-frontend.c - the GTK frontend and its screenshot hooks
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Screenshots (docs, visual checks) are taken only on a private headless
+ * display (`make screenshots` runs xvfb-run):
+ *
+ *   LAUNCH_SCREENSHOT=/path.png       render the window to a PNG and quit
+ *   LAUNCH_SCREENSHOT_PAGE=PAGE       grid, list, detail, minibuffer,
+ *                                     whichkey, prefs (the picker window
+ *                                     is shot with --picker)
+ *   LAUNCH_SCREENSHOT_SIZE=WxH        window size (default 1600x1000)
+ */
+
+#include <stdio.h>
+#include <string.h>
+#include "clients.h"
+#include "launch-gtk-private.h"
+
+#define LAUNCH_TYPE_GTK_FRONTEND (launch_gtk_frontend_get_type ())
+G_DECLARE_FINAL_TYPE(LaunchGtkFrontend, launch_gtk_frontend, LAUNCH, GTK_FRONTEND, LaunchFrontend)
+
+struct _LaunchGtkFrontend
+{
+	LaunchFrontend parent_instance;
+};
+
+G_DEFINE_FINAL_TYPE(LaunchGtkFrontend, launch_gtk_frontend, LAUNCH_TYPE_FRONTEND)
+
+static const gchar * const aliases[] = { "gtk4", "gui", NULL };
+
+static const gchar *
+gtk_get_name(
+	LaunchFrontend *frontend
+){
+	(void)frontend;
+	return "gtk";
+}
+
+static const gchar * const *
+gtk_get_aliases(
+	LaunchFrontend *frontend
+){
+	(void)frontend;
+	return aliases;
+}
+
+static const gchar *
+gtk_get_description(
+	LaunchFrontend *frontend
+){
+	(void)frontend;
+	return "the GTK4/libadwaita client (and the --picker quick launcher)";
+}
+
+/* a display to open: Wayland or X11 */
+static gboolean
+gtk_is_available(
+	LaunchFrontend  *frontend,
+	GError         **error
+){
+	(void)frontend;
+	if (g_getenv("WAYLAND_DISPLAY") != NULL || g_getenv("DISPLAY") != NULL)
+		return TRUE;
+	g_set_error(error, LAUNCH_ERROR, LAUNCH_ERROR_NOT_SUPPORTED, "no display (neither WAYLAND_DISPLAY nor DISPLAY)");
+	return FALSE;
+}
+
+/* -- screenshots -------------------------------------------------------------- */
+
+typedef struct
+{
+	GtkWindow    *window;
+	GdkPaintable *paintable;
+	gchar        *path;
+	gchar        *page;
+} Shot;
+
+static gboolean
+shot_render(
+	gpointer data
+){
+	Shot *shot;
+	GtkSnapshot *snapshot;
+	g_autoptr(GskRenderNode) node = NULL;
+	g_autoptr(GdkTexture) texture = NULL;
+	GskRenderer *renderer;
+	gint w;
+	gint h;
+
+	shot = data;
+	w = gtk_widget_get_width(GTK_WIDGET(shot->window));
+	h = gtk_widget_get_height(GTK_WIDGET(shot->window));
+	snapshot = gtk_snapshot_new();
+	gdk_paintable_snapshot(shot->paintable, snapshot, w, h);
+	node = gtk_snapshot_free_to_node(snapshot);
+	renderer = gtk_native_get_renderer(GTK_NATIVE(shot->window));
+	if (node != NULL && renderer != NULL)
+	{
+		texture = gsk_renderer_render_texture(renderer, node, &GRAPHENE_RECT_INIT(0, 0, w, h));
+		if (!gdk_texture_save_to_png(texture, shot->path))
+			g_printerr("librelaunch: cannot write %s\n", shot->path);
+	}
+	else
+		g_printerr("librelaunch: nothing rendered for the screenshot\n");
+	g_application_quit(g_application_get_default());
+	g_object_unref(shot->paintable);
+	g_free(shot->path);
+	g_free(shot->page);
+	g_free(shot);
+	return G_SOURCE_REMOVE;
+}
+
+/* puts the window into the requested state, then renders a moment later */
+static gboolean
+shot_prepare(
+	gpointer data
+){
+	Shot *shot;
+	LaunchGtkWindow *window;
+
+	shot = data;
+	window = LAUNCH_IS_GTK_WINDOW(shot->window) ? LAUNCH_GTK_WINDOW(shot->window) : NULL;
+	if (window != NULL)
+	{
+		if (g_strcmp0(shot->page, "detail") == 0)
+		{
+			LaunchLibrary *library = launch_app_get_library(launch_gtk_window_get_app(window));
+			LaunchItem *best = NULL;
+			guint i;
+
+			/* the best rated (then most played) item makes the richest page */
+			for (i = 0; i < g_list_model_get_n_items(G_LIST_MODEL(library)); i++)
+			{
+				g_autoptr(LaunchItem) item = g_list_model_get_item(G_LIST_MODEL(library), i);
+
+				if (best == NULL || launch_item_get_rating(item) > launch_item_get_rating(best) ||
+				    (launch_item_get_rating(item) == launch_item_get_rating(best) &&
+				     launch_item_get_playtime(item) > launch_item_get_playtime(best)))
+					best = item;
+			}
+			launch_gtk_window_show_detail(window, best);
+		}
+		else if (g_strcmp0(shot->page, "list") == 0)
+			launch_gtk_window_run_command(window, "toggle-view");
+		else if (g_strcmp0(shot->page, "minibuffer") == 0)
+		{
+			launch_gtk_window_open_minibuffer(window, "find-item");
+			launch_gtk_window_feed_keys(window, "a");
+		}
+		else if (g_strcmp0(shot->page, "whichkey") == 0)
+			launch_gtk_window_feed_keys(window, "SPC");
+		else if (g_strcmp0(shot->page, "prefs") == 0)
+			launch_gtk_window_run_command(window, "preferences");
+		else if (g_strcmp0(shot->page, "mx") == 0)
+			launch_gtk_window_run_command(window, "execute-command");
+	}
+	g_timeout_add(1200, shot_render, shot);
+	return G_SOURCE_REMOVE;
+}
+
+/**
+ * launch_gtk_screenshot_arm:
+ *
+ * With $LAUNCH_SCREENSHOT set, sizes @window, creates its paintable now
+ * (it must exist before the frame that fills it) and schedules the shot.
+ */
+void
+launch_gtk_screenshot_arm(
+	GtkWindow *window
+){
+	const gchar *path;
+	const gchar *size;
+	Shot *shot;
+	gint w;
+	gint h;
+
+	path = g_getenv("LAUNCH_SCREENSHOT");
+	if (path == NULL || *path == '\0')
+		return;
+	w = 1600;
+	h = 1000;
+	size = g_getenv("LAUNCH_SCREENSHOT_SIZE");
+	if (size != NULL)
+		sscanf(size, "%dx%d", &w, &h);
+	gtk_window_set_default_size(window, w, h);
+	shot = g_new0(Shot, 1);
+	shot->window = window;
+	shot->paintable = gtk_widget_paintable_new(GTK_WIDGET(window));
+	shot->path = g_strdup(path);
+	shot->page = g_strdup(g_getenv("LAUNCH_SCREENSHOT_PAGE") != NULL ? g_getenv("LAUNCH_SCREENSHOT_PAGE") : "grid");
+	g_timeout_add(1500, shot_prepare, shot);
+}
+
+/* -- running -------------------------------------------------------------------- */
+
+typedef struct
+{
+	LaunchApp *app;
+	gboolean   picker;
+} RunData;
+
+static void
+on_activate(
+	GApplication *application,
+	gpointer      user_data
+){
+	RunData *data;
+	GtkWindow *window;
+	GList *windows;
+
+	data = user_data;
+	windows = gtk_application_get_windows(GTK_APPLICATION(application));
+	if (windows != NULL)
+	{
+		gtk_window_present(windows->data);
+		return;
+	}
+	launch_gtk_style_init(launch_app_get_config(data->app));
+	if (data->picker)
+		window = launch_gtk_picker_new(ADW_APPLICATION(application), data->app);
+	else
+		window = GTK_WINDOW(launch_gtk_window_new(ADW_APPLICATION(application), data->app));
+	launch_gtk_screenshot_arm(window);
+	gtk_window_present(window);
+}
+
+static gint
+gtk_run(
+	LaunchFrontend  *frontend,
+	LaunchApp       *app,
+	gint             argc,
+	gchar          **argv
+){
+	g_autoptr(AdwApplication) application = NULL;
+	g_autoptr(GError) error = NULL;
+	RunData data;
+	gchar *gapp_argv[2];
+	gint i;
+
+	(void)frontend;
+	if (!launch_app_startup(app, &error))
+	{
+		g_printerr("librelaunch: %s\n", error->message);
+		return 1;
+	}
+	data.app = app;
+	data.picker = FALSE;
+	for (i = 1; i < argc; i++)
+	{
+		if (g_strcmp0(argv[i], "--picker") == 0)
+			data.picker = TRUE;
+	}
+
+	/* non-unique for now: one process per window (the primary-instance
+	 * logic arrives with the control socket) */
+	application = adw_application_new(data.picker ? "org.librelaunch.Picker" : "org.librelaunch.Launcher",
+	                                  G_APPLICATION_NON_UNIQUE);
+	g_signal_connect(application, "activate", G_CALLBACK(on_activate), &data);
+	gapp_argv[0] = argv[0];
+	gapp_argv[1] = NULL;
+	return g_application_run(G_APPLICATION(application), 1, gapp_argv);
+}
+
+static void
+launch_gtk_frontend_class_init(
+	LaunchGtkFrontendClass *klass
+){
+	LaunchFrontendClass *frontend_class;
+
+	frontend_class = LAUNCH_FRONTEND_CLASS(klass);
+	frontend_class->get_name = gtk_get_name;
+	frontend_class->get_aliases = gtk_get_aliases;
+	frontend_class->get_description = gtk_get_description;
+	frontend_class->is_available = gtk_is_available;
+	frontend_class->run = gtk_run;
+}
+
+static void
+launch_gtk_frontend_init(
+	LaunchGtkFrontend *self
+){
+	(void)self;
+}
+
+LaunchFrontend *
+launch_gtk_frontend_new(
+	void
+){
+	return g_object_new(LAUNCH_TYPE_GTK_FRONTEND, NULL);
+}
