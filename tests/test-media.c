@@ -726,6 +726,68 @@ test_children_and_continue(
 	g_assert_cmpint(launch_item_get_status(media_item(f, "plex", px, "pm1")), ==, LAUNCH_ITEM_STATUS_COMPLETED);
 }
 
+/* -- queries ------------------------------------------------------------------------ */
+
+/* the text of a query's first row, column @name */
+static gchar *
+query_cell(
+	LaunchLibrary *library,
+	const gchar   *text,
+	const gchar   *name,
+	guint         *rows
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LaunchQueryResult) result = launch_query_run(library, text, &error);
+	gint column;
+
+	g_assert_no_error(error);
+	*rows = launch_query_result_get_n_rows(result);
+	column = launch_query_result_find_column(result, name);
+	g_assert_cmpint(column, >=, 0);
+	return *rows > 0 ? launch_query_result_get_text(result, 0, (guint)column) : NULL;
+}
+
+static void
+test_query(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *jf1 = NULL;
+	g_autofree gchar *px = NULL;
+	g_autofree gchar *cell = NULL;
+	g_auto(GStrv) sources = launch_query_list_sources();
+	guint rows;
+
+	(void)data;
+	g_assert_true(g_strv_contains((const gchar * const *)sources, "media_servers"));
+	jf1 = add_server(f, "jellyfin", "jf1", "Living room");
+	px = add_server(f, "plex", "plex1", "Den");
+	g_assert_true(launch_media_manager_sync(f->media, NULL, TRUE, NULL, NULL, NULL, NULL, &error));
+
+	/* the servers, with their item counts */
+	cell = query_cell(f->library, "media_servers | filter backend == \"jellyfin\"", "items", &rows);
+	g_assert_cmpuint(rows, ==, 1);
+	g_assert_cmpstr(cell, ==, "3");
+	g_free(cell);
+	cell = query_cell(f->library, "media_servers | sort name", "name", &rows);
+	g_assert_cmpuint(rows, ==, 2);
+	g_assert_cmpstr(cell, ==, "Den");
+	g_free(cell);
+
+	/* in progress, not watched: the "continue" a query can express */
+	cell = query_cell(f->library, "items | filter not watched and position > 0 | sort title", "title", &rows);
+	g_assert_cmpuint(rows, ==, 2);
+	g_assert_cmpstr(cell, ==, "Arrival");
+	g_free(cell);
+	cell = query_cell(f->library, "items | filter kind == \"movie\" and server == \"Den\"", "duration", &rows);
+	g_assert_cmpuint(rows, ==, 1);
+	g_assert_cmpstr(cell, ==, "9300");
+	g_free(cell);
+	cell = query_cell(f->library, "items | filter title == \"Arrival\"", "year", &rows);
+	g_assert_cmpstr(cell, ==, "2016");
+}
+
 /* -- playback ---------------------------------------------------------------------- */
 
 /* the command of a launch with optional provider data */
@@ -1186,6 +1248,7 @@ main(
 	ADD("/media/sync", test_sync);
 	ADD("/media/sync-async", test_sync_async);
 	ADD("/media/children-and-continue", test_children_and_continue);
+	ADD("/media/query", test_query);
 	ADD("/media/commands", test_commands);
 	ADD("/media/playback/jellyfin", test_playback_jellyfin);
 	ADD("/media/playback/plex", test_playback_plex);
