@@ -128,11 +128,8 @@ launch_steam_list_libraries(
 			else if (g_variant_is_of_type(value, G_VARIANT_TYPE_STRING) && g_ascii_isdigit(*key))
 				folder = g_variant_get_string(value, NULL);
 			if (folder != NULL && *folder != '\0' &&
-			    !g_strv_contains((const gchar * const *)out->pdata, folder))
-			{
-				/* keep the array NULL-free for g_strv_contains */
+			    !g_ptr_array_find_with_equal_func(out, folder, g_str_equal, NULL))
 				g_ptr_array_add(out, g_strdup(folder));
-			}
 			g_variant_unref(value);
 		}
 	}

@@ -266,7 +266,11 @@ test_lutris(
 	sqlite3 *db;
 
 	(void)data;
-	g_assert_cmpint(g_mkdir_with_parents(in_dir(f, "lutris"), 0700), ==, 0);
+	{
+		g_autofree gchar *lutris_dir = in_dir(f, "lutris");
+
+		g_assert_cmpint(g_mkdir_with_parents(lutris_dir, 0700), ==, 0);
+	}
 	g_assert_cmpint(sqlite3_open(db_path, &db), ==, SQLITE_OK);
 	g_assert_cmpint(sqlite3_exec(db,
 	                             "CREATE TABLE games (id INTEGER PRIMARY KEY, name TEXT, sortname TEXT, slug TEXT, "
@@ -324,7 +328,11 @@ test_emulator(
 	write_file(snes_rom, "rom", FALSE);
 	write_file(nested, "rom", FALSE);
 	write_file(msx_rom, "rom", FALSE);
-	write_file(in_dir(f, "ROMs/snes/readme.txt"), "not a rom", FALSE);
+	{
+		g_autofree gchar *readme = in_dir(f, "ROMs/snes/readme.txt");
+
+		write_file(readme, "not a rom", FALSE);
+	}
 	write_file(cover, "png", FALSE);
 	write_file(core, "so", FALSE);
 	rom_dirs[0] = roms;
