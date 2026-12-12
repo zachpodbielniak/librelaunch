@@ -1,0 +1,41 @@
+#+title: MCP
+#+description: librelaunchctl mcp: the library as Model Context Protocol tools for AI agents
+
+=librelaunchctl mcp= is a Model Context Protocol server on stdin/stdout (mcp-glib). Each tool forwards its arguments as the parameters of one [[file:protocol.org][control method]] on the running instance, so an agent can do exactly what =librelaunchctl= can, under the same validation, and every launch is tracked by the primary instance. stdout carries only MCP; diagnostics go to stderr.
+
+A running instance is needed when a tool is called (not to start the server): start =librelaunch= or the daemon first. If the instance restarts, the next call reconnects.
+
+* Configuring a client
+Any MCP client that runs stdio servers:
+
+#+begin_src json
+{
+  "mcpServers": {
+    "librelaunch": { "command": "librelaunchctl", "args": ["mcp"] }
+  }
+}
+#+end_src
+
+Add =-i NAME= or =-S PATH= before =mcp= for another instance.
+
+* Tools
+| Tool | Method | Arguments |
+|------+--------+-----------|
+| =list_items= | =items.list= | [=kind=, =provider=, =tag=, =favorites=, =hidden=, =limit=] |
+| =search_items= | =items.search= | =text= |
+| =get_item= | =items.get= | =item= |
+| =update_item= | =items.update= | =item=, [=title=, =description=, =favorite=, =hidden=, =rating=, =status=] |
+| =launch_item= | =launch= | =item=, [=profile=] |
+| =stop_session= | =sessions.stop= | =item=, [=force=] |
+| =list_sessions= | =sessions.list= | [=history=, =item=, =limit=] |
+| =tag_item= / =untag_item= | =tags.add= / =tags.remove= | =item=, =tag= |
+| =add_note= | =notes.add= | =item=, =text= |
+| =add_link= | =links.add= | =item=, =url=, [=label=, =kind=] |
+| =query_library= | =query= | =query= (LQL) |
+| =scan_library= | =scan= | [=provider=] |
+| =list_collections= | =collections.list= | |
+| =collection_items= | =collections.items= | =collection= |
+| =profile_command= | =profiles.command= | =item=, [=profile=] |
+| =get_config= | =config.get= | [=key=] |
+
+Results are the method's JSON, indented, as text content; errors come back as tool results with =isError= set and the instance's message. There is deliberately no tool to set options: changing configuration (including what plugins may do) stays with you.

@@ -13,7 +13,7 @@
 # -- Project ----------------------------------------------------------------
 PROJECT_NAME  = librelaunch
 VERSION_MAJOR = 0
-VERSION_MINOR = 5
+VERSION_MINOR = 6
 VERSION_MICRO = 0
 VERSION       = $(VERSION_MAJOR).$(VERSION_MINOR).$(VERSION_MICRO)
 API_VERSION   = 1.0
@@ -25,6 +25,7 @@ LIBDIR     ?= $(PREFIX)/lib64
 INCLUDEDIR ?= $(PREFIX)/include
 DATADIR    ?= $(PREFIX)/share
 MANDIR     ?= $(DATADIR)/man
+SYSTEMD_USER_DIR ?= $(PREFIX)/lib/systemd/user
 SYSCONFDIR ?= /etc
 PKGCONFIGDIR = $(LIBDIR)/pkgconfig
 GIRDIR       = $(DATADIR)/gir-1.0

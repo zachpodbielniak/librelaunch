@@ -14,6 +14,7 @@
 #include <string.h>
 #include "librelaunch.h"
 #include "config/launch-crispy-private.h"
+#include "launch-crispy-flags.h"
 #include <crispy.h>
 
 /*
@@ -125,8 +126,9 @@ shell_expand(
  *
  * The flags that let a C file include <librelaunch.h>: the installed
  * headers when present, otherwise the source tree this library was built
- * from (a development build run in place).  `$LAUNCH_CRISPY_CFLAGS`
- * replaces both.
+ * from (a development build run in place), plus the include paths of
+ * the libraries the public headers use beyond GLib (json-glib).
+ * `$LAUNCH_CRISPY_CFLAGS` replaces all of it.
  *
  * Returns: (transfer full): compiler flags
  */
@@ -143,8 +145,8 @@ launch_crispy_include_flags(
 
 	installed = g_build_filename(LAUNCH_INCLUDEDIR, "librelaunch.h", NULL);
 	if (g_file_test(installed, G_FILE_TEST_IS_REGULAR))
-		return g_strdup_printf("-I%s", LAUNCH_INCLUDEDIR);
-	return g_strdup_printf("-I%s/src -I%s", LAUNCH_DEV_SRCDIR, LAUNCH_DEV_OUTDIR);
+		return g_strdup_printf("-I%s %s", LAUNCH_INCLUDEDIR, LAUNCH_PUBLIC_DEP_CFLAGS);
+	return g_strdup_printf("-I%s/src -I%s %s", LAUNCH_DEV_SRCDIR, LAUNCH_DEV_OUTDIR, LAUNCH_PUBLIC_DEP_CFLAGS);
 }
 
 /**

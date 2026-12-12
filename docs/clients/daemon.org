@@ -1,0 +1,24 @@
+#+title: The daemon
+#+description: librelaunch --daemon: the headless primary instance
+
+=librelaunch --daemon= (or =--frontend daemon=) runs librelaunch without a window: it becomes the primary instance (see [[file:../architecture/process-model.org][the process model]]), serves the control socket, tracks every session launched through it, and scans the library at start when =library.scan_on_start= is on. It is never chosen as a fallback: only =--daemon= starts it.
+
+#+begin_src bash
+librelaunch --daemon                       # in a terminal; Ctrl+C stops it
+systemctl --user enable --now librelaunch.service
+librelaunchctl info                        # "frontend": "daemon"
+librelaunchctl quit                        # stop it
+#+end_src
+
+* Behaviour
+- It needs =control.enabled= (the default); without it, it refuses to start.
+- Another primary instance already running makes it exit with status 4.
+- =SIGINT= and =SIGTERM= stop it cleanly (the socket file is removed); so does the =instance.quit= method (=librelaunchctl quit=).
+- Messages go to stderr (the journal under systemd): the socket it serves and the result of the start-up scan.
+- Games it launched keep running when it stops.
+
+* Windows
+The daemon never draws. =librelaunchctl ui show= asks it for a window: with a display (=WAYLAND_DISPLAY= or =DISPLAY=) it starts =librelaunch --frontend gtk=, which finds the daemon primary and runs attached to it. Starting =librelaunch= yourself does the same.
+
+* The systemd unit
+=make install= puts =librelaunch.service= in =$(PREFIX)/lib/systemd/user= (=SYSTEMD_USER_DIR=): =ExecStart= runs =librelaunch --daemon= and =ExecStop= =librelaunchctl quit=, restarting on failure. Launches from the daemon run in their own systemd scopes as usual, so stopping the service does not stop them.

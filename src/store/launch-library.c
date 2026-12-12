@@ -148,7 +148,7 @@ model_insert(
 
 	pos = insertion_point(self, item);
 	g_ptr_array_insert(self->items, pos, g_object_ref(item));
-	g_hash_table_insert(self->by_id, (gpointer)launch_item_get_id(item), item);
+	g_hash_table_insert(self->by_id, g_strdup(launch_item_get_id(item)), item);
 	g_list_model_items_changed(G_LIST_MODEL(self), pos, 0, 1);
 }
 
@@ -442,7 +442,7 @@ launch_library_init(
 	LaunchLibrary *self
 ){
 	self->items = g_ptr_array_new_with_free_func(g_object_unref);
-	self->by_id = g_hash_table_new(g_str_hash, g_str_equal);
+	self->by_id = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);   /* owns its keys: refreshing an item replaces its id string */
 	self->collections = g_list_store_new(LAUNCH_TYPE_COLLECTION);
 }
 
@@ -462,6 +462,10 @@ load_all_items(
 ){
 	g_autoptr(OrmResult) result = NULL;
 	g_autoptr(GPtrArray) fresh = NULL;
+	g_autoptr(GPtrArray) added = NULL;
+	g_autoptr(GPtrArray) old = NULL;
+	g_autoptr(GHashTable) kept = NULL;
+	gboolean reloading;
 	guint old_len;
 	guint i;
 
@@ -469,7 +473,11 @@ load_all_items(
 	if (result == NULL)
 		return FALSE;
 
+	/* on a reload (not the first load), note what another process added */
+	reloading = self->store_loaded;
 	fresh = g_ptr_array_new_with_free_func(g_object_unref);
+	added = g_ptr_array_new_with_free_func(g_object_unref);
+	kept = g_hash_table_new(g_direct_hash, g_direct_equal);
 	while (orm_result_next(result))
 	{
 		OrmRow *row;
@@ -477,7 +485,17 @@ load_all_items(
 
 		row = orm_result_get_row(result);
 		item = g_hash_table_lookup(self->by_id, orm_row_get_string(row, 0));
-		item = item != NULL ? g_object_ref(item) : g_object_new(LAUNCH_TYPE_ITEM, NULL);
+		if (item != NULL)
+		{
+			g_object_ref(item);
+			g_hash_table_add(kept, item);
+		}
+		else
+		{
+			item = g_object_new(LAUNCH_TYPE_ITEM, NULL);
+			if (reloading)
+				g_ptr_array_add(added, g_object_ref(item));
+		}
 		item_from_row(item, row);
 		g_ptr_array_add(fresh, item);
 	}
@@ -485,17 +503,29 @@ load_all_items(
 
 	/* swap in the new array; announce a full replacement */
 	old_len = self->items->len;
+	old = g_steal_pointer(&self->items);
 	g_hash_table_remove_all(self->by_id);
-	g_ptr_array_unref(self->items);
 	self->items = g_steal_pointer(&fresh);
 	for (i = 0; i < self->items->len; i++)
 	{
 		LaunchItem *item = g_ptr_array_index(self->items, i);
 
-		g_hash_table_insert(self->by_id, (gpointer)launch_item_get_id(item), item);
+		g_hash_table_insert(self->by_id, g_strdup(launch_item_get_id(item)), item);
 	}
+	self->store_loaded = TRUE;
 	if (old_len > 0 || self->items->len > 0)
 		g_list_model_items_changed(G_LIST_MODEL(self), 0, old_len, self->items->len);
+
+	/* the per-item signals, so listeners (events, views) see the changes */
+	for (i = 0; i < old->len; i++)
+	{
+		LaunchItem *item = g_ptr_array_index(old, i);
+
+		if (!g_hash_table_contains(kept, item))
+			g_signal_emit(self, launch_library_signals[LAUNCH_LIBRARY_SIGNAL_ITEM_REMOVED], 0, item);
+	}
+	for (i = 0; i < added->len; i++)
+		g_signal_emit(self, launch_library_signals[LAUNCH_LIBRARY_SIGNAL_ITEM_ADDED], 0, g_ptr_array_index(added, i));
 	return TRUE;
 }
 

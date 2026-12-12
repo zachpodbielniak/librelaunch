@@ -14,7 +14,10 @@ librelaunch --frontend gtk        # the same, explicitly
 librelaunch --picker              # the quick-launch picker; see picker.org
 #+end_src
 
-The frontend is available when =WAYLAND_DISPLAY= or =DISPLAY= is set; with neither, =librelaunch= falls back to the configured non-graphical frontend. The application id is =org.librelaunch.Launcher= (=org.librelaunch.Picker= for the picker); both run =NON_UNIQUE= until the control socket (M5) makes a second launch raise the first window instead.
+The frontend is available when =WAYLAND_DISPLAY= or =DISPLAY= is set; with neither, =librelaunch= falls back to the configured non-graphical frontend. The application id is =org.librelaunch.Launcher= (=org.librelaunch.Picker= for the picker); uniqueness is decided by the control socket, not D-Bus: the first window becomes the primary instance, and starting =librelaunch= again raises it instead of opening a second (see [[file:../architecture/process-model.org][the process model]]). With a =--daemon= running, the window runs attached to it.
+
+* As the primary instance
+The window serves the [[file:../control/protocol.org][control socket]] and adds =ui.show=, =ui.select=, =ui.open=, =commands.list= and =commands.run= to the library's methods, so =librelaunchctl run next-theme= or =librelaunchctl call ui.open item=Deepwell= drive it from a shell, Emacs or an agent. With =ui.keep_running: true= closing the window only hides it: sessions keep being tracked and =librelaunchctl ui show= brings it back.
 
 * The window
 | Area | What it shows |

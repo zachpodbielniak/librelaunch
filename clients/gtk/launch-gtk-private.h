@@ -115,6 +115,25 @@ launch_gtk_window_open_minibuffer(
 	const gchar     *purpose
 );
 
+gboolean
+launch_gtk_window_select_item(
+	LaunchGtkWindow *self,
+	LaunchItem      *item
+);
+
+LaunchCommands *
+launch_gtk_window_get_commands(
+	LaunchGtkWindow *self
+);
+
+/* -- the control-socket methods of a primary GTK instance (launch-gtk-control.c) -- */
+
+void
+launch_gtk_control_register(
+	GtkApplication      *application,
+	LaunchControlServer *server
+);
+
 void
 launch_gtk_window_feed_keys(
 	LaunchGtkWindow *self,

@@ -1,0 +1,17 @@
+# librelaunch --daemon as a systemd user service: the primary instance
+# (control socket, session tracking, scans) without a window.
+#   systemctl --user enable --now librelaunch.service
+#   librelaunchctl info
+[Unit]
+Description=librelaunch app and game launcher (headless service)
+Documentation=man:librelaunchctl(1)
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=@BINDIR@/librelaunch --daemon
+ExecStop=@BINDIR@/librelaunchctl quit
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

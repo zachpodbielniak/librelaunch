@@ -12,7 +12,7 @@ librelaunch is a library-first app and game launcher written in gnu89 C on GLib/
 - [[file:architecture/overview.org][Overview]]: library first, one composition root, how a launch flows.
 - [[file:architecture/frontends.org][Frontends]]: =LaunchFrontend=, the registry and the selection rule.
 - [[file:architecture/layering.org][Layering]]: what may include what, static linking, =make layering-check=.
-- [[file:architecture/process-model.org][Process model]]: primary instance, daemon, CLI forwarding. /(planned)/
+- [[file:architecture/process-model.org][Process model]]: primary instance, daemon, CLI forwarding.
 - [[file:architecture/launch-pipeline.org][Launch pipeline]]: provider, via-chain, wrappers, sandbox, scope, sessions.
 
 * Configuration
@@ -39,10 +39,12 @@ librelaunch is a library-first app and game launcher written in gnu89 C on GLib/
 - [[file:clients/cli.org][CLI and fzf]]: every verb, formats, exit status, fzf recipes.
 - [[file:clients/gtk.org][GTK]]: the window, detail pages, commands, preferences.
 - [[file:clients/picker.org][Picker]]: =librelaunch --picker= quick launch.
-- [[file:clients/daemon.org][Daemon]]. /(planned)/
+- [[file:clients/daemon.org][Daemon]]: =librelaunch --daemon= and its systemd user unit.
 
 * Control
-- [[file:control/protocol.org][Control protocol]], [[file:control/librelaunchctl.org][librelaunchctl]], [[file:control/mcp.org][MCP]]. /(planned)/
+- [[file:control/protocol.org][Control protocol]]: the socket, framing, errors, every method and event.
+- [[file:control/librelaunchctl.org][librelaunchctl]]: commands, exit status, recipes.
+- [[file:control/mcp.org][MCP]]: =librelaunchctl mcp= tools for AI agents.
 
 * Plugins
 - [[file:plugins/index.org][Plugins]]: manifest, hooks, Lua, Tallow, crispy, security. /(planned)/

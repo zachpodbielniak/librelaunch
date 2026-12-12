@@ -1,7 +1,7 @@
 #+title: Keybindings
 #+description: doom (default), emacs and vim keymaps, the minibuffer, which-key, and your own bindings
 
-Keys never call code directly: a keymap turns a key sequence into a command name, and the command registry runs it. The same names work from =M-x=, from buttons, and (from M5) from =librelaunchctl= and plugins; a gamepad layer will reuse them too.
+Keys never call code directly: a keymap turns a key sequence into a command name, and the command registry runs it. The same names work from =M-x=, from buttons, from =librelaunchctl run= and the =commands.run= method, and from plugins; a gamepad layer will reuse them too.
 
 | Option | Effect |
 |--------+--------|

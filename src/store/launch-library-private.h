@@ -24,9 +24,10 @@ struct _LaunchLibrary
 
 	LaunchStore *store;
 	GPtrArray   *items;        /* owned LaunchItem, sorted (see compare_items) */
-	GHashTable  *by_id;        /* id -> LaunchItem, borrowed from @items */
+	GHashTable  *by_id;        /* id (owned copy) -> LaunchItem, borrowed from @items */
 	GListStore  *collections;  /* owned LaunchCollection, by position */
 	gint64       data_version; /* PRAGMA data_version at the last (re)load */
+	gboolean     store_loaded; /* the first load happened: later ones are reloads */
 };
 
 enum

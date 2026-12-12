@@ -1,0 +1,145 @@
+.\" librelaunchctl(1) - drive a running librelaunch instance
+.\" SPDX-License-Identifier: AGPL-3.0-or-later
+.TH LIBRELAUNCHCTL 1 "2026" "librelaunch" "User Commands"
+.SH NAME
+librelaunchctl \- drive a running librelaunch instance
+.SH SYNOPSIS
+.B librelaunchctl
+[\fB\-S\fR \fIPATH\fR | \fB\-i\fR \fINAME\fR] [\fB\-j\fR | \fB\-p\fR]
+.I COMMAND
+[\fIARGS\fR...]
+.SH DESCRIPTION
+.B librelaunchctl
+talks to the primary librelaunch instance (the GTK client or
+.BR "librelaunch \-\-daemon" )
+over its control socket,
+.IR $XDG_RUNTIME_DIR/librelaunch/control.sock .
+Results are printed as text, or as JSON with
+.B \-j
+(compact) or
+.B \-p
+(indented).
+It links no librelaunch code and speaks the protocol described in
+docs/control/protocol.org.
+.SH OPTIONS
+.TP
+.BI \-S " PATH" "\fR, \fP\-\-socket=" PATH
+Use this socket.
+.TP
+.BI \-i " NAME" "\fR, \fP\-\-instance=" NAME
+Use the instance named
+.I NAME
+(its
+.B control.name
+option):
+.IR $XDG_RUNTIME_DIR/librelaunch/NAME.sock .
+.TP
+.BR \-j ", " \-\-json
+Print results as compact JSON.
+.TP
+.BR \-p ", " \-\-pretty
+Print results as indented JSON.
+.TP
+.BR \-V ", " \-\-version
+Print the version.
+.TP
+.B \-\-license
+Print the license (AGPL-3.0-or-later).
+.SH COMMANDS
+.TP
+.B info
+The instance: pid, version, frontend, sockets.
+.TP
+.B methods
+Every method with a description.
+.TP
+.BI call " METHOD " [ JSON | KEY=VALUE ...]
+Call any method.  Values true, false and integers become JSON scalars.
+.TP
+.BI watch " " [ TOPIC ...]
+Stream events, one JSON object per line: item, collection, session, scan,
+config, ui.
+.TP
+.BI list " " [ KEY=VALUE ...]
+Items as id, title, provider and tags separated by tabs (kind=, provider=,
+tag=, favorites=true, limit=).
+.TP
+.BI search " TEXT"
+Full-text search.
+.TP
+.BI show " ITEM"
+An item with profiles, notes, links, metadata and sessions.
+.TP
+.BI launch " ITEM " [ PROFILE "] [\fB\-\-wait\fR]"
+Launch; with
+.B \-\-wait
+stay until it exits and exit with its status.
+.TP
+.BI stop " ITEM " [\fB\-\-force\fR]
+Stop an item's running session.
+.TP
+.BR sessions " [" \-\-history ]
+Running sessions, or the stored history.
+.TP
+.BI scan " " [ PROVIDER ]
+Scan providers and wait for the result.
+.TP
+.BI query " LQL"
+Run an LQL query over the library.
+.TP
+.BI tag " ITEM TAG\fR, \fP" untag " ITEM TAG"
+Tags.
+.TP
+.BI note " ITEM TEXT"
+Add a note.
+.TP
+.BR "config get " [\fIKEY\fR] ", " "config set " "\fIKEY VALUE\fR [" \-\-confirm ]
+Read or set options; security options need
+.BR \-\-confirm .
+.TP
+.B ui show
+Raise the window (under
+.B \-\-daemon
+start a GTK client).
+.TP
+.BI run " COMMAND " [ ARG ]
+Run a named command of the GTK client.
+.TP
+.B quit
+Stop a
+.B \-\-daemon
+instance.
+.TP
+.B mcp
+Serve the Model Context Protocol on stdin/stdout for AI agents.
+.TP
+.B completion bash
+Print a bash completion script.
+.SH EXIT STATUS
+0 success, 1 error, 2 usage or invalid parameters, 3 not found, 4 conflict,
+6 denied (pass the confirmation), 7 no running instance.
+.B launch \-\-wait
+exits with the program's own status.
+.SH ENVIRONMENT
+.TP
+.B LAUNCH_CONTROL_SOCKET
+The socket path when neither
+.B \-S
+nor
+.B \-i
+is given.
+.SH EXAMPLES
+.nf
+librelaunchctl info
+librelaunchctl list tag=rpg
+librelaunchctl launch 'Starfall Odyssey' 'gamescope 1440p HDR' \-\-wait
+librelaunchctl watch session
+librelaunchctl call items.update item=Deepwell favorite=true
+librelaunchctl \-j sessions | yq \-p json '.[].title'
+eval "$(librelaunchctl completion bash)"
+.fi
+.SH SEE ALSO
+.BR librelaunch (1),
+.BR systemctl (1)
+.SH LICENSE
+AGPL-3.0-or-later.

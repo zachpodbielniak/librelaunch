@@ -1,0 +1,162 @@
+#+title: The control protocol
+#+description: JSON-RPC 2.0 over a unix socket: framing, security, errors, every method and event
+
+The primary librelaunch instance (the GTK client or =librelaunch --daemon=, see [[file:../architecture/process-model.org][the process model]]) serves a local control socket. =librelaunchctl=, the CLI, the picker, =librelaunchctl mcp= and your own scripts use it to read the library, launch, stop and watch what happens. Every method is a thin translation onto the same library calls the CLI and GTK client make, so the socket can never disagree with them about validation.
+
+* The socket
+| Path | When |
+|------+------|
+| =$XDG_RUNTIME_DIR/librelaunch/control.sock= | always (the primary instance) |
+| =$XDG_RUNTIME_DIR/librelaunch/NAME.sock= | also, when =control.name= is set (=librelaunchctl -i NAME=) |
+| =$LAUNCH_CONTROL_SOCKET= | overrides the unnamed path for every process (tests, containers) |
+
+- The directory is created with mode =0700= and must be owned by you with no group or other access, or the server refuses to start (=denied=).
+- The socket is mode =0600=, and every connection's peer credentials (=SO_PEERCRED=) must be your uid; others are closed at once.
+- A socket file nobody answers on (a crashed instance) is removed and replaced. One that answers means another instance is primary: starting fails with =conflict=.
+- =control.enabled: false= turns the socket off; =--daemon= then refuses to start.
+
+* Framing
+Each message is one line of UTF-8 JSON ended by =\n= (newline-delimited JSON-RPC 2.0). A request is a single object; batches are not supported. Lines over 16 MiB close the connection. The connection stays open for any number of requests; answers come back in the order the requests finished (a =scan= answers when the scan is done, later requests may overtake it), each with its request's =id=. A request without =id= is a notification and gets no answer.
+
+#+begin_src json
+{"jsonrpc":"2.0","id":1,"method":"items.search","params":{"text":"star"}}
+{"jsonrpc":"2.0","id":1,"result":[{"id":"3f2a…","title":"Starfall Odyssey", …}]}
+#+end_src
+
+Try it by hand:
+
+#+begin_src bash
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"instance.info"}' \
+  | socat - "UNIX-CONNECT:$XDG_RUNTIME_DIR/librelaunch/control.sock"
+#+end_src
+
+* Errors
+| Code | Meaning |
+|------+---------|
+| -32700 | the line is not JSON (or not UTF-8) |
+| -32600 | not a request object (or a batch) |
+| -32601 | no such method (see =methods.list=) |
+| -32602 | =params= is not an object |
+| -32603 | internal: the method did not answer |
+| 1000 + N | a =LaunchError= with code N; =error.data.name= is its nick |
+
+| N | name | typical cause |
+|---+------+---------------|
+| 3 | =not-found= | no such item, profile, collection, session |
+| 4 | =conflict= | the record changed since it was read |
+| 5 | =invalid= | a missing or malformed parameter |
+| 6 | =not-supported= | the feature is not built in |
+| 8 | =launch= | the process could not be started |
+| 13 | =denied= | a confirmation is needed (security options) |
+
+The library's =LaunchControlClient= turns 1000 + N back into the same =LaunchError=; =librelaunchctl= turns it into its exit status.
+
+* Parameters
+Item parameters (=item=) take an id, an id prefix of 8+ characters, or a title (case-insensitive), exactly as the CLI does. Names below are the =params= members; optional ones are in brackets.
+
+* Methods
+** Instance
+| Method | Params | Result |
+|--------+--------+--------|
+| =instance.info= | | ={pid, version, frontend, started, clients, database, sockets}= |
+| =methods.list= | | =[{name, description}]= |
+| =ping= | | ="pong"= |
+| =events.subscribe= | [=topics=: array] | =true=; no topics means every topic |
+| =events.unsubscribe= | | =true= |
+| =instance.quit= | | =true=, then the instance stops (=--daemon= only; the GTK client uses =commands.run quit=) |
+
+** Items
+| Method | Params | Result |
+|--------+--------+--------|
+| =items.list= | [=kind=, =provider=, =tag=, =favorites=, =hidden=, =limit=] | array of items |
+| =items.get= | =item= | the item plus =profiles=, =notes=, =links=, =metadata=, =sessions= (last 10) |
+| =items.search= | =text= | array of items (full-text: titles, descriptions, tags, notes) |
+| =items.add= | =program=, [=title=, =kind=, =provider=] | the new item (=provider= defaults to =path=) |
+| =items.update= | =item=, [=title=, =sort_title=, =kind=, =icon=, =description=, =favorite=, =hidden=, =rating=, =status=] | the item |
+| =items.remove= | =item= | =true= |
+
+An item object: =id=, =title=, =sort_title=, =kind=, =provider=, =provider_ref=, =icon=, =description=, =favorite=, =hidden=, =rating=, =status=, =added=, =updated=, =last_played= (Unix seconds), =playtime= (seconds), =launch_count=, =version=, =tags=.
+
+** Tags, notes, links, metadata, profiles
+| Method | Params | Result |
+|--------+--------+--------|
+| =tags.list= | | every tag in use |
+| =tags.add= / =tags.remove= | =item=, =tag= | =true= |
+| =notes.list= | =item= | =[{id, item_id, text, created, updated}]= |
+| =notes.add= | =item=, =text= | the note |
+| =notes.remove= | =id= | =true= |
+| =links.list= | =item= | =[{id, item_id, url, label, kind, position}]= |
+| =links.add= | =item=, =url=, [=label=, =kind=] | the link |
+| =links.remove= | =id= | =true= |
+| =metadata.list= | =item= | =[{key, value, source, updated}]= |
+| =metadata.set= | =item=, =key=, [=value=, =source=] | =true= (=source= defaults to =user=) |
+| =profiles.list= | =item= | profiles: =id=, =name=, =default=, =command=, =args=, =env=, =wrappers=, =working_dir=, =runner=, =sandbox=, =gpu=, =pre_launch=, =post_exit=, =via_item=, … |
+| =profiles.command= | =item=, [=profile=] | ={command, argv}=: exactly what a launch would run, without running it |
+
+** Collections
+| Method | Params | Result |
+|--------+--------+--------|
+| =collections.list= | | =[{id, name, description, icon, smart, query, position}]= |
+| =collections.items= | =collection= (id or name) | its items (smart collections run their LQL) |
+| =collections.add-item= / =collections.remove-item= | =collection=, =item= | =true= |
+
+** Launching and sessions
+| Method | Params | Result |
+|--------+--------+--------|
+| =launch= | =item=, [=profile=] | the started session |
+| =sessions.list= | [=history=, =item=, =limit=] | running sessions; with =history: true= the stored history (default limit 50) |
+| =sessions.stop= | =session= (id) or =item=, [=force=] | the session; =force= kills at once instead of SIGTERM then the kill timeout |
+
+A session object: =id=, =item_id=, =title=, =profile_id=, =pid=, =scope= (the systemd unit), =log_path=, =started=, =ended=, =state= (=running= / =exited=), =exit_status=, =elapsed= (seconds).
+
+** Library maintenance, queries, configuration
+| Method | Params | Result |
+|--------+--------+--------|
+| =scan= | [=provider=] | ={provider, added, updated}= when the scan finished |
+| =query= | =query= (LQL) | the result rows, see [[file:../library/lql.org][LQL]] |
+| =providers.list= | | =[{id, name, enabled}]= |
+| =config.get= | [=key=] | one value as text, or an object of every key |
+| =config.set= | =key=, =value=, [=confirm=] | =true=; validated, applied and saved to your YAML file. Options that widen what plugins may do need =confirm: true= (else =denied=) |
+| =library.export= | | the whole library as YAML text (=librelaunch import= reads it) |
+
+** Added by the GTK client
+| Method | Params | Result |
+|--------+--------+--------|
+| =ui.show= | [=spawn=] | ={shown}=: raises the window, creating one if it was closed |
+| =ui.select= | =item= | whether it was visible and got selected |
+| =ui.open= | =item= | opens the item's page |
+| =commands.list= | | the window's named commands =[{name, description}]= |
+| =commands.run= | =command=, [=argument=] | =true=; the same commands keys and =M-x= run (see [[file:../clients/gtk.org][the GTK client]]) |
+
+** Added by =--daemon=
+| Method | Params | Result |
+|--------+--------+--------|
+| =ui.show= | [=spawn=] | ={shown: false, spawned}=: the daemon has no window; with =spawn= (default) and a display it starts =librelaunch --frontend gtk=, which attaches to the daemon |
+| =instance.quit= | | =true= |
+
+Plugins and other modules add methods through =LaunchControlProvider= (=src/control/launch-control-provider.h=) or =launch_control_server_register_method()=.
+
+* Events
+After =events.subscribe= the connection also receives notifications:
+
+#+begin_src json
+{"jsonrpc":"2.0","method":"event","params":{"topic":"session","type":"exited","time":1797044460,"data":{…session…}}}
+#+end_src
+
+| Topic | Types | Data |
+|-------+-------+------|
+| =item= | =added=, =changed=, =removed= | the item |
+| =item= | =records-changed= | ={item_id, records}=: notes, links, metadata, artwork, profiles or sessions changed |
+| =collection= | =changed= | null |
+| =session= | =started=, =exited= | the session |
+| =scan= | =started= (data: the provider or null), =finished= | ={provider, added, updated}= |
+| =config= | =changed= | ={key, value}= |
+
+Events reach each connection in the order they happened. Changes another process made to the database (the CLI writes directly) are picked up within two seconds, or at once before the next request, and announced as =added= / =removed= item events.
+
+* The library API
+- =src/control/launch-control-server.h=: =LaunchControlServer= (start, stop, register methods, emit events) and =LaunchControlInvocation= (parameters, =return_value=, =return_error=).
+- =src/control/launch-control-client.h=: =LaunchControlClient= (blocking connect, call, subscribe, next event) and =launch_control_forward_launch()=, which the CLI and picker use to hand a launch to the primary instance.
+- =src/control/launch-control-provider.h=: =LaunchControlProvider=, for modules that add methods.
+- =src/control/launch-json.h=: the JSON form of items, profiles, sessions, notes, links, metadata and collections shared by the socket, MCP and the CLI.
+- =LaunchApp=: =launch_app_start_control()= makes the process primary (or fails with =conflict=); =launch_app_get_control()= returns the server.

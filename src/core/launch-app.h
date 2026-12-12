@@ -50,6 +50,17 @@ launch_app_get_frontends(
 	LaunchApp *self
 );
 
+gboolean
+launch_app_start_control(
+	LaunchApp  *self,
+	GError    **error
+);
+
+LaunchControlServer *
+launch_app_get_control(
+	LaunchApp *self
+);
+
 G_END_DECLS
 
 #endif /* LAUNCH_APP_H */
