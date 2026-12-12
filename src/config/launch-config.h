@@ -1,0 +1,515 @@
+/* launch-config.h - the configuration: one public struct, YAML and C
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+#ifndef LAUNCH_CONFIG_H
+#define LAUNCH_CONFIG_H
+
+#if !defined(LAUNCH_INSIDE) && !defined(LAUNCH_COMPILATION)
+#error "Only <librelaunch.h> can be included directly."
+#endif
+
+#include <gio/gio.h>
+#include "core/launch-types.h"
+
+G_BEGIN_DECLS
+
+/*
+ * The configuration is a plain public struct so a C configuration file
+ * (~/.config/librelaunch/config.c, compiled with crispy) can assign
+ * members directly, gst-style.  YAML maps onto the same members through
+ * the schema (launch-config-schema.c), which knows each member's offset.
+ *
+ * ABI rule: members are only ever APPENDED to a section struct, and
+ * sections are only appended to LaunchConfig, so a config.c compiled
+ * against an older header keeps working.
+ */
+
+/**
+ * LaunchConfigUi:
+ * @frontend: `ui.frontend`, the frontend run with no verb or `--frontend`
+ * @theme: `ui.theme`, the colour theme
+ * @view: `ui.view`, "grid" or "list"
+ * @card_size: `ui.card_size`, cover width in the grid, in pixels
+ * @sort: `ui.sort`, the library's default order
+ * @show_hidden: `ui.show_hidden`, list items marked hidden
+ * @animations: `ui.animations`, hover and transition effects
+ * @dynamic_accent: `ui.dynamic_accent`, tint the accent from cover art
+ * @keep_running: `ui.keep_running`, keep the service after the window
+ *   closes
+ * @font: `ui.font`, interface font ("" follows the desktop)
+ * @picker_width: `ui.picker_width`, width of the quick-launch window
+ *
+ * The `ui` section.
+ */
+typedef struct
+{
+	gchar    *frontend;
+	gchar    *theme;
+	gchar    *view;
+	gint      card_size;
+	gchar    *sort;
+	gboolean  show_hidden;
+	gboolean  animations;
+	gboolean  dynamic_accent;
+	gboolean  keep_running;
+	gchar    *font;
+	gint      picker_width;
+} LaunchConfigUi;
+
+/**
+ * LaunchConfigKeys:
+ * @profile: `keys.profile`, "doom", "emacs" or "vim"
+ * @bindings: (array zero-terminated=1): `keys.bindings`, extra bindings
+ *   ("C-c p = launch-with-profile", "normal: g l = launch-item")
+ * @which_key: `keys.which_key`, show continuations of a pending sequence
+ *
+ * The `keys` section.
+ */
+typedef struct
+{
+	gchar     *profile;
+	gchar    **bindings;
+	gboolean   which_key;
+} LaunchConfigKeys;
+
+/**
+ * LaunchConfigLibrary:
+ * @database: `library.database`, path of the library database ("" for
+ *   `$XDG_DATA_HOME/librelaunch/library.db`)
+ * @scan_on_start: `library.scan_on_start`, scan enabled providers at start
+ * @watch: `library.watch`, rescan when scanned directories change
+ * @merge_duplicates: `library.merge_duplicates`, fold the same title found
+ *   by two providers into one item with several profiles
+ *
+ * The `library` section.
+ */
+typedef struct
+{
+	gchar    *database;
+	gboolean  scan_on_start;
+	gboolean  watch;
+	gboolean  merge_duplicates;
+} LaunchConfigLibrary;
+
+/**
+ * LaunchConfigProviders:
+ * @system_enabled: `providers.system.enabled`
+ * @system_path_binaries: `providers.system.path_binaries`, also list bare
+ *   `$PATH` executables without a desktop entry
+ * @path_enabled: `providers.path.enabled`
+ * @appimage_enabled: `providers.appimage.enabled`
+ * @appimage_dirs: (array zero-terminated=1): `providers.appimage.dirs`
+ * @flatpak_enabled: `providers.flatpak.enabled`
+ * @flatpak_user: `providers.flatpak.user`, the user installation
+ * @flatpak_system: `providers.flatpak.system`, the system installation
+ * @source_enabled: `providers.source.enabled`
+ * @source_build_dir: `providers.source.build_dir` ("" for the cache)
+ * @steam_enabled: `providers.steam.enabled`
+ * @steam_root: `providers.steam.root` ("" to detect)
+ * @lutris_enabled: `providers.lutris.enabled`
+ * @lutris_database: `providers.lutris.database` ("" to detect)
+ * @emulator_enabled: `providers.emulator.enabled`
+ * @wine_enabled: `providers.wine.enabled`
+ * @wine_prefixes: `providers.wine.prefixes` ("" for the data dir)
+ * @wine_runner_dirs: (array zero-terminated=1): `providers.wine.runner_dirs`
+ *
+ * The `providers` section, flattened: one member per provider option.
+ */
+typedef struct
+{
+	gboolean   system_enabled;
+	gboolean   system_path_binaries;
+	gboolean   path_enabled;
+	gboolean   appimage_enabled;
+	gchar    **appimage_dirs;
+	gboolean   flatpak_enabled;
+	gboolean   flatpak_user;
+	gboolean   flatpak_system;
+	gboolean   source_enabled;
+	gchar     *source_build_dir;
+	gboolean   steam_enabled;
+	gchar     *steam_root;
+	gboolean   lutris_enabled;
+	gchar     *lutris_database;
+	gboolean   emulator_enabled;
+	gboolean   wine_enabled;
+	gchar     *wine_prefixes;
+	gchar    **wine_runner_dirs;
+} LaunchConfigProviders;
+
+/**
+ * LaunchConfigLaunch:
+ * @systemd_scope: `launch.systemd_scope`, run each launch in its own
+ *   systemd user scope
+ * @capture_output: `launch.capture_output`, keep stdout/stderr logs
+ * @log_dir: `launch.log_dir` ("" for the state dir)
+ * @default_wrappers: (array zero-terminated=1): `launch.default_wrappers`,
+ *   wrappers added to every new profile
+ * @kill_timeout: `launch.kill_timeout`, seconds between stop and kill
+ * @external_tracking: `launch.external_tracking`, follow games started
+ *   through Steam or Lutris
+ *
+ * The `launch` section.
+ */
+typedef struct
+{
+	gboolean   systemd_scope;
+	gboolean   capture_output;
+	gchar     *log_dir;
+	gchar    **default_wrappers;
+	gint       kill_timeout;
+	gboolean   external_tracking;
+} LaunchConfigLaunch;
+
+/**
+ * LaunchConfigMetadata:
+ * @enabled: `metadata.enabled`, use online metadata sources at all
+ * @auto_fetch: `metadata.auto_fetch`, fetch for newly found items
+ * @sources: (array zero-terminated=1): `metadata.sources`, in priority
+ *   order
+ * @language: `metadata.language`, preferred language code
+ *
+ * The `metadata` section.
+ */
+typedef struct
+{
+	gboolean   enabled;
+	gboolean   auto_fetch;
+	gchar    **sources;
+	gchar     *language;
+} LaunchConfigMetadata;
+
+/**
+ * LaunchConfigPlugins:
+ * @enabled: `plugins.enabled`, the master switch
+ * @enable: (array zero-terminated=1): `plugins.enable`, the plugin ids
+ *   you turned on (opt-in; empty by default)
+ * @disabled: (array zero-terminated=1): `plugins.disabled`
+ * @dirs: (array zero-terminated=1): `plugins.dirs`, extra search dirs
+ * @grants: (array zero-terminated=1): `plugins.grants`, "id:capability"
+ * @lua_max_instructions: `plugins.lua_max_instructions`
+ * @lua_max_memory_mb: `plugins.lua_max_memory_mb`
+ * @tallow_max_steps: `plugins.tallow_max_steps`
+ * @tallow_max_memory_mb: `plugins.tallow_max_memory_mb`
+ *
+ * The `plugins` section.
+ */
+typedef struct
+{
+	gboolean   enabled;
+	gchar    **enable;
+	gchar    **disabled;
+	gchar    **dirs;
+	gchar    **grants;
+	gint       lua_max_instructions;
+	gint       lua_max_memory_mb;
+	gint       tallow_max_steps;
+	gint       tallow_max_memory_mb;
+} LaunchConfigPlugins;
+
+/**
+ * LaunchConfigControl:
+ * @enabled: `control.enabled`, serve the control socket
+ * @name: `control.name`, an instance name for `librelaunchctl -i`
+ *
+ * The `control` section.
+ */
+typedef struct
+{
+	gboolean  enabled;
+	gchar    *name;
+} LaunchConfigControl;
+
+/**
+ * LaunchConfigLogging:
+ * @level: `logging.level`
+ * @file: `logging.file` ("" for stderr only)
+ *
+ * The `logging` section.
+ */
+typedef struct
+{
+	gchar *level;
+	gchar *file;
+} LaunchConfigLogging;
+
+#define LAUNCH_TYPE_CONFIG (launch_config_get_type ())
+G_DECLARE_FINAL_TYPE(LaunchConfig, launch_config, LAUNCH, CONFIG, GObject)
+
+/**
+ * LaunchConfig:
+ * @ui: the `ui` section
+ * @keys: the `keys` section
+ * @library: the `library` section
+ * @providers: the `providers` section
+ * @launch: the `launch` section
+ * @metadata: the `metadata` section
+ * @plugins: the `plugins` section
+ * @control: the `control` section
+ * @logging: the `logging` section
+ *
+ * The effective configuration.  Read members directly from C; from other
+ * languages use launch_config_get_string() and friends.  Change values
+ * that should be saved with launch_config_set_string() and friends: they
+ * validate, update the YAML document and emit #LaunchConfig::changed.  A
+ * `config.c` assigns members directly (see #LAUNCH_CONFIG_SET_STRING); its
+ * changes apply to this process and are never written to the YAML file.
+ */
+struct _LaunchConfig
+{
+	GObject parent_instance;
+
+	/*< public >*/
+	LaunchConfigUi         ui;
+	LaunchConfigKeys       keys;
+	LaunchConfigLibrary    library;
+	LaunchConfigProviders  providers;
+	LaunchConfigLaunch     launch;
+	LaunchConfigMetadata   metadata;
+	LaunchConfigPlugins    plugins;
+	LaunchConfigControl    control;
+	LaunchConfigLogging    logging;
+};
+
+/**
+ * LAUNCH_CONFIG_SET_STRING:
+ * @member: a `gchar *` member of #LaunchConfig
+ * @value: the new value (copied)
+ *
+ * Replaces a string member from a `config.c`, freeing the old value.
+ */
+#define LAUNCH_CONFIG_SET_STRING(member, value) \
+	G_STMT_START { gchar *launch_config_new_ = g_strdup(value); \
+	               g_free(member); (member) = launch_config_new_; } G_STMT_END
+
+/**
+ * LAUNCH_CONFIG_SET_STRV:
+ * @member: a #GStrv member of #LaunchConfig
+ * @...: the new elements (copied), terminated by %NULL
+ *
+ * Replaces a list member from a `config.c`, freeing the old list.
+ */
+#define LAUNCH_CONFIG_SET_STRV(member, ...) \
+	G_STMT_START { const gchar *launch_config_v_[] = { __VA_ARGS__ }; \
+	               gchar **launch_config_new_ = g_strdupv((gchar **)launch_config_v_); \
+	               g_strfreev(member); (member) = launch_config_new_; } G_STMT_END
+
+/**
+ * LAUNCH_CONFIG_C_ENTRY:
+ *
+ * The symbol a `config.c` exports:
+ * `G_MODULE_EXPORT gboolean launch_config_init(LaunchConfig *config);`
+ */
+#define LAUNCH_CONFIG_C_ENTRY "launch_config_init"
+
+LaunchConfig *
+launch_config_new(
+	void
+);
+
+LaunchConfig *
+launch_config_load(
+	const gchar  *explicit_path,
+	GError      **error
+);
+
+gboolean
+launch_config_load_file(
+	LaunchConfig  *self,
+	const gchar   *path,
+	GError       **error
+);
+
+gboolean
+launch_config_load_data(
+	LaunchConfig  *self,
+	const gchar   *text,
+	const gchar   *origin,
+	GError       **error
+);
+
+const gchar *
+launch_config_get_default_yaml(
+	void
+);
+
+const gchar *
+launch_config_get_default_c(
+	void
+);
+
+gchar *
+launch_config_find_path(
+	void
+);
+
+gchar *
+launch_config_get_user_path(
+	void
+);
+
+const gchar *
+launch_config_get_path(
+	LaunchConfig *self
+);
+
+const gchar *
+launch_config_get_save_path(
+	LaunchConfig *self
+);
+
+void
+launch_config_set_save_path(
+	LaunchConfig *self,
+	const gchar  *path
+);
+
+gchar **
+launch_config_get_warnings(
+	LaunchConfig *self
+);
+
+gboolean
+launch_config_is_set(
+	LaunchConfig *self,
+	const gchar  *key
+);
+
+const gchar *
+launch_config_get_string(
+	LaunchConfig *self,
+	const gchar  *key
+);
+
+gint
+launch_config_get_int(
+	LaunchConfig *self,
+	const gchar  *key
+);
+
+gboolean
+launch_config_get_boolean(
+	LaunchConfig *self,
+	const gchar  *key
+);
+
+const gchar * const *
+launch_config_get_string_list(
+	LaunchConfig *self,
+	const gchar  *key
+);
+
+gchar *
+launch_config_get_value_text(
+	LaunchConfig *self,
+	const gchar  *key
+);
+
+gboolean
+launch_config_set_string(
+	LaunchConfig  *self,
+	const gchar   *key,
+	const gchar   *value,
+	GError       **error
+);
+
+gboolean
+launch_config_set_int(
+	LaunchConfig  *self,
+	const gchar   *key,
+	gint           value,
+	GError       **error
+);
+
+gboolean
+launch_config_set_boolean(
+	LaunchConfig  *self,
+	const gchar   *key,
+	gboolean       value,
+	GError       **error
+);
+
+gboolean
+launch_config_set_string_list(
+	LaunchConfig        *self,
+	const gchar         *key,
+	const gchar * const *value,
+	GError             **error
+);
+
+gboolean
+launch_config_set_from_text(
+	LaunchConfig  *self,
+	const gchar   *key,
+	const gchar   *text,
+	GError       **error
+);
+
+gboolean
+launch_config_needs_confirmation(
+	const gchar *key
+);
+
+guint
+launch_config_validate(
+	LaunchConfig *self
+);
+
+gchar *
+launch_config_to_yaml(
+	LaunchConfig  *self,
+	GError       **error
+);
+
+gboolean
+launch_config_save(
+	LaunchConfig  *self,
+	GError       **error
+);
+
+void
+launch_config_save_async(
+	LaunchConfig        *self,
+	GCancellable        *cancellable,
+	GAsyncReadyCallback  callback,
+	gpointer             user_data
+);
+
+gboolean
+launch_config_save_finish(
+	LaunchConfig  *self,
+	GAsyncResult  *result,
+	GError       **error
+);
+
+gchar *
+launch_config_find_c_path(
+	void
+);
+
+gchar *
+launch_config_compile_c_file(
+	const gchar  *path,
+	gboolean      force,
+	GError      **error
+);
+
+gboolean
+launch_config_apply_c_file(
+	LaunchConfig  *self,
+	const gchar   *path,
+	gboolean       force,
+	GError       **error
+);
+
+gchar *
+launch_config_expand_path(
+	const gchar *path
+);
+
+G_END_DECLS
+
+#endif /* LAUNCH_CONFIG_H */

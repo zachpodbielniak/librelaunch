@@ -229,7 +229,7 @@ LIB_CFLAGS = $(CFLAGS_BASE) $(CFLAGS_OPT) $(CFLAGS_SAN) $(LIB_PKG_CFLAGS) $(OPT_
              -DGLIB_VERSION_MIN_REQUIRED=GLIB_VERSION_2_80 \
              -DLAUNCH_SYSCONFDIR=\"$(SYSCONFDIR)\" -DLAUNCH_DATADIR=\"$(DATADIR)/librelaunch\" \
              -DLAUNCH_INCLUDEDIR=\"$(INCLUDEDIR)/librelaunch-$(API_VERSION)\" \
-             -DLAUNCH_DEV_SRCDIR=\"$(abspath .)\" \
+             -DLAUNCH_DEV_SRCDIR=\"$(abspath .)\" -DLAUNCH_DEV_OUTDIR=\"$(abspath $(OUTDIR))\" \
              -Isrc -I$(OUTDIR)
 
 # Clients see only <librelaunch.h> plus their toolkit: no

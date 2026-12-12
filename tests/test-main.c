@@ -112,6 +112,55 @@ test_static_link(
 	g_assert_null(strstr(out, "libcrispy"));
 }
 
+/* --generate-yaml-config prints exactly the embedded default file */
+static void
+test_generate_config(
+	void
+){
+	g_autofree gchar *out = NULL;
+	g_autofree gchar *out_c = NULL;
+	const gchar *argv[3];
+
+	argv[0] = bin();
+	argv[1] = "--generate-yaml-config";
+	argv[2] = NULL;
+	g_assert_cmpint(launch_test_run(argv, &out, NULL), ==, 0);
+	g_assert_cmpstr(out, ==, launch_config_get_default_yaml());
+
+	argv[1] = "--generate-c-config";
+	g_assert_cmpint(launch_test_run(argv, &out_c, NULL), ==, 0);
+	g_assert_cmpstr(out_c, ==, launch_config_get_default_c());
+}
+
+/* a missing --config file is fatal; bad values in a file only warn */
+static void
+test_config_option(
+	void
+){
+	g_autofree gchar *err = NULL;
+	g_autofree gchar *dir = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *out = NULL;
+	const gchar *argv[6];
+
+	argv[0] = bin();
+	argv[1] = "--config";
+	argv[2] = "/nonexistent/config.yaml";
+	argv[3] = "--list-frontends";
+	argv[4] = NULL;
+	g_assert_cmpint(launch_test_run(argv, NULL, &err), ==, 1);
+	g_assert_nonnull(strstr(err, "no such configuration file"));
+
+	dir = launch_test_tmpdir();
+	path = g_build_filename(dir, "c.yaml", NULL);
+	g_assert_true(g_file_set_contents(path, "ui:\n  view: carousel\n", -1, NULL));
+	argv[2] = path;
+	g_clear_pointer(&err, g_free);
+	g_assert_cmpint(launch_test_run(argv, &out, &err), ==, 0);
+	g_assert_nonnull(strstr(err, "ui.view"));
+	launch_test_rmdir(dir);
+}
+
 gint
 main(
 	gint    argc,
@@ -123,5 +172,7 @@ main(
 	g_test_add_func("/main/version", test_version);
 	g_test_add_func("/main/unknown-verb", test_unknown_verb);
 	g_test_add_func("/main/static-link", test_static_link);
+	g_test_add_func("/main/generate-config", test_generate_config);
+	g_test_add_func("/main/config-option", test_config_option);
 	return g_test_run();
 }

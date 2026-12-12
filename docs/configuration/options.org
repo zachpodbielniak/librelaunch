@@ -1,0 +1,176 @@
+#+title: Configuration options
+#+description: Every option, generated from the schema
+
+Generated from =src/config/launch-config-schema.c= by =make config-files=; do not edit. See [[file:index.org][configuration]] for how files are found and written.
+
+* =ui=
+How librelaunch looks and which frontend starts by default.
+
+- =ui.frontend= (one of: gtk, cli, daemon; default =gtk=) :: Frontend run when `librelaunch` gets no verb and no --frontend. Without a display, gtk falls back to cli.
+
+- =ui.theme= (string; default =catppuccin-mocha=) :: Colour theme: system, light, dark, catppuccin-mocha, catppuccin-latte, gruvbox-dark, nord, dracula, tokyo-night, or the name of a CSS file in ~/.config/librelaunch/themes/.
+
+- =ui.view= (one of: grid, list; default =grid=) :: Library layout: a grid of cover art or a compact list.
+
+- =ui.card_size= (integer, 96 to 480; default =180=) :: Width of a cover card in the grid, in pixels (Ctrl+scroll changes it).
+
+- =ui.sort= (one of: title, last-played, added, playtime, rating; default =title=) :: Default order of the library.
+
+- =ui.show_hidden= (boolean; default =false=) :: List items you marked hidden.
+
+- =ui.animations= (boolean; default =true=) :: Hover lifts, transitions and other motion (also follows the desktop setting).
+
+- =ui.dynamic_accent= (boolean; default =true=) :: Tint the accent colour from the selected item's cover art.
+
+- =ui.keep_running= (boolean; default =false=) :: Keep the service (control socket, session tracking) running after the last window closes.
+
+- =ui.font= (string; default empty) :: Interface font family; empty follows the desktop.
+
+- =ui.picker_width= (integer, 320 to 2000; default =640=) :: Width of the quick-launch picker window (`librelaunch --picker`), in pixels.
+
+* =keys=
+Keyboard navigation.  Everything also works with the mouse.
+
+- =keys.profile= (one of: doom, emacs, vim; default =doom=) :: Keybinding profile: doom (SPC leader, evil-style), emacs (C-x / M-x) or vim.
+
+- =keys.bindings= (string-list; default empty list) :: Extra bindings, each "KEYS = command", optionally prefixed with a state: "C-c p = launch-with-profile", "normal: g l = launch-item". "KEYS = none" removes a binding.
+
+- =keys.which_key= (boolean; default =true=) :: Show the possible continuations of a pending key sequence.
+
+* =library=
+The library database and automatic scanning.
+
+- =library.database= (string; default empty) :: Path of the library database; empty uses $XDG_DATA_HOME/librelaunch/library.db. Takes effect after a restart. A path; =~/= is expanded.
+
+- =library.scan_on_start= (boolean; default =true=) :: Scan every enabled provider when librelaunch starts.
+
+- =library.watch= (boolean; default =true=) :: Rescan when a scanned directory (ROMs, AppImages, Steam libraries) changes.
+
+- =library.merge_duplicates= (boolean; default =true=) :: Fold the same title found by two providers into one item with one profile each.
+
+* =providers=
+Where items come from.  Each provider can be turned off.
+
+** =providers.system=
+Installed applications: desktop entries and $PATH.
+
+- =providers.system.enabled= (boolean; default =true=) :: Import applications from desktop entries.
+
+- =providers.system.path_binaries= (boolean; default =false=) :: Also offer bare $PATH executables that have no desktop entry.
+
+** =providers.path=
+Local binaries and scripts you add by hand.
+
+- =providers.path.enabled= (boolean; default =true=) :: Allow items that run a local binary or script.
+
+** =providers.appimage=
+AppImages found in directories (never executed to scan).
+
+- =providers.appimage.enabled= (boolean; default =true=) :: Scan the directories below for AppImages.
+
+- =providers.appimage.dirs= (string-list; default =~/Applications,~/.local/bin=) :: Directories scanned for *.AppImage files. A path; =~/= is expanded.
+
+** =providers.flatpak=
+Flatpak applications.
+
+- =providers.flatpak.enabled= (boolean; default =true=) :: Import installed flatpak applications.
+
+- =providers.flatpak.user= (boolean; default =true=) :: Include the user installation (~/.local/share/flatpak).
+
+- =providers.flatpak.system= (boolean; default =true=) :: Include the system installation (/var/lib/flatpak).
+
+** =providers.source=
+Programs built from source with per-profile build options.
+
+- =providers.source.enabled= (boolean; default =true=) :: Allow items built from a source tree.
+
+- =providers.source.build_dir= (string; default empty) :: Where builds go; empty uses $XDG_CACHE_HOME/librelaunch/builds. A path; =~/= is expanded.
+
+** =providers.steam=
+The Steam library (read locally; no account or API key).
+
+- =providers.steam.enabled= (boolean; default =true=) :: Import installed Steam games.
+
+- =providers.steam.root= (string; default empty) :: Steam's data directory; empty detects ~/.steam/steam, ~/.local/share/Steam and the flatpak's. A path; =~/= is expanded.
+
+** =providers.lutris=
+The Lutris library.
+
+- =providers.lutris.enabled= (boolean; default =true=) :: Import games installed through Lutris.
+
+- =providers.lutris.database= (string; default empty) :: Lutris's pga.db; empty detects the native and flatpak locations. A path; =~/= is expanded.
+
+** =providers.emulator=
+ROMs launched through emulators (systems are configured under emulation).
+
+- =providers.emulator.enabled= (boolean; default =true=) :: Scan ROM directories and launch ROMs through their emulator.
+
+** =providers.wine=
+Windows programs through Wine, Proton or umu-launcher.
+
+- =providers.wine.enabled= (boolean; default =true=) :: Allow Windows programs with per-item prefixes.
+
+- =providers.wine.prefixes= (string; default empty) :: Where per-item Wine prefixes live; empty uses $XDG_DATA_HOME/librelaunch/prefixes. A path; =~/= is expanded.
+
+- =providers.wine.runner_dirs= (string-list; default =~/.local/share/Steam/compatibilitytools.d,~/.local/share/lutris/runners/wine=) :: Directories searched for Wine and Proton builds. A path; =~/= is expanded.
+
+* =launch=
+How things are started and tracked.
+
+- =launch.systemd_scope= (boolean; default =true=) :: Run each launch in its own systemd user scope (stop/kill the whole tree, accurate playtime).  Falls back to a plain child process without systemd.
+
+- =launch.capture_output= (boolean; default =true=) :: Keep each session's stdout and stderr in a log file.
+
+- =launch.log_dir= (string; default empty) :: Where session logs go; empty uses $XDG_STATE_HOME/librelaunch/logs. A path; =~/= is expanded.
+
+- =launch.default_wrappers= (string-list; default empty list) :: Wrappers added to every new profile, e.g. [gamemode, mangohud].
+
+- =launch.kill_timeout= (integer, 0 to 600; default =10=) :: Seconds between asking a session to stop (SIGTERM) and killing it.
+
+- =launch.external_tracking= (boolean; default =true=) :: Follow games started through Steam or Lutris so playtime is recorded.
+
+* =metadata=
+Descriptions, artwork and links from online sources. API keys are never stored here: see docs/library/metadata.org.
+
+- =metadata.enabled= (boolean; default =true=) :: Use online metadata sources at all.
+
+- =metadata.auto_fetch= (boolean; default =false=) :: Fetch metadata and artwork for newly found items automatically.
+
+- =metadata.sources= (string-list; default =steamgriddb,steam,igdb,screenscraper,libretro-thumbnails,appstream,wikipedia=) :: Sources to ask, in priority order.
+
+- =metadata.language= (string; default =en=) :: Preferred language for descriptions.
+
+* =plugins=
+Plugins are opt-in: nothing runs unless its id is listed in plugins.enable.
+
+- =plugins.enabled= (boolean; default =true=) :: Master switch for all plugins. Security-relevant: the GTK client asks before changing it.
+
+- =plugins.enable= (string-list; default empty list) :: Ids of the plugins you turned on. Security-relevant: the GTK client asks before changing it.
+
+- =plugins.disabled= (string-list; default empty list) :: Ids never loaded, even when listed in plugins.enable.
+
+- =plugins.dirs= (string-list; default empty list) :: Extra directories searched for plugins (before the standard ones). Security-relevant: the GTK client asks before changing it. A path; =~/= is expanded.
+
+- =plugins.grants= (string-list; default empty list) :: Capabilities granted to sandboxed plugins, each "id:capability" (network, files, launch, write). Security-relevant: the GTK client asks before changing it.
+
+- =plugins.lua_max_instructions= (integer, 1000 to 2147483647; default =10000000=) :: Instruction budget of one Lua plugin call.
+
+- =plugins.lua_max_memory_mb= (integer, 1 to 4096; default =64=) :: Memory cap of one Lua plugin, in MiB.
+
+- =plugins.tallow_max_steps= (integer, 1000 to 2147483647; default =10000000=) :: Step budget of one Tallow plugin call.
+
+- =plugins.tallow_max_memory_mb= (integer, 1 to 4096; default =64=) :: Memory cap of one Tallow plugin, in MiB.
+
+* =control=
+The local control socket used by librelaunchctl and the CLI.
+
+- =control.enabled= (boolean; default =true=) :: Serve $XDG_RUNTIME_DIR/librelaunch/control.sock (same user only). Takes effect after a restart.
+
+- =control.name= (string; default empty) :: An instance name; adds $XDG_RUNTIME_DIR/librelaunch/NAME.sock for librelaunchctl -i NAME. Takes effect after a restart.
+
+* =logging=
+Diagnostics.
+
+- =logging.level= (one of: error, warning, message, info, debug; default =warning=) :: Least severe message printed.
+
+- =logging.file= (string; default empty) :: Also append log messages to this file; empty logs to stderr only. A path; =~/= is expanded.

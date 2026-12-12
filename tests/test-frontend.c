@@ -165,7 +165,7 @@ test_defaults(
 	g_autoptr(LaunchApp) app = NULL;
 
 	bare = g_object_new(TEST_TYPE_BARE, NULL);
-	app = launch_app_new();
+	app = launch_app_new(NULL);
 	g_assert_cmpstr(launch_frontend_get_description(LAUNCH_FRONTEND(bare)), ==, "");
 	g_assert_null(launch_frontend_get_aliases(LAUNCH_FRONTEND(bare))[0]);
 	g_assert_true(launch_frontend_is_available(LAUNCH_FRONTEND(bare), NULL));
@@ -265,7 +265,7 @@ test_select(
 	{
 		g_autoptr(LaunchApp) app = NULL;
 
-		app = launch_app_new();
+		app = launch_app_new(NULL);
 		g_assert_cmpint(launch_frontend_run(LAUNCH_FRONTEND(cli), app, 0, NULL), ==, 42);
 		g_assert_cmpint(cli->runs, ==, 1);
 	}

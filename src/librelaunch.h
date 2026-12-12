@@ -17,6 +17,8 @@
 #include "core/launch-version.h"
 #include "core/launch-error.h"
 #include "core/launch-enums.h"
+#include "config/launch-config-schema.h"
+#include "config/launch-config.h"
 #include "core/launch-app.h"
 #include "frontend/launch-frontend.h"
 #include "frontend/launch-frontend-registry.h"
