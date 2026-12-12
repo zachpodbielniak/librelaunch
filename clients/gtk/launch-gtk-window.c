@@ -1,0 +1,2127 @@
+/* launch-gtk-window.c - the main window
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Sidebar (views, collections, tags) | header with search | a grid of
+ * covers or a list, pushed detail pages, a bar of running sessions, and
+ * an Emacs-style minibuffer with which-key over the bottom.  Every action
+ * is a named command in a LaunchCommands registry; keys (doom, emacs or
+ * vim profile), buttons and M-x all run those commands.
+ */
+
+#include <string.h>
+#include "launch-gtk-private.h"
+
+typedef enum
+{
+	VIEW_LIBRARY,
+	VIEW_FAVORITES,
+	VIEW_RECENT,
+	VIEW_RUNNING,
+	VIEW_COLLECTION,
+	VIEW_TAG,
+	VIEW_QUERY
+} ViewKind;
+
+struct _LaunchGtkWindow
+{
+	AdwApplicationWindow  parent_instance;
+
+	LaunchApp            *app;
+	LaunchConfig         *config;
+	LaunchLibrary        *library;
+	LaunchService        *service;
+	LaunchKeymap         *keymap;
+	LaunchCommands       *commands;
+	LaunchMinibuffer     *minibuffer;
+
+	AdwToastOverlay      *toasts;
+	AdwOverlaySplitView  *split;
+	AdwNavigationView    *nav;
+	GtkListBox           *sidebar;
+	GtkSearchEntry       *search;
+	GtkStack             *views;
+	GtkGridView          *grid;
+	GtkListView          *list;
+	GtkSingleSelection   *selection;
+	GtkCustomFilter      *filter;
+	GtkCustomSorter      *sorter;
+	GtkLabel             *heading;
+	GtkLabel             *subheading;
+	GtkButton            *view_button;
+
+	ViewKind              view;
+	gchar                *view_arg;      /* collection id, tag, or query */
+	gchar                *view_title;
+	GHashTable           *view_ids;      /* ids of a collection or query */
+	gint                  card_size;
+
+	GtkRevealer          *sessions_revealer;
+	GtkBox               *sessions_box;
+	guint                 session_timer;
+
+	GtkWidget            *minibuffer_box;
+	GtkLabel             *mb_prompt;
+	GtkLabel             *mb_input;
+	GtkLabel             *mb_count;
+	GtkBox               *mb_rows;
+	GtkWidget            *whichkey_box;
+	GtkLabel             *whichkey_title;
+	GtkGrid              *whichkey_grid;
+	GtkLabel             *echo;
+	guint                 echo_timeout;
+};
+
+G_DEFINE_FINAL_TYPE(LaunchGtkWindow, launch_gtk_window, ADW_TYPE_APPLICATION_WINDOW)
+
+static void refresh_sidebar(LaunchGtkWindow *self);
+static void refresh_sessions(LaunchGtkWindow *self);
+static void update_heading(LaunchGtkWindow *self);
+
+/* -- filtering and sorting -------------------------------------------------- */
+
+static gboolean
+item_is_running(
+	LaunchGtkWindow *self,
+	LaunchItem      *item
+){
+	return launch_service_find_session(self->service, launch_item_get_id(item)) != NULL;
+}
+
+/* what the current view and the search show */
+static gboolean
+filter_item(
+	gpointer object,
+	gpointer user_data
+){
+	LaunchGtkWindow *self;
+	LaunchItem *item;
+	const gchar *text;
+	g_autofree gchar *haystack = NULL;
+	g_autofree gchar *tags = NULL;
+
+	self = user_data;
+	item = object;
+	if (launch_item_get_hidden(item) && !self->config->ui.show_hidden)
+		return FALSE;
+	switch (self->view)
+	{
+	case VIEW_FAVORITES:
+		if (!launch_item_get_favorite(item))
+			return FALSE;
+		break;
+	case VIEW_RECENT:
+		if (launch_item_get_last_played(item) == 0)
+			return FALSE;
+		break;
+	case VIEW_RUNNING:
+		if (!item_is_running(self, item))
+			return FALSE;
+		break;
+	case VIEW_TAG:
+		if (!launch_item_has_tag(item, self->view_arg))
+			return FALSE;
+		break;
+	case VIEW_COLLECTION:
+	case VIEW_QUERY:
+		if (self->view_ids == NULL || !g_hash_table_contains(self->view_ids, launch_item_get_id(item)))
+			return FALSE;
+		break;
+	case VIEW_LIBRARY:
+	default:
+		break;
+	}
+	/* the model is filtered once before the search entry exists */
+	text = self->search != NULL ? gtk_editable_get_text(GTK_EDITABLE(self->search)) : NULL;
+	if (text == NULL || *text == '\0')
+		return TRUE;
+	tags = g_strjoinv(" ", (gchar **)launch_item_get_tags(item));
+	haystack = g_strdup_printf("%s %s %s %s", launch_item_get_title(item), tags, launch_item_get_provider(item),
+	                           launch_enum_to_nick(LAUNCH_TYPE_ITEM_KIND, launch_item_get_kind(item)));
+	return launch_fuzzy_match(text, haystack);
+}
+
+static gint
+desc64(
+	gint64 a,
+	gint64 b
+){
+	return a < b ? 1 : (a > b ? -1 : 0);
+}
+
+/* the configured order (recent: by last played) */
+static gint
+sort_items(
+	gconstpointer a,
+	gconstpointer b,
+	gpointer      user_data
+){
+	LaunchGtkWindow *self;
+	LaunchItem *x;
+	LaunchItem *y;
+	const gchar *sort;
+	gint cmp;
+
+	self = user_data;
+	x = (LaunchItem *)a;
+	y = (LaunchItem *)b;
+	sort = self->view == VIEW_RECENT ? "last-played" : self->config->ui.sort;
+	cmp = 0;
+	if (g_strcmp0(sort, "last-played") == 0)
+		cmp = desc64(launch_item_get_last_played(x), launch_item_get_last_played(y));
+	else if (g_strcmp0(sort, "added") == 0)
+		cmp = desc64(launch_item_get_added(x), launch_item_get_added(y));
+	else if (g_strcmp0(sort, "playtime") == 0)
+		cmp = desc64(launch_item_get_playtime(x), launch_item_get_playtime(y));
+	else if (g_strcmp0(sort, "rating") == 0)
+		cmp = desc64(launch_item_get_rating(x), launch_item_get_rating(y));
+	if (cmp != 0)
+		return cmp;
+	return g_utf8_collate(launch_item_get_sort_title(x), launch_item_get_sort_title(y));
+}
+
+static void
+refilter(
+	LaunchGtkWindow *self
+){
+	gtk_filter_changed(GTK_FILTER(self->filter), GTK_FILTER_CHANGE_DIFFERENT);
+	gtk_sorter_changed(GTK_SORTER(self->sorter), GTK_SORTER_CHANGE_DIFFERENT);
+	update_heading(self);
+}
+
+/* -- selection helpers ----------------------------------------------------------- */
+
+LaunchItem *
+launch_gtk_window_get_selected(
+	LaunchGtkWindow *self
+){
+	g_return_val_if_fail(LAUNCH_IS_GTK_WINDOW(self), NULL);
+	return gtk_single_selection_get_selected_item(self->selection);
+}
+
+static guint
+n_visible(
+	LaunchGtkWindow *self
+){
+	return g_list_model_get_n_items(G_LIST_MODEL(self->selection));
+}
+
+/* selects @position and keeps it in view */
+static void
+select_position(
+	LaunchGtkWindow *self,
+	guint            position
+){
+	LaunchItem *item;
+
+	if (n_visible(self) == 0)
+		return;
+	position = MIN(position, n_visible(self) - 1);
+	gtk_single_selection_set_selected(self->selection, position);
+	if (gtk_stack_get_visible_child(self->views) == GTK_WIDGET(self->list))
+		gtk_list_view_scroll_to(self->list, position, GTK_LIST_SCROLL_FOCUS, NULL);
+	else
+		gtk_grid_view_scroll_to(self->grid, position, GTK_LIST_SCROLL_FOCUS, NULL);
+
+	/* the dynamic accent follows the selection */
+	item = launch_gtk_window_get_selected(self);
+	if (item != NULL && self->config->ui.dynamic_accent)
+	{
+		g_autofree gchar *top = NULL;
+		g_autofree gchar *bottom = NULL;
+
+		launch_gtk_item_colors(item, &top, &bottom);
+		launch_gtk_style_set_accent(top);
+	}
+}
+
+/* how many cards fit across the grid */
+static guint
+grid_columns(
+	LaunchGtkWindow *self
+){
+	gint width;
+
+	if (gtk_stack_get_visible_child(self->views) == GTK_WIDGET(self->list))
+		return 1;
+	width = gtk_widget_get_width(GTK_WIDGET(self->grid)) - 36;
+	return (guint)MAX(1, width / (self->card_size + 20));
+}
+
+static void
+move_selection(
+	LaunchGtkWindow *self,
+	gint             delta
+){
+	guint current;
+	gint target;
+
+	if (n_visible(self) == 0)
+		return;
+	current = gtk_single_selection_get_selected(self->selection);
+	if (current == GTK_INVALID_LIST_POSITION)
+		current = 0;
+	target = (gint)current + delta;
+	target = CLAMP(target, 0, (gint)n_visible(self) - 1);
+	select_position(self, (guint)target);
+}
+
+/* -- echo area, toasts, which-key ----------------------------------------------- */
+
+void
+launch_gtk_window_toast(
+	LaunchGtkWindow *self,
+	const gchar     *text
+){
+	g_return_if_fail(LAUNCH_IS_GTK_WINDOW(self));
+	adw_toast_overlay_add_toast(self->toasts, adw_toast_new(text));
+}
+
+static gboolean
+on_echo_timeout(
+	gpointer user_data
+){
+	LaunchGtkWindow *self = user_data;
+
+	self->echo_timeout = 0;
+	gtk_widget_set_visible(GTK_WIDGET(self->echo), FALSE);
+	return G_SOURCE_REMOVE;
+}
+
+static void
+echo(
+	LaunchGtkWindow *self,
+	const gchar     *text
+){
+	gtk_label_set_text(self->echo, text);
+	gtk_widget_set_visible(GTK_WIDGET(self->echo), TRUE);
+	g_clear_handle_id(&self->echo_timeout, g_source_remove);
+	self->echo_timeout = g_timeout_add_seconds(3, on_echo_timeout, self);
+}
+
+/* shows the continuations of the pending key sequence */
+static void
+show_whichkey(
+	LaunchGtkWindow   *self,
+	LaunchKeymapState  state
+){
+	g_autoptr(GPtrArray) hints = NULL;
+	GtkWidget *child;
+	guint i;
+	guint columns;
+
+	while ((child = gtk_widget_get_first_child(GTK_WIDGET(self->whichkey_grid))) != NULL)
+		gtk_grid_remove(self->whichkey_grid, child);
+	if (!self->config->keys.which_key)
+		return;
+	hints = launch_keymap_get_continuations(self->keymap, state);
+	gtk_label_set_text(self->whichkey_title, launch_keymap_get_pending(self->keymap));
+	columns = MAX(1, MIN(4, (hints->len + 5) / 6));
+	for (i = 0; i < hints->len; i++)
+	{
+		LaunchKeyHint *hint = g_ptr_array_index(hints, i);
+		GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+		GtkWidget *key = gtk_label_new(hint->key);
+		GtkWidget *label = gtk_label_new(hint->label);
+
+		gtk_widget_add_css_class(key, "launch-whichkey-key");
+		gtk_label_set_xalign(GTK_LABEL(key), 1.0f);
+		gtk_widget_set_size_request(key, 44, -1);
+		gtk_widget_add_css_class(label, hint->is_prefix ? "launch-whichkey-group" : "launch-whichkey-label");
+		gtk_label_set_xalign(GTK_LABEL(label), 0.0f);
+		gtk_box_append(GTK_BOX(row), key);
+		gtk_box_append(GTK_BOX(row), gtk_label_new("→"));
+		gtk_box_append(GTK_BOX(row), label);
+		gtk_widget_set_margin_end(row, 28);
+		gtk_grid_attach(self->whichkey_grid, row, (gint)(i / ((hints->len + columns - 1) / columns)),
+		                (gint)(i % ((hints->len + columns - 1) / columns)), 1, 1);
+	}
+	gtk_widget_set_visible(self->whichkey_box, hints->len > 0);
+}
+
+static void
+hide_whichkey(
+	LaunchGtkWindow *self
+){
+	gtk_widget_set_visible(self->whichkey_box, FALSE);
+}
+
+/* -- the minibuffer ---------------------------------------------------------------- */
+
+/* redraws the minibuffer from its state */
+static void
+on_minibuffer_changed(
+	LaunchMinibuffer *minibuffer,
+	gpointer          user_data
+){
+	LaunchGtkWindow *self;
+	GPtrArray *matches;
+	GtkWidget *child;
+	g_autofree gchar *count = NULL;
+	guint selected;
+	guint first;
+	guint i;
+
+	self = user_data;
+	if (launch_minibuffer_get_message(minibuffer) != NULL && !launch_minibuffer_is_active(minibuffer))
+		echo(self, launch_minibuffer_get_message(minibuffer));
+	gtk_widget_set_visible(self->minibuffer_box, launch_minibuffer_is_active(minibuffer));
+	if (!launch_minibuffer_is_active(minibuffer))
+		return;
+	hide_whichkey(self);
+	gtk_label_set_text(self->mb_prompt, launch_minibuffer_get_prompt(minibuffer));
+	gtk_label_set_text(self->mb_input, launch_minibuffer_get_input(minibuffer));
+
+	while ((child = gtk_widget_get_first_child(GTK_WIDGET(self->mb_rows))) != NULL)
+		gtk_box_remove(self->mb_rows, child);
+	matches = launch_minibuffer_get_matches(minibuffer);
+	selected = launch_minibuffer_get_selected(minibuffer);
+	count = g_strdup_printf("%u/%u", matches->len > 0 ? selected + 1 : 0, matches->len);
+	gtk_label_set_text(self->mb_count, count);
+
+	/* a window of ten rows that keeps the selection visible */
+	first = selected >= 10 ? selected - 9 : 0;
+	for (i = first; i < matches->len && i < first + 10; i++)
+	{
+		LaunchCandidate *candidate = g_ptr_array_index(matches, i);
+		GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+		GtkWidget *label = gtk_label_new(candidate->label);
+		GtkWidget *detail = gtk_label_new(candidate->detail != NULL ? candidate->detail : "");
+
+		gtk_widget_add_css_class(row, "launch-mb-row");
+		if (i == selected)
+			gtk_widget_add_css_class(row, "selected");
+		gtk_label_set_xalign(GTK_LABEL(label), 0.0f);
+		gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_END);
+		gtk_widget_set_hexpand(label, TRUE);
+		gtk_widget_add_css_class(detail, "launch-mb-detail");
+		gtk_box_append(GTK_BOX(row), label);
+		gtk_box_append(GTK_BOX(row), detail);
+		gtk_box_append(self->mb_rows, row);
+	}
+}
+
+static GPtrArray *
+item_candidates(
+	LaunchGtkWindow *self
+){
+	GPtrArray *candidates;
+	guint i;
+
+	candidates = g_ptr_array_new_with_free_func((GDestroyNotify)launch_candidate_free);
+	for (i = 0; i < g_list_model_get_n_items(G_LIST_MODEL(self->library)); i++)
+	{
+		g_autoptr(LaunchItem) item = g_list_model_get_item(G_LIST_MODEL(self->library), i);
+		g_autofree gchar *tags = g_strjoinv(" #", (gchar **)launch_item_get_tags(item));
+		g_autofree gchar *detail = g_strdup_printf("%s%s%s", launch_item_get_provider(item), *tags != '\0' ? "  #" : "",
+		                                           tags);
+
+		if (launch_item_get_hidden(item) && !self->config->ui.show_hidden)
+			continue;
+		g_ptr_array_add(candidates, launch_candidate_new(launch_item_get_id(item), launch_item_get_title(item),
+		                                                 detail));
+	}
+	return candidates;
+}
+
+/**
+ * launch_gtk_window_open_minibuffer:
+ *
+ * Opens the minibuffer for one of the window's prompts.
+ */
+void
+launch_gtk_window_open_minibuffer(
+	LaunchGtkWindow *self,
+	const gchar     *purpose
+){
+	GPtrArray *candidates;
+	LaunchItem *item;
+	guint i;
+
+	g_return_if_fail(LAUNCH_IS_GTK_WINDOW(self));
+	launch_keymap_reset(self->keymap);
+	hide_whichkey(self);
+	item = launch_gtk_window_get_selected(self);
+
+	if (g_strcmp0(purpose, "find-item") == 0)
+		launch_minibuffer_read(self->minibuffer, purpose, "Find: ", item_candidates(self), TRUE);
+	else if (g_strcmp0(purpose, "launch-pick") == 0)
+		launch_minibuffer_read(self->minibuffer, purpose, "Launch: ", item_candidates(self), TRUE);
+	else if (g_strcmp0(purpose, "execute-command") == 0 || g_strcmp0(purpose, "describe-bindings") == 0)
+	{
+		g_auto(GStrv) names = launch_commands_list(self->commands);
+
+		candidates = g_ptr_array_new_with_free_func((GDestroyNotify)launch_candidate_free);
+		for (i = 0; names[i] != NULL; i++)
+		{
+			g_autofree gchar *keys = launch_keymap_where_is(self->keymap, LAUNCH_KEYMAP_NORMAL, names[i]);
+			g_autofree gchar *detail = g_strdup_printf("%s%s%s", launch_commands_get_description(self->commands, names[i]),
+			                                           keys != NULL ? "   " : "", keys != NULL ? keys : "");
+
+			g_ptr_array_add(candidates, launch_candidate_new(names[i], names[i], detail));
+		}
+		launch_minibuffer_read(self->minibuffer, "execute-command", "M-x ", candidates, TRUE);
+	}
+	else if (g_strcmp0(purpose, "switch-collection") == 0)
+	{
+		GListModel *collections = launch_library_get_collections(self->library);
+		g_auto(GStrv) tags = launch_library_list_tags(self->library);
+
+		candidates = g_ptr_array_new_with_free_func((GDestroyNotify)launch_candidate_free);
+		g_ptr_array_add(candidates, launch_candidate_new("view:library", "Library", "view"));
+		g_ptr_array_add(candidates, launch_candidate_new("view:favorites", "Favorites", "view"));
+		g_ptr_array_add(candidates, launch_candidate_new("view:recent", "Recently played", "view"));
+		g_ptr_array_add(candidates, launch_candidate_new("view:running", "Running", "view"));
+		for (i = 0; i < g_list_model_get_n_items(collections); i++)
+		{
+			g_autoptr(LaunchCollection) c = g_list_model_get_item(collections, i);
+			g_autofree gchar *id = g_strdup_printf("collection:%s", launch_collection_get_id(c));
+
+			g_ptr_array_add(candidates, launch_candidate_new(id, launch_collection_get_name(c),
+			                                                 launch_collection_is_smart(c) ? "smart collection" : "collection"));
+		}
+		for (i = 0; tags[i] != NULL; i++)
+		{
+			g_autofree gchar *id = g_strdup_printf("tag:%s", tags[i]);
+			g_autofree gchar *label = g_strdup_printf("#%s", tags[i]);
+
+			g_ptr_array_add(candidates, launch_candidate_new(id, label, "tag"));
+		}
+		launch_minibuffer_read(self->minibuffer, purpose, "Switch to: ", candidates, TRUE);
+	}
+	else if (g_strcmp0(purpose, "tag-item") == 0 && item != NULL)
+	{
+		g_auto(GStrv) tags = launch_library_list_tags(self->library);
+		g_autofree gchar *prompt = g_strdup_printf("Tag %s: ", launch_item_get_title(item));
+
+		candidates = g_ptr_array_new_with_free_func((GDestroyNotify)launch_candidate_free);
+		for (i = 0; tags[i] != NULL; i++)
+			g_ptr_array_add(candidates, launch_candidate_new(tags[i], tags[i], launch_item_has_tag(item, tags[i]) ? "✓" : NULL));
+		launch_minibuffer_read(self->minibuffer, purpose, prompt, candidates, FALSE);
+	}
+	else if (g_strcmp0(purpose, "launch-with-profile") == 0 && item != NULL)
+	{
+		g_autoptr(GListModel) profiles = launch_library_list_profiles(self->library, launch_item_get_id(item));
+		g_autofree gchar *prompt = g_strdup_printf("Launch %s with: ", launch_item_get_title(item));
+
+		candidates = g_ptr_array_new_with_free_func((GDestroyNotify)launch_candidate_free);
+		for (i = 0; i < g_list_model_get_n_items(profiles); i++)
+		{
+			g_autoptr(LaunchProfile) p = g_list_model_get_item(profiles, i);
+
+			g_ptr_array_add(candidates, launch_candidate_new(launch_profile_get_id(p), launch_profile_get_name(p),
+			                                                 launch_profile_get_is_default(p) ? "default" : NULL));
+		}
+		launch_minibuffer_read(self->minibuffer, purpose, prompt, candidates, TRUE);
+	}
+	else if (g_strcmp0(purpose, "add-note") == 0 && item != NULL)
+		launch_minibuffer_read(self->minibuffer, purpose, "Note: ", NULL, FALSE);
+	else if (g_strcmp0(purpose, "add-link") == 0 && item != NULL)
+		launch_minibuffer_read(self->minibuffer, purpose, "Link URL: ", NULL, FALSE);
+	else if (g_strcmp0(purpose, "query") == 0)
+		launch_minibuffer_read(self->minibuffer, purpose, "LQL: items | ", NULL, FALSE);
+	else if (g_strcmp0(purpose, "new-collection") == 0)
+		launch_minibuffer_read(self->minibuffer, purpose, "New collection: ", NULL, FALSE);
+	else if (g_strcmp0(purpose, "add-to-collection") == 0 && item != NULL)
+	{
+		GListModel *collections = launch_library_get_collections(self->library);
+
+		candidates = g_ptr_array_new_with_free_func((GDestroyNotify)launch_candidate_free);
+		for (i = 0; i < g_list_model_get_n_items(collections); i++)
+		{
+			g_autoptr(LaunchCollection) c = g_list_model_get_item(collections, i);
+
+			if (!launch_collection_is_smart(c))
+				g_ptr_array_add(candidates, launch_candidate_new(launch_collection_get_id(c),
+				                                                 launch_collection_get_name(c), NULL));
+		}
+		launch_minibuffer_read(self->minibuffer, purpose, "Add to collection: ", candidates, TRUE);
+	}
+	else if (item == NULL)
+		echo(self, "Nothing selected");
+}
+
+/* switches the main view */
+static void
+set_view(
+	LaunchGtkWindow *self,
+	ViewKind         view,
+	const gchar     *arg,
+	const gchar     *title
+){
+	g_autoptr(GError) error = NULL;
+
+	self->view = view;
+	g_free(self->view_arg);
+	self->view_arg = g_strdup(arg);
+	g_free(self->view_title);
+	self->view_title = g_strdup(title);
+	g_clear_pointer(&self->view_ids, g_hash_table_unref);
+	if (view == VIEW_COLLECTION || view == VIEW_QUERY)
+	{
+		g_autoptr(GListModel) items = view == VIEW_COLLECTION
+		                              ? launch_library_list_collection_items(self->library, arg, &error)
+		                              : launch_query_items(self->library, arg, &error);
+		guint i;
+
+		self->view_ids = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+		for (i = 0; items != NULL && i < g_list_model_get_n_items(items); i++)
+		{
+			g_autoptr(LaunchItem) item = g_list_model_get_item(items, i);
+
+			g_hash_table_add(self->view_ids, g_strdup(launch_item_get_id(item)));
+		}
+		if (error != NULL)
+			launch_gtk_window_toast(self, error->message);
+	}
+	adw_navigation_view_pop_to_tag(self->nav, "library");
+	refilter(self);
+	if (n_visible(self) > 0)
+		select_position(self, 0);
+}
+
+/* the minibuffer's results */
+static void
+on_minibuffer_accepted(
+	LaunchMinibuffer *minibuffer,
+	const gchar      *purpose,
+	const gchar      *value,
+	gpointer          user_data
+){
+	LaunchGtkWindow *self;
+	g_autoptr(GError) error = NULL;
+	LaunchItem *item;
+
+	(void)minibuffer;
+	self = user_data;
+	item = launch_gtk_window_get_selected(self);
+	if (g_strcmp0(purpose, "find-item") == 0 || g_strcmp0(purpose, "launch-pick") == 0)
+	{
+		LaunchItem *found = launch_library_get_item_by_id(self->library, value);
+		guint i;
+
+		if (found == NULL)
+			return;
+		set_view(self, VIEW_LIBRARY, NULL, "Library");
+		gtk_editable_set_text(GTK_EDITABLE(self->search), "");
+		for (i = 0; i < n_visible(self); i++)
+		{
+			g_autoptr(LaunchItem) candidate = g_list_model_get_item(G_LIST_MODEL(self->selection), i);
+
+			if (candidate == found)
+			{
+				select_position(self, i);
+				break;
+			}
+		}
+		if (g_strcmp0(purpose, "launch-pick") == 0)
+			launch_gtk_window_run_command(self, "launch-item");
+		else
+			launch_gtk_window_show_detail(self, found);
+	}
+	else if (g_strcmp0(purpose, "execute-command") == 0)
+		launch_gtk_window_run_command(self, value);
+	else if (g_strcmp0(purpose, "switch-collection") == 0)
+	{
+		if (g_strcmp0(value, "view:library") == 0)
+			set_view(self, VIEW_LIBRARY, NULL, "Library");
+		else if (g_strcmp0(value, "view:favorites") == 0)
+			set_view(self, VIEW_FAVORITES, NULL, "Favorites");
+		else if (g_strcmp0(value, "view:recent") == 0)
+			set_view(self, VIEW_RECENT, NULL, "Recently played");
+		else if (g_strcmp0(value, "view:running") == 0)
+			set_view(self, VIEW_RUNNING, NULL, "Running");
+		else if (g_str_has_prefix(value, "tag:"))
+		{
+			g_autofree gchar *title = g_strdup_printf("#%s", value + 4);
+
+			set_view(self, VIEW_TAG, value + 4, title);
+		}
+		else if (g_str_has_prefix(value, "collection:"))
+		{
+			LaunchCollection *c = launch_library_get_collection(self->library, value + 11);
+
+			set_view(self, VIEW_COLLECTION, value + 11, c != NULL ? launch_collection_get_name(c) : "Collection");
+		}
+	}
+	else if (g_strcmp0(purpose, "tag-item") == 0 && item != NULL && *value != '\0')
+	{
+		gboolean ok = launch_item_has_tag(item, value)
+		              ? launch_library_remove_tag(self->library, launch_item_get_id(item), value, &error)
+		              : launch_library_add_tag(self->library, launch_item_get_id(item), value, &error);
+
+		if (!ok)
+			launch_gtk_window_toast(self, error->message);
+	}
+	else if (g_strcmp0(purpose, "launch-with-profile") == 0 && item != NULL)
+	{
+		if (launch_service_launch(self->service, item, value, &error) == NULL)
+			launch_gtk_window_toast(self, error->message);
+	}
+	else if (g_strcmp0(purpose, "add-note") == 0 && item != NULL && *value != '\0')
+	{
+		g_autoptr(LaunchNote) note = launch_library_add_note(self->library, launch_item_get_id(item), value, &error);
+
+		launch_gtk_window_toast(self, note != NULL ? "Note added" : error->message);
+	}
+	else if (g_strcmp0(purpose, "add-link") == 0 && item != NULL && *value != '\0')
+	{
+		g_autoptr(LaunchLink) link = launch_library_add_link(self->library, launch_item_get_id(item), value, NULL, NULL,
+		                                                     &error);
+
+		launch_gtk_window_toast(self, link != NULL ? "Link added" : error->message);
+	}
+	else if (g_strcmp0(purpose, "query") == 0 && *value != '\0')
+	{
+		g_autofree gchar *query = g_strdup_printf("items | %s", value);
+
+		set_view(self, VIEW_QUERY, query, value);
+	}
+	else if (g_strcmp0(purpose, "new-collection") == 0 && *value != '\0')
+	{
+		g_autoptr(LaunchCollection) c = launch_collection_new(value, NULL);
+
+		if (!launch_library_save_collection(self->library, c, &error))
+			launch_gtk_window_toast(self, error->message);
+	}
+	else if (g_strcmp0(purpose, "add-to-collection") == 0 && item != NULL)
+	{
+		if (!launch_library_add_to_collection(self->library, value, launch_item_get_id(item), &error))
+			launch_gtk_window_toast(self, error->message);
+	}
+}
+
+/* -- commands -------------------------------------------------------------------------- */
+
+void
+launch_gtk_window_run_command(
+	LaunchGtkWindow *self,
+	const gchar     *command
+){
+	g_autoptr(GError) error = NULL;
+
+	g_return_if_fail(LAUNCH_IS_GTK_WINDOW(self));
+	if (!launch_commands_run(self->commands, command, NULL, &error))
+		echo(self, error->message);
+}
+
+void
+launch_gtk_window_show_detail(
+	LaunchGtkWindow *self,
+	LaunchItem      *item
+){
+	AdwNavigationPage *page;
+
+	g_return_if_fail(LAUNCH_IS_GTK_WINDOW(self));
+	if (item == NULL)
+		return;
+	/* the page wears the item's colour */
+	if (self->config->ui.dynamic_accent)
+	{
+		g_autofree gchar *top = NULL;
+		g_autofree gchar *bottom = NULL;
+
+		launch_gtk_item_colors(item, &top, &bottom);
+		launch_gtk_style_set_accent(top);
+	}
+	page = adw_navigation_page_new(launch_gtk_detail_new(self, item), launch_item_get_title(item));
+	adw_navigation_page_set_tag(page, "detail");
+	adw_navigation_view_pop_to_tag(self->nav, "library");
+	adw_navigation_view_push(self->nav, page);
+}
+
+/* saves the configuration after a UI change, quietly */
+static void
+on_config_saved(
+	GObject      *source,
+	GAsyncResult *result,
+	gpointer      user_data
+){
+	g_autoptr(GError) error = NULL;
+
+	(void)user_data;
+	if (!launch_config_save_finish(LAUNCH_CONFIG(source), result, &error))
+		g_warning("cannot save the configuration: %s", error->message);
+}
+
+static void
+save_config(
+	LaunchGtkWindow *self
+){
+	launch_config_save_async(self->config, NULL, on_config_saved, NULL);
+}
+
+#define WINDOW(data) LAUNCH_GTK_WINDOW(data)
+#define COMMAND(fn) static gboolean fn(const gchar *argument, gpointer user_data, GError **error)
+
+COMMAND(cmd_item_left) { (void)argument; (void)error; move_selection(WINDOW(user_data), -1); return TRUE; }
+COMMAND(cmd_item_right) { (void)argument; (void)error; move_selection(WINDOW(user_data), 1); return TRUE; }
+COMMAND(cmd_item_up)
+{
+	(void)argument; (void)error;
+	move_selection(WINDOW(user_data), -(gint)grid_columns(WINDOW(user_data)));
+	return TRUE;
+}
+COMMAND(cmd_item_down)
+{
+	(void)argument; (void)error;
+	move_selection(WINDOW(user_data), (gint)grid_columns(WINDOW(user_data)));
+	return TRUE;
+}
+COMMAND(cmd_first_item) { (void)argument; (void)error; select_position(WINDOW(user_data), 0); return TRUE; }
+COMMAND(cmd_last_item)
+{
+	(void)argument; (void)error;
+	select_position(WINDOW(user_data), n_visible(WINDOW(user_data)) > 0 ? n_visible(WINDOW(user_data)) - 1 : 0);
+	return TRUE;
+}
+
+COMMAND(cmd_launch_item)
+{
+	LaunchGtkWindow *self = WINDOW(user_data);
+	LaunchItem *item = launch_gtk_window_get_selected(self);
+	LaunchSession *session;
+
+	(void)argument;
+	if (item == NULL)
+	{
+		g_set_error(error, LAUNCH_ERROR, LAUNCH_ERROR_INVALID, "nothing selected");
+		return FALSE;
+	}
+	session = launch_service_launch(self->service, item, NULL, error);
+	if (session == NULL)
+		return FALSE;
+	{
+		g_autofree gchar *text = g_strdup_printf("Launched %s", launch_item_get_title(item));
+
+		launch_gtk_window_toast(self, text);
+	}
+	return TRUE;
+}
+
+COMMAND(cmd_open_item)
+{
+	LaunchGtkWindow *self = WINDOW(user_data);
+
+	(void)argument;
+	(void)error;
+	launch_gtk_window_show_detail(self, launch_gtk_window_get_selected(self));
+	return TRUE;
+}
+
+COMMAND(cmd_go_back)
+{
+	(void)argument; (void)error;
+	adw_navigation_view_pop(WINDOW(user_data)->nav);
+	return TRUE;
+}
+
+COMMAND(cmd_focus_search)
+{
+	(void)argument; (void)error;
+	gtk_widget_grab_focus(GTK_WIDGET(WINDOW(user_data)->search));
+	return TRUE;
+}
+
+COMMAND(cmd_stop_session)
+{
+	LaunchGtkWindow *self = WINDOW(user_data);
+	LaunchItem *item = launch_gtk_window_get_selected(self);
+	LaunchSession *session = item != NULL ? launch_service_find_session(self->service, launch_item_get_id(item)) : NULL;
+
+	(void)argument;
+	if (session == NULL && g_list_model_get_n_items(launch_service_get_sessions(self->service)) == 1)
+	{
+		g_autoptr(LaunchSession) only = g_list_model_get_item(launch_service_get_sessions(self->service), 0);
+
+		return launch_service_stop(self->service, only, FALSE, error);
+	}
+	if (session == NULL)
+	{
+		g_set_error(error, LAUNCH_ERROR, LAUNCH_ERROR_NOT_FOUND, "nothing to stop");
+		return FALSE;
+	}
+	return launch_service_stop(self->service, session, FALSE, error);
+}
+
+COMMAND(cmd_toggle_favorite)
+{
+	LaunchGtkWindow *self = WINDOW(user_data);
+	LaunchItem *item = launch_gtk_window_get_selected(self);
+
+	(void)argument;
+	if (item == NULL)
+		return TRUE;
+	launch_item_set_favorite(item, !launch_item_get_favorite(item));
+	return launch_library_save_item(self->library, item, error);
+}
+
+COMMAND(cmd_toggle_hidden)
+{
+	LaunchGtkWindow *self = WINDOW(user_data);
+	LaunchItem *item = launch_gtk_window_get_selected(self);
+
+	(void)argument;
+	if (item == NULL)
+		return TRUE;
+	launch_item_set_hidden(item, !launch_item_get_hidden(item));
+	return launch_library_save_item(self->library, item, error);
+}
+
+/* prompts are commands too */
+#define PROMPT_COMMAND(fn, purpose) \
+	COMMAND(fn) { (void)argument; (void)error; launch_gtk_window_open_minibuffer(WINDOW(user_data), purpose); return TRUE; }
+PROMPT_COMMAND(cmd_find_item, "find-item")
+PROMPT_COMMAND(cmd_execute_command, "execute-command")
+PROMPT_COMMAND(cmd_switch_collection, "switch-collection")
+PROMPT_COMMAND(cmd_tag_item, "tag-item")
+PROMPT_COMMAND(cmd_launch_with_profile, "launch-with-profile")
+PROMPT_COMMAND(cmd_add_note, "add-note")
+PROMPT_COMMAND(cmd_add_link, "add-link")
+PROMPT_COMMAND(cmd_query, "query")
+PROMPT_COMMAND(cmd_new_collection, "new-collection")
+PROMPT_COMMAND(cmd_add_to_collection, "add-to-collection")
+PROMPT_COMMAND(cmd_describe_bindings, "describe-bindings")
+
+#define VIEW_COMMAND(fn, kind, title) \
+	COMMAND(fn) { (void)argument; (void)error; set_view(WINDOW(user_data), kind, NULL, title); return TRUE; }
+VIEW_COMMAND(cmd_show_library, VIEW_LIBRARY, "Library")
+VIEW_COMMAND(cmd_show_favorites, VIEW_FAVORITES, "Favorites")
+VIEW_COMMAND(cmd_show_recent, VIEW_RECENT, "Recently played")
+VIEW_COMMAND(cmd_show_running, VIEW_RUNNING, "Running")
+
+COMMAND(cmd_toggle_view)
+{
+	LaunchGtkWindow *self = WINDOW(user_data);
+	gboolean list = gtk_stack_get_visible_child(self->views) != GTK_WIDGET(self->list);
+
+	(void)argument;
+	return launch_config_set_string(self->config, "ui.view", list ? "list" : "grid", error);
+}
+
+COMMAND(cmd_toggle_sidebar)
+{
+	LaunchGtkWindow *self = WINDOW(user_data);
+
+	(void)argument; (void)error;
+	adw_overlay_split_view_set_show_sidebar(self->split, !adw_overlay_split_view_get_show_sidebar(self->split));
+	return TRUE;
+}
+
+COMMAND(cmd_next_theme)
+{
+	LaunchGtkWindow *self = WINDOW(user_data);
+	const gchar *next = launch_theme_next(self->config->ui.theme);
+	g_autofree gchar *label = launch_theme_get_label(next);
+	g_autofree gchar *text = g_strdup_printf("Theme: %s", label);
+
+	(void)argument;
+	if (!launch_config_set_string(self->config, "ui.theme", next, error))
+		return FALSE;
+	echo(self, text);
+	return TRUE;
+}
+
+static gboolean
+zoom(
+	LaunchGtkWindow  *self,
+	gint              delta,
+	GError          **error
+){
+	return launch_config_set_int(self->config, "ui.card_size", CLAMP(self->card_size + delta, 96, 480), error);
+}
+
+COMMAND(cmd_zoom_in) { (void)argument; return zoom(WINDOW(user_data), 20, error); }
+COMMAND(cmd_zoom_out) { (void)argument; return zoom(WINDOW(user_data), -20, error); }
+
+static void
+on_scanned(
+	GObject      *source,
+	GAsyncResult *result,
+	gpointer      user_data
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *text = NULL;
+	guint added = 0;
+	guint updated = 0;
+
+	if (!launch_service_scan_finish(LAUNCH_SERVICE(source), result, &added, &updated, &error))
+		text = g_strdup(error->message);
+	else
+		text = g_strdup_printf("Scan finished: %u new, %u updated", added, updated);
+	if (LAUNCH_IS_GTK_WINDOW(user_data))
+		launch_gtk_window_toast(LAUNCH_GTK_WINDOW(user_data), text);
+	g_object_unref(user_data);
+}
+
+COMMAND(cmd_scan_library)
+{
+	LaunchGtkWindow *self = WINDOW(user_data);
+
+	(void)argument; (void)error;
+	launch_gtk_window_toast(self, "Scanning…");
+	launch_service_scan_async(self->service, NULL, NULL, on_scanned, g_object_ref(self));
+	return TRUE;
+}
+
+COMMAND(cmd_fetch_metadata)
+{
+	(void)argument; (void)user_data;
+	g_set_error(error, LAUNCH_ERROR, LAUNCH_ERROR_NOT_SUPPORTED, "metadata sources arrive in a later release");
+	return FALSE;
+}
+
+COMMAND(cmd_refresh)
+{
+	LaunchGtkWindow *self = WINDOW(user_data);
+
+	(void)argument;
+	if (!launch_library_reload(self->library, error))
+		return FALSE;
+	refresh_sidebar(self);
+	refilter(self);
+	return TRUE;
+}
+
+COMMAND(cmd_preferences)
+{
+	(void)argument; (void)error;
+	launch_gtk_prefs_present(WINDOW(user_data));
+	return TRUE;
+}
+
+COMMAND(cmd_quit)
+{
+	(void)argument; (void)error;
+	gtk_window_close(GTK_WINDOW(user_data));
+	return TRUE;
+}
+
+static void
+register_commands(
+	LaunchGtkWindow *self
+){
+	static const struct { const gchar *name; const gchar *description; LaunchCommandFunc func; } table[] = {
+		{ "item-left", "Select the previous item", cmd_item_left },
+		{ "item-right", "Select the next item", cmd_item_right },
+		{ "item-up", "Select the item above", cmd_item_up },
+		{ "item-down", "Select the item below", cmd_item_down },
+		{ "first-item", "Select the first item", cmd_first_item },
+		{ "last-item", "Select the last item", cmd_last_item },
+		{ "launch-item", "Launch the selected item", cmd_launch_item },
+		{ "launch-with-profile", "Launch the selected item with a profile", cmd_launch_with_profile },
+		{ "stop-session", "Stop the selected item's session", cmd_stop_session },
+		{ "open-item", "Open the selected item's page", cmd_open_item },
+		{ "go-back", "Go back", cmd_go_back },
+		{ "find-item", "Find an item by name", cmd_find_item },
+		{ "execute-command", "Run a command by name", cmd_execute_command },
+		{ "focus-search", "Search the library", cmd_focus_search },
+		{ "switch-collection", "Show a view, collection or tag", cmd_switch_collection },
+		{ "show-library", "Show the whole library", cmd_show_library },
+		{ "show-favorites", "Show favourites", cmd_show_favorites },
+		{ "show-recent", "Show recently played", cmd_show_recent },
+		{ "show-running", "Show running items", cmd_show_running },
+		{ "toggle-favorite", "Mark or unmark the selected item as a favourite", cmd_toggle_favorite },
+		{ "toggle-hidden", "Hide or show the selected item", cmd_toggle_hidden },
+		{ "tag-item", "Add or remove a tag", cmd_tag_item },
+		{ "add-note", "Add a note to the selected item", cmd_add_note },
+		{ "add-link", "Add a link to the selected item", cmd_add_link },
+		{ "query", "Show the items an LQL query returns", cmd_query },
+		{ "new-collection", "Create a collection", cmd_new_collection },
+		{ "add-to-collection", "Add the selected item to a collection", cmd_add_to_collection },
+		{ "toggle-view", "Switch between grid and list", cmd_toggle_view },
+		{ "toggle-sidebar", "Show or hide the sidebar", cmd_toggle_sidebar },
+		{ "next-theme", "Switch to the next colour theme", cmd_next_theme },
+		{ "zoom-in", "Bigger covers", cmd_zoom_in },
+		{ "zoom-out", "Smaller covers", cmd_zoom_out },
+		{ "scan-library", "Scan providers for new items", cmd_scan_library },
+		{ "fetch-metadata", "Fetch metadata and artwork", cmd_fetch_metadata },
+		{ "refresh", "Reload the library", cmd_refresh },
+		{ "preferences", "Open preferences", cmd_preferences },
+		{ "describe-bindings", "List commands and their keys", cmd_describe_bindings },
+		{ "quit", "Close the window", cmd_quit },
+	};
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS(table); i++)
+		launch_commands_register(self->commands, table[i].name, table[i].description, table[i].func, self, NULL);
+}
+
+/* -- keys -------------------------------------------------------------------------------- */
+
+/* whether focus is in a text field */
+static gboolean
+typing(
+	LaunchGtkWindow *self
+){
+	GtkWidget *focus;
+
+	focus = gtk_root_get_focus(GTK_ROOT(self));
+	return focus != NULL && (GTK_IS_TEXT(focus) || GTK_IS_EDITABLE(focus) || GTK_IS_TEXT_VIEW(focus));
+}
+
+/* one key from any source: minibuffer first, then the keymap */
+static gboolean
+handle_key(
+	LaunchGtkWindow *self,
+	const gchar     *name,
+	gunichar         ch
+){
+	g_autofree gchar *command = NULL;
+	LaunchKeymapState state;
+	LaunchKeyResult result;
+
+	if (name == NULL)
+		return FALSE;
+	if (launch_minibuffer_is_active(self->minibuffer))
+		return launch_minibuffer_handle_key(self->minibuffer, name, ch);
+
+	state = typing(self) ? LAUNCH_KEYMAP_INSERT : LAUNCH_KEYMAP_NORMAL;
+	if (state == LAUNCH_KEYMAP_INSERT && g_strcmp0(name, "ESC") == 0 &&
+	    launch_keymap_get_pending(self->keymap)[0] == '\0')
+	{
+		/* leave the text field: back to normal state */
+		gtk_widget_grab_focus(gtk_stack_get_visible_child(self->views));
+		return TRUE;
+	}
+	result = launch_keymap_feed(self->keymap, state, name, &command);
+	switch (result)
+	{
+	case LAUNCH_KEY_COMMAND:
+		hide_whichkey(self);
+		launch_gtk_window_run_command(self, command);
+		return TRUE;
+	case LAUNCH_KEY_PENDING:
+		show_whichkey(self, state);
+		return TRUE;
+	case LAUNCH_KEY_CANCELLED:
+		hide_whichkey(self);
+		echo(self, "Quit");
+		return TRUE;
+	case LAUNCH_KEY_UNDEFINED:
+		{
+			g_autofree gchar *text = g_strdup_printf("%s is undefined", name);
+
+			hide_whichkey(self);
+			echo(self, text);
+			return TRUE;
+		}
+	case LAUNCH_KEY_PASS:
+	default:
+		/* Emacs-style type-to-search in normal state */
+		if (state == LAUNCH_KEYMAP_NORMAL && ch != 0 && g_unichar_isalnum(ch) && strchr(name, '-') == NULL &&
+		    launch_keymap_get_profile(self->keymap) == LAUNCH_KEYMAP_EMACS)
+		{
+			gchar buf[8] = { 0 };
+
+			g_unichar_to_utf8(ch, buf);
+			gtk_widget_grab_focus(GTK_WIDGET(self->search));
+			gtk_editable_set_text(GTK_EDITABLE(self->search), buf);
+			gtk_editable_set_position(GTK_EDITABLE(self->search), -1);
+			return TRUE;
+		}
+		return FALSE;
+	}
+}
+
+static gboolean
+on_key_pressed(
+	GtkEventControllerKey *controller,
+	guint                  keyval,
+	guint                  keycode,
+	GdkModifierType        state,
+	gpointer               user_data
+){
+	g_autofree gchar *name = NULL;
+	LaunchKeyModifiers mods;
+
+	(void)controller;
+	(void)keycode;
+	mods = LAUNCH_KEY_MOD_NONE;
+	if (state & GDK_CONTROL_MASK)
+		mods |= LAUNCH_KEY_MOD_CONTROL;
+	if (state & GDK_ALT_MASK)
+		mods |= LAUNCH_KEY_MOD_META;
+	if (state & GDK_SHIFT_MASK)
+		mods |= LAUNCH_KEY_MOD_SHIFT;
+	if (state & GDK_SUPER_MASK)
+		mods |= LAUNCH_KEY_MOD_SUPER;
+	name = launch_key_name(gdk_keyval_name(keyval), gdk_keyval_to_unicode(keyval), mods);
+	return handle_key(LAUNCH_GTK_WINDOW(user_data), name, gdk_keyval_to_unicode(keyval));
+}
+
+/**
+ * launch_gtk_window_feed_keys:
+ *
+ * Feeds space-separated key names as if typed (screenshots, tests, the
+ * control socket's ui.keys).
+ */
+void
+launch_gtk_window_feed_keys(
+	LaunchGtkWindow *self,
+	const gchar     *keys
+){
+	g_auto(GStrv) names = NULL;
+	guint i;
+
+	g_return_if_fail(LAUNCH_IS_GTK_WINDOW(self));
+	names = g_strsplit(keys, " ", -1);
+	for (i = 0; names[i] != NULL; i++)
+	{
+		gunichar ch = g_utf8_strlen(names[i], -1) == 1 ? g_utf8_get_char(names[i]) : 0;
+
+		if (g_strcmp0(names[i], "SPC") == 0)
+			ch = ' ';
+		handle_key(self, names[i], ch);
+	}
+}
+
+/* -- cards -------------------------------------------------------------------------------- */
+
+static void
+card_setup(
+	GtkSignalListItemFactory *factory,
+	GtkListItem              *list_item,
+	gpointer                  user_data
+){
+	LaunchGtkWindow *self;
+	GtkWidget *card;
+	GtkWidget *overlay;
+	GtkWidget *cover;
+	GtkWidget *badges;
+	GtkWidget *favorite;
+	GtkWidget *running;
+	GtkWidget *title;
+	GtkWidget *subtitle;
+
+	(void)factory;
+	self = user_data;
+	card = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+	gtk_widget_add_css_class(card, "launch-card");
+	overlay = gtk_overlay_new();
+	cover = launch_gtk_cover_new(self->library, FALSE);
+	launch_gtk_cover_set_size(LAUNCH_GTK_COVER(cover), self->card_size, self->card_size * 3 / 2);
+	gtk_overlay_set_child(GTK_OVERLAY(overlay), cover);
+	badges = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+	gtk_widget_set_halign(badges, GTK_ALIGN_END);
+	gtk_widget_set_valign(badges, GTK_ALIGN_START);
+	running = gtk_label_new("● RUNNING");
+	gtk_widget_add_css_class(running, "launch-badge");
+	gtk_widget_add_css_class(running, "running");
+	favorite = gtk_label_new("★");
+	gtk_widget_add_css_class(favorite, "launch-badge");
+	gtk_widget_add_css_class(favorite, "favorite");
+	gtk_box_append(GTK_BOX(badges), running);
+	gtk_box_append(GTK_BOX(badges), favorite);
+	gtk_overlay_add_overlay(GTK_OVERLAY(overlay), badges);
+	title = gtk_label_new(NULL);
+	gtk_widget_add_css_class(title, "launch-card-title");
+	gtk_label_set_ellipsize(GTK_LABEL(title), PANGO_ELLIPSIZE_END);
+	gtk_label_set_xalign(GTK_LABEL(title), 0.0f);
+	gtk_label_set_max_width_chars(GTK_LABEL(title), 1);
+	subtitle = gtk_label_new(NULL);
+	gtk_widget_add_css_class(subtitle, "launch-card-subtitle");
+	gtk_label_set_ellipsize(GTK_LABEL(subtitle), PANGO_ELLIPSIZE_END);
+	gtk_label_set_xalign(GTK_LABEL(subtitle), 0.0f);
+	gtk_label_set_max_width_chars(GTK_LABEL(subtitle), 1);
+	gtk_box_append(GTK_BOX(card), overlay);
+	gtk_box_append(GTK_BOX(card), title);
+	gtk_box_append(GTK_BOX(card), subtitle);
+	g_object_set_data(G_OBJECT(card), "cover", cover);
+	g_object_set_data(G_OBJECT(card), "favorite", favorite);
+	g_object_set_data(G_OBJECT(card), "running", running);
+	g_object_set_data(G_OBJECT(card), "title", title);
+	g_object_set_data(G_OBJECT(card), "subtitle", subtitle);
+	gtk_list_item_set_child(list_item, card);
+}
+
+/* "game · 12h 30m" / "app · never played" */
+static gchar *
+item_subtitle(
+	LaunchItem *item
+){
+	gint64 playtime;
+	const gchar *kind;
+
+	kind = launch_enum_to_nick(LAUNCH_TYPE_ITEM_KIND, launch_item_get_kind(item));
+	playtime = launch_item_get_playtime(item);
+	if (playtime >= 3600)
+		return g_strdup_printf("%s · %" G_GINT64_FORMAT "h %" G_GINT64_FORMAT "m", kind, playtime / 3600,
+		                       (playtime % 3600) / 60);
+	if (playtime >= 60)
+		return g_strdup_printf("%s · %" G_GINT64_FORMAT "m", kind, playtime / 60);
+	if (launch_item_get_launch_count(item) > 0)
+		return g_strdup_printf("%s · played", kind);
+	return g_strdup_printf("%s · %s", kind, launch_item_get_provider(item));
+}
+
+static void
+card_bind(
+	GtkSignalListItemFactory *factory,
+	GtkListItem              *list_item,
+	gpointer                  user_data
+){
+	LaunchGtkWindow *self;
+	GtkWidget *card;
+	LaunchItem *item;
+	g_autofree gchar *subtitle = NULL;
+
+	(void)factory;
+	self = user_data;
+	card = gtk_list_item_get_child(list_item);
+	item = gtk_list_item_get_item(list_item);
+	launch_gtk_cover_set_item(g_object_get_data(G_OBJECT(card), "cover"), item);
+	launch_gtk_cover_set_size(g_object_get_data(G_OBJECT(card), "cover"), self->card_size, self->card_size * 3 / 2);
+	gtk_label_set_text(g_object_get_data(G_OBJECT(card), "title"), launch_item_get_title(item));
+	/* generated covers already paint the title: only real art needs the label */
+	gtk_widget_set_visible(g_object_get_data(G_OBJECT(card), "title"),
+	                       launch_gtk_cover_has_artwork(g_object_get_data(G_OBJECT(card), "cover")));
+	subtitle = item_subtitle(item);
+	gtk_label_set_text(g_object_get_data(G_OBJECT(card), "subtitle"), subtitle);
+	gtk_widget_set_visible(g_object_get_data(G_OBJECT(card), "favorite"), launch_item_get_favorite(item));
+	gtk_widget_set_visible(g_object_get_data(G_OBJECT(card), "running"), item_is_running(self, item));
+	gtk_widget_set_size_request(card, self->card_size, -1);
+}
+
+static void
+row_setup(
+	GtkSignalListItemFactory *factory,
+	GtkListItem              *list_item,
+	gpointer                  user_data
+){
+	LaunchGtkWindow *self;
+	GtkWidget *row;
+	GtkWidget *cover;
+	GtkWidget *texts;
+	GtkWidget *title;
+	GtkWidget *subtitle;
+	GtkWidget *tags;
+
+	(void)factory;
+	self = user_data;
+	row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 14);
+	cover = launch_gtk_cover_new(self->library, FALSE);
+	launch_gtk_cover_set_size(LAUNCH_GTK_COVER(cover), 40, 60);
+	gtk_widget_add_css_class(cover, "launch-list-cover");
+	texts = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+	gtk_widget_set_valign(texts, GTK_ALIGN_CENTER);
+	gtk_widget_set_hexpand(texts, TRUE);
+	title = gtk_label_new(NULL);
+	gtk_widget_add_css_class(title, "launch-card-title");
+	gtk_label_set_xalign(GTK_LABEL(title), 0.0f);
+	gtk_widget_set_margin_top(title, 0);
+	subtitle = gtk_label_new(NULL);
+	gtk_widget_add_css_class(subtitle, "launch-card-subtitle");
+	gtk_label_set_xalign(GTK_LABEL(subtitle), 0.0f);
+	tags = gtk_label_new(NULL);
+	gtk_widget_add_css_class(tags, "launch-card-subtitle");
+	gtk_box_append(GTK_BOX(texts), title);
+	gtk_box_append(GTK_BOX(texts), subtitle);
+	gtk_box_append(GTK_BOX(row), cover);
+	gtk_box_append(GTK_BOX(row), texts);
+	gtk_box_append(GTK_BOX(row), tags);
+	g_object_set_data(G_OBJECT(row), "cover", cover);
+	g_object_set_data(G_OBJECT(row), "title", title);
+	g_object_set_data(G_OBJECT(row), "subtitle", subtitle);
+	g_object_set_data(G_OBJECT(row), "tags", tags);
+	gtk_list_item_set_child(list_item, row);
+}
+
+static void
+row_bind(
+	GtkSignalListItemFactory *factory,
+	GtkListItem              *list_item,
+	gpointer                  user_data
+){
+	GtkWidget *row;
+	LaunchItem *item;
+	g_autofree gchar *subtitle = NULL;
+	g_autofree gchar *tags = NULL;
+
+	(void)factory;
+	(void)user_data;
+	row = gtk_list_item_get_child(list_item);
+	item = gtk_list_item_get_item(list_item);
+	launch_gtk_cover_set_item(g_object_get_data(G_OBJECT(row), "cover"), item);
+	gtk_label_set_text(g_object_get_data(G_OBJECT(row), "title"), launch_item_get_title(item));
+	subtitle = item_subtitle(item);
+	gtk_label_set_text(g_object_get_data(G_OBJECT(row), "subtitle"), subtitle);
+	tags = g_strjoinv("  #", (gchar **)launch_item_get_tags(item));
+	if (*tags != '\0')
+	{
+		g_autofree gchar *with_hash = g_strdup_printf("#%s", tags);
+
+		gtk_label_set_text(g_object_get_data(G_OBJECT(row), "tags"), with_hash);
+	}
+	else
+		gtk_label_set_text(g_object_get_data(G_OBJECT(row), "tags"), "");
+}
+
+static void
+on_activate(
+	GtkWidget *view,
+	guint      position,
+	gpointer   user_data
+){
+	LaunchGtkWindow *self;
+
+	(void)view;
+	self = user_data;
+	select_position(self, position);
+	launch_gtk_window_show_detail(self, launch_gtk_window_get_selected(self));
+}
+
+static void
+on_selection_changed(
+	GtkSelectionModel *model,
+	guint              position,
+	guint              n_items,
+	gpointer           user_data
+){
+	LaunchGtkWindow *self;
+	LaunchItem *item;
+
+	(void)model;
+	(void)position;
+	(void)n_items;
+	self = user_data;
+	item = launch_gtk_window_get_selected(self);
+	if (item != NULL && self->config->ui.dynamic_accent)
+	{
+		g_autofree gchar *top = NULL;
+		g_autofree gchar *bottom = NULL;
+
+		launch_gtk_item_colors(item, &top, &bottom);
+		launch_gtk_style_set_accent(top);
+	}
+}
+
+/* -- sidebar ------------------------------------------------------------------------------- */
+
+static GtkWidget *
+sidebar_row(
+	const gchar *icon,
+	const gchar *label,
+	const gchar *count,
+	const gchar *target
+){
+	GtkWidget *row;
+	GtkWidget *box;
+	GtkWidget *text;
+
+	row = gtk_list_box_row_new();
+	box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+	gtk_box_append(GTK_BOX(box), gtk_image_new_from_icon_name(icon));
+	text = gtk_label_new(label);
+	gtk_label_set_xalign(GTK_LABEL(text), 0.0f);
+	gtk_label_set_ellipsize(GTK_LABEL(text), PANGO_ELLIPSIZE_END);
+	gtk_widget_set_hexpand(text, TRUE);
+	gtk_box_append(GTK_BOX(box), text);
+	if (count != NULL)
+	{
+		GtkWidget *c = gtk_label_new(count);
+
+		gtk_widget_add_css_class(c, "launch-count");
+		gtk_box_append(GTK_BOX(box), c);
+	}
+	gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row), box);
+	g_object_set_data_full(G_OBJECT(row), "target", g_strdup(target), g_free);
+	return row;
+}
+
+static GtkWidget *
+sidebar_section(
+	const gchar *label
+){
+	GtkWidget *row;
+	GtkWidget *text;
+
+	row = gtk_list_box_row_new();
+	text = gtk_label_new(label);
+	gtk_widget_add_css_class(text, "launch-section");
+	gtk_label_set_xalign(GTK_LABEL(text), 0.0f);
+	gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row), text);
+	gtk_list_box_row_set_activatable(GTK_LIST_BOX_ROW(row), FALSE);
+	gtk_list_box_row_set_selectable(GTK_LIST_BOX_ROW(row), FALSE);
+	return row;
+}
+
+/* rebuilds the sidebar: views, collections, tags with counts */
+static void
+refresh_sidebar(
+	LaunchGtkWindow *self
+){
+	GListModel *collections;
+	g_auto(GStrv) tags = NULL;
+	g_autofree gchar *all = NULL;
+	g_autofree gchar *favorites = NULL;
+	guint n_favorites;
+	guint n_items;
+	guint i;
+	guint j;
+
+	gtk_list_box_remove_all(self->sidebar);
+	n_items = g_list_model_get_n_items(G_LIST_MODEL(self->library));
+	n_favorites = 0;
+	for (i = 0; i < n_items; i++)
+	{
+		g_autoptr(LaunchItem) item = g_list_model_get_item(G_LIST_MODEL(self->library), i);
+
+		if (launch_item_get_favorite(item))
+			n_favorites++;
+	}
+	all = g_strdup_printf("%u", n_items);
+	favorites = g_strdup_printf("%u", n_favorites);
+	gtk_list_box_append(self->sidebar, sidebar_section("LIBRARY"));
+	gtk_list_box_append(self->sidebar, sidebar_row("view-grid-symbolic", "All items", all, "view:library"));
+	gtk_list_box_append(self->sidebar, sidebar_row("starred-symbolic", "Favorites", favorites, "view:favorites"));
+	gtk_list_box_append(self->sidebar, sidebar_row("document-open-recent-symbolic", "Recently played", NULL,
+	                                               "view:recent"));
+	gtk_list_box_append(self->sidebar, sidebar_row("media-playback-start-symbolic", "Running", NULL, "view:running"));
+
+	collections = launch_library_get_collections(self->library);
+	if (g_list_model_get_n_items(collections) > 0)
+		gtk_list_box_append(self->sidebar, sidebar_section("COLLECTIONS"));
+	for (i = 0; i < g_list_model_get_n_items(collections); i++)
+	{
+		g_autoptr(LaunchCollection) c = g_list_model_get_item(collections, i);
+		g_autofree gchar *target = g_strdup_printf("collection:%s", launch_collection_get_id(c));
+
+		gtk_list_box_append(self->sidebar, sidebar_row(launch_collection_is_smart(c) ? "edit-find-symbolic"
+		                                                                              : "folder-symbolic",
+		                                               launch_collection_get_name(c), NULL, target));
+	}
+
+	tags = launch_library_list_tags(self->library);
+	if (tags[0] != NULL)
+		gtk_list_box_append(self->sidebar, sidebar_section("TAGS"));
+	for (i = 0; tags[i] != NULL; i++)
+	{
+		g_autofree gchar *target = g_strdup_printf("tag:%s", tags[i]);
+		g_autofree gchar *count = NULL;
+		guint n = 0;
+
+		for (j = 0; j < n_items; j++)
+		{
+			g_autoptr(LaunchItem) item = g_list_model_get_item(G_LIST_MODEL(self->library), j);
+
+			if (launch_item_has_tag(item, tags[i]))
+				n++;
+		}
+		count = g_strdup_printf("%u", n);
+		gtk_list_box_append(self->sidebar, sidebar_row("user-bookmarks-symbolic", tags[i], count, target));
+	}
+}
+
+static void
+on_sidebar_activated(
+	GtkListBox    *box,
+	GtkListBoxRow *row,
+	gpointer       user_data
+){
+	(void)box;
+	on_minibuffer_accepted(NULL, "switch-collection", g_object_get_data(G_OBJECT(row), "target"), user_data);
+}
+
+/* -- heading and sessions ---------------------------------------------------------------- */
+
+static void
+update_heading(
+	LaunchGtkWindow *self
+){
+	g_autofree gchar *count = NULL;
+
+	gtk_label_set_text(self->heading, self->view_title != NULL ? self->view_title : "Library");
+	count = g_strdup_printf("%u items", n_visible(self));
+	gtk_label_set_text(self->subheading, count);
+	gtk_stack_set_visible_child_name(self->views, n_visible(self) == 0 ? "empty"
+	                                 : g_strcmp0(self->config->ui.view, "list") == 0 ? "list" : "grid");
+}
+
+static void
+on_stop_clicked(
+	GtkButton *button,
+	gpointer   user_data
+){
+	LaunchGtkWindow *self;
+	LaunchSession *session;
+	g_autoptr(GError) error = NULL;
+
+	self = user_data;
+	session = g_object_get_data(G_OBJECT(button), "session");
+	if (session != NULL && !launch_service_stop(self->service, session, FALSE, &error))
+		launch_gtk_window_toast(self, error->message);
+}
+
+/* rebuilds the running-sessions bar */
+static void
+refresh_sessions(
+	LaunchGtkWindow *self
+){
+	GListModel *sessions;
+	GtkWidget *child;
+	guint i;
+
+	while ((child = gtk_widget_get_first_child(GTK_WIDGET(self->sessions_box))) != NULL)
+		gtk_box_remove(self->sessions_box, child);
+	sessions = launch_service_get_sessions(self->service);
+	for (i = 0; i < g_list_model_get_n_items(sessions); i++)
+	{
+		g_autoptr(LaunchSession) session = g_list_model_get_item(sessions, i);
+		GtkWidget *chip = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+		GtkWidget *dot = gtk_label_new("●");
+		GtkWidget *title = gtk_label_new(launch_item_get_title(launch_session_get_item(session)));
+		GtkWidget *elapsed = gtk_label_new("");
+		GtkWidget *stop = gtk_button_new_from_icon_name("media-playback-stop-symbolic");
+
+		gtk_widget_add_css_class(chip, "launch-session");
+		gtk_widget_add_css_class(dot, "launch-session-dot");
+		gtk_widget_add_css_class(title, "launch-card-title");
+		gtk_widget_set_margin_top(title, 0);
+		gtk_widget_add_css_class(elapsed, "launch-mono");
+		gtk_widget_add_css_class(stop, "flat");
+		gtk_widget_add_css_class(stop, "circular");
+		gtk_widget_set_tooltip_text(stop, "Stop");
+		g_object_set_data_full(G_OBJECT(stop), "session", g_object_ref(session), g_object_unref);
+		g_signal_connect(stop, "clicked", G_CALLBACK(on_stop_clicked), self);
+		g_object_set_data_full(G_OBJECT(elapsed), "session", g_object_ref(session), g_object_unref);
+		gtk_box_append(GTK_BOX(chip), dot);
+		gtk_box_append(GTK_BOX(chip), title);
+		gtk_box_append(GTK_BOX(chip), elapsed);
+		gtk_box_append(GTK_BOX(chip), stop);
+		gtk_box_append(self->sessions_box, chip);
+	}
+	gtk_revealer_set_reveal_child(self->sessions_revealer, g_list_model_get_n_items(sessions) > 0);
+}
+
+/* the live timers */
+static gboolean
+on_session_tick(
+	gpointer user_data
+){
+	LaunchGtkWindow *self;
+	GtkWidget *chip;
+
+	self = user_data;
+	for (chip = gtk_widget_get_first_child(GTK_WIDGET(self->sessions_box)); chip != NULL;
+	     chip = gtk_widget_get_next_sibling(chip))
+	{
+		GtkWidget *elapsed = gtk_widget_get_next_sibling(gtk_widget_get_next_sibling(gtk_widget_get_first_child(chip)));
+		LaunchSession *session = g_object_get_data(G_OBJECT(elapsed), "session");
+		gint64 seconds;
+		g_autofree gchar *text = NULL;
+
+		if (session == NULL)
+			continue;
+		seconds = launch_session_get_elapsed(session);
+		text = g_strdup_printf("%" G_GINT64_FORMAT ":%02" G_GINT64_FORMAT ":%02" G_GINT64_FORMAT, seconds / 3600,
+		                       (seconds / 60) % 60, seconds % 60);
+		gtk_label_set_text(GTK_LABEL(elapsed), text);
+	}
+	return G_SOURCE_CONTINUE;
+}
+
+static void
+on_session_event(
+	LaunchService *service,
+	LaunchSession *session,
+	gpointer       user_data
+){
+	(void)service;
+	(void)session;
+	refresh_sessions(user_data);
+	refilter(user_data);
+}
+
+/* -- library and config changes ------------------------------------------------------------ */
+
+static void
+on_library_changed(
+	gpointer user_data
+){
+	LaunchGtkWindow *self = user_data;
+
+	refilter(self);
+}
+
+static void
+on_collections_changed(
+	LaunchLibrary *library,
+	gpointer       user_data
+){
+	(void)library;
+	refresh_sidebar(user_data);
+}
+
+static void
+on_item_signal(
+	LaunchLibrary *library,
+	LaunchItem    *item,
+	gpointer       user_data
+){
+	(void)library;
+	(void)item;
+	on_library_changed(user_data);
+	refresh_sidebar(user_data);
+}
+
+static void
+on_config_changed(
+	LaunchConfig *config,
+	const gchar  *key,
+	gpointer      user_data
+){
+	LaunchGtkWindow *self;
+	g_autoptr(GError) error = NULL;
+	guint i;
+
+	self = user_data;
+	if (g_strcmp0(key, "ui.theme") == 0)
+		launch_gtk_style_apply_theme(config);
+	else if (g_strcmp0(key, "ui.card_size") == 0)
+	{
+		self->card_size = config->ui.card_size;
+		gtk_widget_queue_resize(GTK_WIDGET(self->grid));
+		gtk_filter_changed(GTK_FILTER(self->filter), GTK_FILTER_CHANGE_DIFFERENT);
+	}
+	else if (g_strcmp0(key, "ui.view") == 0 || g_strcmp0(key, "ui.sort") == 0 || g_strcmp0(key, "ui.show_hidden") == 0)
+		refilter(self);
+	else if (g_strcmp0(key, "ui.dynamic_accent") == 0 && !config->ui.dynamic_accent)
+		launch_gtk_style_set_accent(NULL);
+	else if (g_str_has_prefix(key, "keys."))
+	{
+		gint profile;
+
+		if (launch_enum_from_nick(LAUNCH_TYPE_KEYMAP_PROFILE, config->keys.profile, &profile))
+			launch_keymap_set_profile(self->keymap, profile);
+		for (i = 0; config->keys.bindings[i] != NULL; i++)
+			launch_keymap_bind_from_string(self->keymap, config->keys.bindings[i], NULL);
+	}
+	save_config(self);
+}
+
+/* -- construction -------------------------------------------------------------------------- */
+
+static void
+on_search_changed(
+	GtkSearchEntry *entry,
+	gpointer        user_data
+){
+	(void)entry;
+	refilter(user_data);
+	if (n_visible(user_data) > 0)
+		select_position(user_data, 0);
+}
+
+static void
+on_search_activate(
+	GtkSearchEntry *entry,
+	gpointer        user_data
+){
+	(void)entry;
+	launch_gtk_window_run_command(user_data, "launch-item");
+}
+
+static void
+on_view_clicked(
+	GtkButton *button,
+	gpointer   user_data
+){
+	(void)button;
+	launch_gtk_window_run_command(user_data, "toggle-view");
+}
+
+static void
+on_scan_clicked(
+	GtkButton *button,
+	gpointer   user_data
+){
+	(void)button;
+	launch_gtk_window_run_command(user_data, "scan-library");
+}
+
+static void
+on_prefs_clicked(
+	GtkButton *button,
+	gpointer   user_data
+){
+	(void)button;
+	launch_gtk_window_run_command(user_data, "preferences");
+}
+
+static void
+on_sidebar_toggle(
+	GtkButton *button,
+	gpointer   user_data
+){
+	(void)button;
+	launch_gtk_window_run_command(user_data, "toggle-sidebar");
+}
+
+/* Ctrl+scroll resizes the covers */
+static gboolean
+on_scroll(
+	GtkEventControllerScroll *controller,
+	gdouble                   dx,
+	gdouble                   dy,
+	gpointer                  user_data
+){
+	(void)dx;
+	if (!(gtk_event_controller_get_current_event_state(GTK_EVENT_CONTROLLER(controller)) & GDK_CONTROL_MASK))
+		return FALSE;
+	launch_gtk_window_run_command(user_data, dy < 0 ? "zoom-in" : "zoom-out");
+	return TRUE;
+}
+
+static GtkWidget *
+build_minibuffer(
+	LaunchGtkWindow *self
+){
+	GtkWidget *outer;
+	GtkWidget *line;
+	GtkWidget *cursor;
+
+	outer = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+	gtk_widget_set_valign(outer, GTK_ALIGN_END);
+
+	/* which-key */
+	self->whichkey_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+	gtk_widget_add_css_class(self->whichkey_box, "launch-minibuffer");
+	self->whichkey_title = GTK_LABEL(gtk_label_new(NULL));
+	gtk_widget_add_css_class(GTK_WIDGET(self->whichkey_title), "launch-mb-prompt");
+	gtk_label_set_xalign(self->whichkey_title, 0.0f);
+	self->whichkey_grid = GTK_GRID(gtk_grid_new());
+	gtk_grid_set_row_spacing(self->whichkey_grid, 2);
+	gtk_box_append(GTK_BOX(self->whichkey_box), GTK_WIDGET(self->whichkey_title));
+	gtk_box_append(GTK_BOX(self->whichkey_box), GTK_WIDGET(self->whichkey_grid));
+	gtk_widget_set_visible(self->whichkey_box, FALSE);
+
+	/* the prompt */
+	self->minibuffer_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+	gtk_widget_add_css_class(self->minibuffer_box, "launch-minibuffer");
+	self->mb_rows = GTK_BOX(gtk_box_new(GTK_ORIENTATION_VERTICAL, 0));
+	line = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+	self->mb_count = GTK_LABEL(gtk_label_new(NULL));
+	gtk_widget_add_css_class(GTK_WIDGET(self->mb_count), "launch-mb-count");
+	self->mb_prompt = GTK_LABEL(gtk_label_new(NULL));
+	gtk_widget_add_css_class(GTK_WIDGET(self->mb_prompt), "launch-mb-prompt");
+	self->mb_input = GTK_LABEL(gtk_label_new(NULL));
+	gtk_widget_add_css_class(GTK_WIDGET(self->mb_input), "launch-mb-input");
+	cursor = gtk_label_new(" ");
+	gtk_widget_add_css_class(cursor, "launch-mb-cursor");
+	gtk_box_append(GTK_BOX(line), GTK_WIDGET(self->mb_count));
+	gtk_box_append(GTK_BOX(line), GTK_WIDGET(self->mb_prompt));
+	gtk_box_append(GTK_BOX(line), GTK_WIDGET(self->mb_input));
+	gtk_box_append(GTK_BOX(line), cursor);
+	gtk_box_append(GTK_BOX(self->minibuffer_box), line);
+	gtk_box_append(GTK_BOX(self->minibuffer_box), GTK_WIDGET(self->mb_rows));
+	gtk_widget_set_visible(self->minibuffer_box, FALSE);
+
+	/* the echo area */
+	self->echo = GTK_LABEL(gtk_label_new(NULL));
+	gtk_widget_add_css_class(GTK_WIDGET(self->echo), "launch-minibuffer");
+	gtk_label_set_xalign(self->echo, 0.0f);
+	gtk_widget_set_visible(GTK_WIDGET(self->echo), FALSE);
+
+	gtk_box_append(GTK_BOX(outer), self->whichkey_box);
+	gtk_box_append(GTK_BOX(outer), self->minibuffer_box);
+	gtk_box_append(GTK_BOX(outer), GTK_WIDGET(self->echo));
+	return outer;
+}
+
+static GtkWidget *
+build_sidebar(
+	LaunchGtkWindow *self
+){
+	GtkWidget *box;
+	GtkWidget *brand;
+	GtkWidget *scroller;
+
+	box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+	gtk_widget_add_css_class(box, "launch-sidebar");
+	brand = gtk_label_new(NULL);
+	gtk_label_set_markup(GTK_LABEL(brand), "<span>libre</span><span weight=\"900\">launch</span>");
+	gtk_widget_add_css_class(brand, "launch-brand");
+	gtk_label_set_xalign(GTK_LABEL(brand), 0.0f);
+	self->sidebar = GTK_LIST_BOX(gtk_list_box_new());
+	gtk_widget_add_css_class(GTK_WIDGET(self->sidebar), "navigation-sidebar");
+	g_signal_connect(self->sidebar, "row-activated", G_CALLBACK(on_sidebar_activated), self);
+	scroller = gtk_scrolled_window_new();
+	gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroller), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroller), GTK_WIDGET(self->sidebar));
+	gtk_widget_set_vexpand(scroller, TRUE);
+	gtk_box_append(GTK_BOX(box), brand);
+	gtk_box_append(GTK_BOX(box), scroller);
+	return box;
+}
+
+static GtkWidget *
+build_library_page(
+	LaunchGtkWindow *self
+){
+	GtkListItemFactory *card_factory;
+	GtkListItemFactory *row_factory;
+	GtkFilterListModel *filtered;
+	GtkSortListModel *sorted;
+	GtkWidget *toolbar;
+	GtkWidget *header;
+	GtkWidget *content;
+	GtkWidget *grid_scroller;
+	GtkWidget *list_scroller;
+	GtkWidget *empty;
+	GtkWidget *headings;
+	GtkWidget *prefs;
+	GtkWidget *scan;
+	GtkWidget *sidebar_button;
+	GtkEventController *scroll;
+
+	/* the model chain: library -> filter -> sort -> selection */
+	self->filter = gtk_custom_filter_new(filter_item, self, NULL);
+	self->sorter = gtk_custom_sorter_new(sort_items, self, NULL);
+	filtered = gtk_filter_list_model_new(G_LIST_MODEL(g_object_ref(self->library)), GTK_FILTER(g_object_ref(self->filter)));
+	sorted = gtk_sort_list_model_new(G_LIST_MODEL(filtered), GTK_SORTER(g_object_ref(self->sorter)));
+	self->selection = gtk_single_selection_new(G_LIST_MODEL(sorted));
+	gtk_single_selection_set_autoselect(self->selection, TRUE);
+	g_signal_connect(self->selection, "selection-changed", G_CALLBACK(on_selection_changed), self);
+
+	/* grid and list over the same selection */
+	card_factory = gtk_signal_list_item_factory_new();
+	g_signal_connect(card_factory, "setup", G_CALLBACK(card_setup), self);
+	g_signal_connect(card_factory, "bind", G_CALLBACK(card_bind), self);
+	self->grid = GTK_GRID_VIEW(gtk_grid_view_new(GTK_SELECTION_MODEL(g_object_ref(self->selection)), card_factory));
+	gtk_grid_view_set_max_columns(self->grid, 30);
+	gtk_widget_add_css_class(GTK_WIDGET(self->grid), "launch-grid");
+	g_signal_connect(self->grid, "activate", G_CALLBACK(on_activate), self);
+	grid_scroller = gtk_scrolled_window_new();
+	gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(grid_scroller), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(grid_scroller), GTK_WIDGET(self->grid));
+
+	row_factory = gtk_signal_list_item_factory_new();
+	g_signal_connect(row_factory, "setup", G_CALLBACK(row_setup), self);
+	g_signal_connect(row_factory, "bind", G_CALLBACK(row_bind), self);
+	self->list = GTK_LIST_VIEW(gtk_list_view_new(GTK_SELECTION_MODEL(g_object_ref(self->selection)), row_factory));
+	gtk_widget_add_css_class(GTK_WIDGET(self->list), "launch-list");
+	g_signal_connect(self->list, "activate", G_CALLBACK(on_activate), self);
+	list_scroller = gtk_scrolled_window_new();
+	gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(list_scroller), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(list_scroller), GTK_WIDGET(self->list));
+
+	empty = adw_status_page_new();
+	adw_status_page_set_icon_name(ADW_STATUS_PAGE(empty), "applications-games-symbolic");
+	adw_status_page_set_title(ADW_STATUS_PAGE(empty), "Nothing here");
+	adw_status_page_set_description(ADW_STATUS_PAGE(empty),
+	                                "Scan your providers, add a program with `librelaunch add`, or change the search.");
+
+	self->views = GTK_STACK(gtk_stack_new());
+	gtk_stack_set_transition_type(self->views, GTK_STACK_TRANSITION_TYPE_CROSSFADE);
+	gtk_stack_add_named(self->views, grid_scroller, "grid");
+	gtk_stack_add_named(self->views, list_scroller, "list");
+	gtk_stack_add_named(self->views, empty, "empty");
+	gtk_widget_set_vexpand(GTK_WIDGET(self->views), TRUE);
+	scroll = gtk_event_controller_scroll_new(GTK_EVENT_CONTROLLER_SCROLL_VERTICAL);
+	g_signal_connect(scroll, "scroll", G_CALLBACK(on_scroll), self);
+	gtk_widget_add_controller(GTK_WIDGET(self->views), scroll);
+
+	/* header: sidebar toggle, search, view/scan/preferences */
+	header = adw_header_bar_new();
+	sidebar_button = gtk_button_new_from_icon_name("sidebar-show-symbolic");
+	gtk_widget_set_tooltip_text(sidebar_button, "Sidebar");
+	g_signal_connect(sidebar_button, "clicked", G_CALLBACK(on_sidebar_toggle), self);
+	adw_header_bar_pack_start(ADW_HEADER_BAR(header), sidebar_button);
+	self->search = GTK_SEARCH_ENTRY(gtk_search_entry_new());
+	gtk_search_entry_set_placeholder_text(self->search, "Search titles, tags, providers…");
+	gtk_widget_add_css_class(GTK_WIDGET(self->search), "launch-search");
+	g_signal_connect(self->search, "search-changed", G_CALLBACK(on_search_changed), self);
+	g_signal_connect(self->search, "activate", G_CALLBACK(on_search_activate), self);
+	adw_header_bar_set_title_widget(ADW_HEADER_BAR(header), GTK_WIDGET(self->search));
+	prefs = gtk_button_new_from_icon_name("emblem-system-symbolic");
+	gtk_widget_set_tooltip_text(prefs, "Preferences");
+	g_signal_connect(prefs, "clicked", G_CALLBACK(on_prefs_clicked), self);
+	scan = gtk_button_new_from_icon_name("view-refresh-symbolic");
+	gtk_widget_set_tooltip_text(scan, "Scan for new items");
+	g_signal_connect(scan, "clicked", G_CALLBACK(on_scan_clicked), self);
+	self->view_button = GTK_BUTTON(gtk_button_new_from_icon_name("view-list-symbolic"));
+	gtk_widget_set_tooltip_text(GTK_WIDGET(self->view_button), "Grid or list");
+	g_signal_connect(self->view_button, "clicked", G_CALLBACK(on_view_clicked), self);
+	adw_header_bar_pack_end(ADW_HEADER_BAR(header), prefs);
+	adw_header_bar_pack_end(ADW_HEADER_BAR(header), scan);
+	adw_header_bar_pack_end(ADW_HEADER_BAR(header), GTK_WIDGET(self->view_button));
+
+	headings = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+	self->heading = GTK_LABEL(gtk_label_new("Library"));
+	gtk_widget_add_css_class(GTK_WIDGET(self->heading), "launch-heading");
+	gtk_label_set_xalign(self->heading, 0.0f);
+	self->subheading = GTK_LABEL(gtk_label_new(NULL));
+	gtk_widget_add_css_class(GTK_WIDGET(self->subheading), "launch-subheading");
+	gtk_label_set_xalign(self->subheading, 0.0f);
+	gtk_box_append(GTK_BOX(headings), GTK_WIDGET(self->heading));
+	gtk_box_append(GTK_BOX(headings), GTK_WIDGET(self->subheading));
+
+	content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+	gtk_box_append(GTK_BOX(content), headings);
+	gtk_box_append(GTK_BOX(content), GTK_WIDGET(self->views));
+
+	toolbar = adw_toolbar_view_new();
+	adw_toolbar_view_add_top_bar(ADW_TOOLBAR_VIEW(toolbar), header);
+	adw_toolbar_view_set_content(ADW_TOOLBAR_VIEW(toolbar), content);
+	return toolbar;
+}
+
+static void
+launch_gtk_window_dispose(
+	GObject *object
+){
+	LaunchGtkWindow *self;
+
+	self = LAUNCH_GTK_WINDOW(object);
+	g_clear_handle_id(&self->session_timer, g_source_remove);
+	g_clear_handle_id(&self->echo_timeout, g_source_remove);
+	if (self->library != NULL)
+		g_signal_handlers_disconnect_by_data(self->library, self);
+	if (self->service != NULL)
+		g_signal_handlers_disconnect_by_data(self->service, self);
+	if (self->config != NULL)
+		g_signal_handlers_disconnect_by_data(self->config, self);
+	if (self->minibuffer != NULL)
+		g_signal_handlers_disconnect_by_data(self->minibuffer, self);
+	g_clear_object(&self->selection);
+	g_clear_object(&self->filter);
+	g_clear_object(&self->sorter);
+	g_clear_object(&self->commands);
+	g_clear_object(&self->keymap);
+	g_clear_object(&self->minibuffer);
+	g_clear_object(&self->app);
+	g_clear_pointer(&self->view_ids, g_hash_table_unref);
+	G_OBJECT_CLASS(launch_gtk_window_parent_class)->dispose(object);
+}
+
+static void
+launch_gtk_window_finalize(
+	GObject *object
+){
+	LaunchGtkWindow *self;
+
+	self = LAUNCH_GTK_WINDOW(object);
+	g_free(self->view_arg);
+	g_free(self->view_title);
+	G_OBJECT_CLASS(launch_gtk_window_parent_class)->finalize(object);
+}
+
+static void
+launch_gtk_window_class_init(
+	LaunchGtkWindowClass *klass
+){
+	G_OBJECT_CLASS(klass)->dispose = launch_gtk_window_dispose;
+	G_OBJECT_CLASS(klass)->finalize = launch_gtk_window_finalize;
+}
+
+static void
+launch_gtk_window_init(
+	LaunchGtkWindow *self
+){
+	self->view = VIEW_LIBRARY;
+	self->view_title = g_strdup("Library");
+}
+
+LaunchGtkWindow *
+launch_gtk_window_new(
+	AdwApplication *application,
+	LaunchApp      *app
+){
+	LaunchGtkWindow *self;
+	AdwNavigationPage *root;
+	GtkWidget *overlay;
+	GtkWidget *outer;
+	GtkWidget *sessions;
+	GtkEventController *keys;
+	gint profile;
+	guint i;
+
+	self = g_object_new(LAUNCH_TYPE_GTK_WINDOW, "application", application, "title", "librelaunch",
+	                    "default-width", 1440, "default-height", 900, NULL);
+	self->app = g_object_ref(app);
+	self->config = launch_app_get_config(app);
+	self->library = launch_app_get_library(app);
+	self->service = launch_app_get_service(app);
+	self->card_size = self->config->ui.card_size;
+
+	/* keys, commands, minibuffer */
+	profile = LAUNCH_KEYMAP_DOOM;
+	launch_enum_from_nick(LAUNCH_TYPE_KEYMAP_PROFILE, self->config->keys.profile, &profile);
+	self->keymap = launch_keymap_new(profile);
+	for (i = 0; self->config->keys.bindings[i] != NULL; i++)
+	{
+		g_autoptr(GError) error = NULL;
+
+		if (!launch_keymap_bind_from_string(self->keymap, self->config->keys.bindings[i], &error))
+			g_warning("%s", error->message);
+	}
+	self->commands = launch_commands_new();
+	register_commands(self);
+	self->minibuffer = launch_minibuffer_new();
+	g_signal_connect(self->minibuffer, "changed", G_CALLBACK(on_minibuffer_changed), self);
+	g_signal_connect(self->minibuffer, "accepted", G_CALLBACK(on_minibuffer_accepted), self);
+
+	/* layout */
+	self->nav = ADW_NAVIGATION_VIEW(adw_navigation_view_new());
+	root = adw_navigation_page_new(build_library_page(self), "Library");
+	adw_navigation_page_set_tag(root, "library");
+	adw_navigation_view_add(self->nav, root);
+
+	self->split = ADW_OVERLAY_SPLIT_VIEW(adw_overlay_split_view_new());
+	adw_overlay_split_view_set_sidebar(self->split, build_sidebar(self));
+	adw_overlay_split_view_set_content(self->split, GTK_WIDGET(self->nav));
+	adw_overlay_split_view_set_sidebar_width_fraction(self->split, 0.18);
+	gtk_widget_set_vexpand(GTK_WIDGET(self->split), TRUE);
+
+	self->sessions_box = GTK_BOX(gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8));
+	sessions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+	gtk_widget_add_css_class(sessions, "launch-sessions");
+	gtk_box_append(GTK_BOX(sessions), gtk_label_new("Running"));
+	gtk_box_append(GTK_BOX(sessions), GTK_WIDGET(self->sessions_box));
+	self->sessions_revealer = GTK_REVEALER(gtk_revealer_new());
+	gtk_revealer_set_transition_type(self->sessions_revealer, GTK_REVEALER_TRANSITION_TYPE_SLIDE_UP);
+	gtk_revealer_set_child(self->sessions_revealer, sessions);
+
+	outer = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+	gtk_box_append(GTK_BOX(outer), GTK_WIDGET(self->split));
+	gtk_box_append(GTK_BOX(outer), GTK_WIDGET(self->sessions_revealer));
+	overlay = gtk_overlay_new();
+	gtk_overlay_set_child(GTK_OVERLAY(overlay), outer);
+	gtk_overlay_add_overlay(GTK_OVERLAY(overlay), build_minibuffer(self));
+	self->toasts = ADW_TOAST_OVERLAY(adw_toast_overlay_new());
+	adw_toast_overlay_set_child(self->toasts, overlay);
+	adw_application_window_set_content(ADW_APPLICATION_WINDOW(self), GTK_WIDGET(self->toasts));
+
+	/* keys first, before any widget sees them */
+	keys = gtk_event_controller_key_new();
+	gtk_event_controller_set_propagation_phase(keys, GTK_PHASE_CAPTURE);
+	g_signal_connect(keys, "key-pressed", G_CALLBACK(on_key_pressed), self);
+	gtk_widget_add_controller(GTK_WIDGET(self), keys);
+
+	/* follow the library, the sessions and the configuration */
+	g_signal_connect(self->library, "item-added", G_CALLBACK(on_item_signal), self);
+	g_signal_connect(self->library, "item-changed", G_CALLBACK(on_item_signal), self);
+	g_signal_connect(self->library, "item-removed", G_CALLBACK(on_item_signal), self);
+	g_signal_connect(self->library, "collections-changed", G_CALLBACK(on_collections_changed), self);
+	g_signal_connect(self->service, "session-started", G_CALLBACK(on_session_event), self);
+	g_signal_connect(self->service, "session-ended", G_CALLBACK(on_session_event), self);
+	g_signal_connect(self->config, "changed", G_CALLBACK(on_config_changed), self);
+	self->session_timer = g_timeout_add_seconds(1, on_session_tick, self);
+
+	refresh_sidebar(self);
+	refresh_sessions(self);
+	refilter(self);
+	if (n_visible(self) > 0)
+		select_position(self, 0);
+	return self;
+}
+
+LaunchApp *
+launch_gtk_window_get_app(
+	LaunchGtkWindow *self
+){
+	g_return_val_if_fail(LAUNCH_IS_GTK_WINDOW(self), NULL);
+	return self->app;
+}

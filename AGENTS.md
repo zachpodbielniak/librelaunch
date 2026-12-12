@@ -22,7 +22,7 @@ Guide for agents and contributors working on librelaunch: a library-first app an
 ### GUI runs are headless, always: `xvfb-run` only
 
 - Every graphical run made while developing or testing (smoke tests, screenshots, poking at a widget) goes through `xvfb-run`, e.g. `xvfb-run -a -s '-screen 0 1920x1080x24' build/release/librelaunch`. Never open a window on the developer's live display, Wayland session or compositor.
-- `make gui-smoke` and `make screenshots` do this for you with a fixture library in a scratch HOME. `LAUNCH_SCREENSHOT=/path.png` renders the window to a PNG and quits; `LAUNCH_SCREENSHOT_PAGE` picks the page (`grid`, `detail`, `prefs`, `picker`, `minibuffer`) and `LAUNCH_SCREENSHOT_SIZE=WxH` the size.
+- `make gui-smoke` and `make screenshots` do this for you with a fixture library in a scratch HOME. `LAUNCH_SCREENSHOT=/path.png` renders the window to a PNG and quits; `LAUNCH_SCREENSHOT_PAGE` picks the page (`grid`, `list`, `detail`, `minibuffer`, `whichkey`, `prefs`, `mx`; the picker is shot with `--picker`) and `LAUNCH_SCREENSHOT_SIZE=WxH` the size.
 - When GUI work changes what the user sees, render screenshots and show them to the user; committed images live in `docs/images/`.
 
 ## Layout
@@ -108,7 +108,7 @@ The version lives in `config.mk` (`VERSION_MAJOR`, `VERSION_MINOR`, `VERSION_MIC
 
 One bump per landing, the highest kind it contains: a run of commits that lands together bumps once (minor if any is a major feature, else micro).
 
-- **Every landing is released at once.** Each landing on master that changes the build bumps, is tagged and is pushed immediately with its tag (once the repository has a remote); nothing that changes the build waits on master untagged. Tag only after `make release-check` passes with zero warnings (`make clean all`, `make tests`, `make DEBUG=1 ASAN=1 clean all tests`, `make GTK=0 lib`, `make layering-check`, `make docs-check`); a fix a later run needs lands as its own micro.
+- **Every landing is released at once.** Each landing on master that changes the build bumps, is tagged and is pushed immediately with its tag (once the repository has a remote); nothing that changes the build waits on master untagged. Tag only after `make release-check` passes with zero warnings (`make clean all`, `make tests`, `make DEBUG=1 ASAN=1 clean all tests`, `make GTK=0 lib`, `make layering-check`, `make docs-check`, and `make gui-smoke` when the GTK client is built); a fix a later run needs lands as its own micro.
 - **Working in a worktree** (the usual case): branch work happens under `./trees/<topic>` (`git worktree add trees/<topic> -b <type>/<topic>`). When merging, bump in the merge commit itself (`git merge --no-ff --no-commit`), so the tag marks the merge and the branch never carries a version:
 
   ```bash

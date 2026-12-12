@@ -23,6 +23,7 @@ Tests never touch the network, a display, the session bus, or real Steam / Lutri
 | =test-config= | defaults, warnings, setters and =::changed=, comment-preserving save, conflicts, search path, generated-file drift, a real crispy =config.c= |
 | =test-library= | the model, sorting, saves and reopen, version conflicts between two processes, copies, tags, FTS search, profiles, notes, links, metadata and artwork precedence, collections, lookups, =launch_app_startup()= |
 | =test-launch= | commands and quoting, wrappers, Exec field codes, AppImage titles and a real squashfs AppImage fixture, the full pipeline, via items, real launches with captured output and post-exit, stop, system and flatpak scans with rescans keeping user edits |
+| =test-keys= | key names, the doom/emacs/vim keymaps (leader, prefixes, cancel, insert pass-through), user bindings, the command registry, the matcher, the minibuffer (narrowing, selection, accept, cancel, free text), every theme's palette and cycling |
 | =test-query= | LQL sources and results, smart collections, export/import round trip and idempotence |
 | =test-cli= | the real binary's verbs: add, list in every format, profiles, dry run, launch, sessions, search, query, collections, notes, links, metadata, show, export/remove/import, exit codes, help |
 | =test-main= | the real binary: =--help= examples, =--license=, =--version=, unknown verbs, static linking, =--generate-*-config=, =--config= |
@@ -34,7 +35,7 @@ Every graphical run while developing goes through =xvfb-run=; nothing opens a wi
 xvfb-run -a -s '-screen 0 1920x1080x24' build/release/librelaunch
 #+end_src
 
-=make gui-smoke= and =make screenshots= wrap this with a fixture library in a scratch HOME. =LAUNCH_SCREENSHOT=/path.png= renders the window to a PNG and quits; =LAUNCH_SCREENSHOT_PAGE= selects the page and =LAUNCH_SCREENSHOT_SIZE=WxH= the size. Committed screenshots live in =docs/images/=.
+=make gui-smoke= and =make screenshots= wrap this with a demo library (=make demo-library=, built by =tools/launch-demo-library.sh= into =build/<type>/screenshot-home=: fictional games and apps with tags, profiles, notes, links and sessions). =gui-smoke= renders every page into =build/<type>/gui-smoke/= and fails unless each is a PNG; =screenshots= renders the documentation images, theme variants and the picker into =docs/images/=. Set =XVFB_RUN= to use another wrapper and =SHOT_SIZE= for the window size. =LAUNCH_SCREENSHOT=/path.png= renders the window to a PNG and quits; =LAUNCH_SCREENSHOT_PAGE= selects the page and =LAUNCH_SCREENSHOT_SIZE=WxH= the size. Committed screenshots live in =docs/images/=.
 
 * Sanitizers
 =make DEBUG=1 ASAN=1 clean all tests= is part of the release gate. ASan runs uncapped (it reserves terabytes of address space).

@@ -18,11 +18,11 @@ orm-glib migrations; items, profiles, tags, collections, notes, links, metadata,
 * DONE M4 CLI and LQL (v0.4.0)
 CLI verbs and formats, =pick= with fzf, LQL sources, smart collections, export/import.
 
-* TODO M5 Control, librelaunchctl, MCP
-JSON-RPC control socket, events, =librelaunchctl=, =librelaunchctl mcp=, =--daemon=, primary-instance logic.
+* DONE M6 GTK client (v0.5.0)
+Grid, list and detail pages, sidebar, themes, doom/emacs/vim keymaps with minibuffer and which-key, preferences writing YAML, sessions bar, picker mode; screenshots rendered under =xvfb-run=. Landed before M5 so the client could be seen early; the window will become a control-socket client when M5 lands.
 
-* TODO M6 GTK client
-Grid, list and detail pages, sidebar, themes, doom/emacs/vim keymaps with minibuffer, preferences writing YAML, sessions bar, picker mode; screenshots rendered under =xvfb-run=.
+* TODO M5 Control, librelaunchctl, MCP
+JSON-RPC control socket, events, =librelaunchctl=, =librelaunchctl mcp=, =--daemon=, primary-instance logic; a second =librelaunch= raises the running window.
 
 * TODO M7 Library importers
 Steam, Lutris, emulator folders with presets, Wine/Proton/umu runners, source builds.

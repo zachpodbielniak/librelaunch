@@ -1,0 +1,104 @@
+#+title: Keybindings
+#+description: doom (default), emacs and vim keymaps, the minibuffer, which-key, and your own bindings
+
+Keys never call code directly: a keymap turns a key sequence into a command name, and the command registry runs it. The same names work from =M-x=, from buttons, and (from M5) from =librelaunchctl= and plugins; a gamepad layer will reuse them too.
+
+| Option | Effect |
+|--------+--------|
+| =keys.profile= | =doom= (default), =emacs= or =vim= |
+| =keys.bindings= | extra bindings, each ="KEYS = command"= |
+| =keys.which_key= | show the continuations of a pending prefix |
+
+* Key names
+Keys are written the Emacs way: =a=, =G=, =C-x= (Control), =M-x= (Alt/Meta), =s-x= (Super), =S-<f5>= (Shift on a non-printing key), and named keys =SPC=, =RET=, =TAB=, =ESC=, =DEL=, =<up>=, =<f5>=. A sequence is keys separated by spaces: ="C-x C-f"=, ="SPC l l"=.
+
+* States
+The doom and vim profiles are modal. *Normal* state is the default: single letters are commands. *Insert* state is active while a text field (search, a note entry) has focus: letters type, and only chords (=C-…=, =M-…=) are looked up. =ESC= leaves a text field and returns to normal state. The emacs profile has no modal layer: its chords work everywhere, and typing a printable key in the grid starts a search.
+
+* Default keys
+** Every profile
+| Keys | Command |
+|------+---------|
+| =M-x= | =execute-command= |
+| =C-,= | =preferences= |
+| =<f5>= | =refresh= |
+| =C-q= | =quit= |
+
+** vim (normal state; also under doom)
+| Keys | Command |
+|------+---------|
+| =h= =j= =k= =l=, arrows | =item-left= =item-down= =item-up= =item-right= |
+| =g g= / =G= | =first-item= / =last-item= |
+| =RET= / =o= / =q= | =launch-item= / =open-item= / =go-back= |
+| =/= / =:= | =focus-search= / =execute-command= |
+| =x= / =*= / =t= / =a= / =p= / =r= | =stop-session= / =toggle-favorite= / =tag-item= / =add-note= / =launch-with-profile= / =refresh= |
+| =g l= =g f= =g r= =g s= | =show-library= =show-favorites= =show-recent= =show-running= |
+| =g c= / =g t= | =switch-collection= / =next-theme= |
+| =C-+= =C-== / =C--= | =zoom-in= / =zoom-out= |
+
+** doom leader (=SPC= in normal state, =M-SPC= anywhere)
+| Keys | Command |
+|------+---------|
+| =SPC SPC=, =SPC .= | =find-item= |
+| =SPC := | =execute-command= |
+| =SPC l l= / =l p= / =l s= / =l d= | =launch-item= / =launch-with-profile= / =stop-session= / =open-item= |
+| =SPC c c= / =c n= / =c a= | =switch-collection= / =new-collection= / =add-to-collection= |
+| =SPC t t= / =t v= / =t s= / =t f= / =t h= / =t T= | =tag-item= / =toggle-view= / =toggle-sidebar= / =toggle-favorite= / =toggle-hidden= / =next-theme= |
+| =SPC n a= / =n l= | =add-note= / =add-link= |
+| =SPC g l= =g f= =g r= =g s= | the built-in views |
+| =SPC r s= / =r m= / =r r= | =scan-library= / =fetch-metadata= / =refresh= |
+| =SPC s s= / =s q= | =focus-search= / =query= |
+| =SPC h b= / =h t= | =describe-bindings= / =next-theme= |
+| =SPC o p= / =o d= | =preferences= / =open-item= |
+| =SPC q q= | =quit= |
+
+[[file:../images/whichkey.png]]
+
+** emacs
+| Keys | Command |
+|------+---------|
+| =C-n= =C-p= =C-f= =C-b= | =item-down= =item-up= =item-right= =item-left= |
+| =M-<= / =M->= | =first-item= / =last-item= |
+| =C-s= | =focus-search= |
+| =C-x C-f= / =C-x b= | =find-item= / =switch-collection= |
+| =C-c l= / =C-c p= / =C-c k= / =C-c o= | =launch-item= / =launch-with-profile= / =stop-session= / =open-item= |
+| =C-c t= / =C-c f= / =C-c n= | =tag-item= / =toggle-favorite= / =add-note= |
+| =C-c s= / =C-c m= / =C-c ,= | =scan-library= / =fetch-metadata= / =preferences= |
+| =C-x t v= / =C-x t s= / =C-x t t= | =toggle-view= / =toggle-sidebar= / =next-theme= |
+| =C-h b= / =C-x k= / =C-x C-c= | =describe-bindings= / =go-back= / =quit= |
+
+* Your own bindings
+=keys.bindings= is a list of ="KEYS = command"= strings, optionally prefixed with the state they apply to (=normal:= or =insert:=; without one the binding applies in both). =none= removes a binding:
+
+#+begin_src yaml
+keys:
+  profile: doom
+  bindings:
+    - "C-c p = launch-with-profile"
+    - "normal: g p = preferences"
+    - "SPC t T = none"
+#+end_src
+
+Bindings are applied after the profile's built-ins, so they override them, and re-applied whenever the profile changes. A malformed entry is skipped with a warning on stderr.
+
+* The minibuffer
+Commands that need an answer read it in the minibuffer at the bottom of the window, which works the same in every profile:
+
+| Keys | Does |
+|------+------|
+| typing | narrows the candidates (case-insensitive words, in any order) |
+| =C-n= =C-j= =<down>= / =C-p= =C-k= =<up>= | next / previous candidate |
+| =TAB= | complete to the selected candidate |
+| =RET= | accept |
+| =DEL= / =C-u= | delete a character / clear the input |
+| =ESC= / =C-g= | cancel |
+
+[[file:../images/minibuffer.png]]
+
+A prompt that requires a match (find, switch collection) only accepts a candidate; free-text prompts (notes, new tags, queries) accept what you typed.
+
+* The library API
+Keymaps, commands and the minibuffer are toolkit-neutral library types, so any frontend can reuse them:
+
+- =src/keys/launch-keymap.h=: =launch_key_name()= turns a key event into a name; =LaunchKeymap= holds a profile's bindings, =launch_keymap_feed()= consumes one key and answers =LAUNCH_KEY_PASS=, =PENDING=, =COMMAND=, =UNDEFINED= or =CANCELLED=; =launch_keymap_get_continuations()= feeds which-key; =launch_keymap_where_is()= and =launch_keymap_lookup()= answer "which keys" / "which command".
+- =src/keys/launch-commands.h=: =LaunchCommands= is the named-command registry (=register=, =run=, =list=, descriptions, a =ran= signal); =LaunchMinibuffer= is the prompt model (=read=, =handle_key=, =accept=, =cancel=; signals =changed=, =accepted= and =cancelled=); =launch_fuzzy_match()= is its matcher.

@@ -1,0 +1,156 @@
+/* launch-gtk-private.h - the GTK frontend's shared types and helpers
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Private to clients/gtk/.  Presentation only: every read and write goes
+ * through LaunchLibrary, LaunchService and LaunchConfig.
+ */
+
+#ifndef LAUNCH_GTK_PRIVATE_H
+#define LAUNCH_GTK_PRIVATE_H
+
+#include <adwaita.h>
+#include <librelaunch.h>
+
+G_BEGIN_DECLS
+
+/* -- the cover widget (launch-gtk-cover.c) -- */
+
+#define LAUNCH_TYPE_GTK_COVER (launch_gtk_cover_get_type ())
+G_DECLARE_FINAL_TYPE(LaunchGtkCover, launch_gtk_cover, LAUNCH, GTK_COVER, GtkWidget)
+
+GtkWidget *
+launch_gtk_cover_new(
+	LaunchLibrary *library,
+	gboolean       hero
+);
+
+void
+launch_gtk_cover_set_item(
+	LaunchGtkCover *self,
+	LaunchItem     *item
+);
+
+void
+launch_gtk_cover_set_size(
+	LaunchGtkCover *self,
+	gint            width,
+	gint            height
+);
+
+/* TRUE when the cover draws real artwork rather than generated art */
+gboolean
+launch_gtk_cover_has_artwork(
+	LaunchGtkCover *self
+);
+
+/* the two colours of an item's generated art, "#rrggbb" */
+void
+launch_gtk_item_colors(
+	LaunchItem *item,
+	gchar     **top,
+	gchar     **bottom
+);
+
+/* -- styling (launch-gtk-style.c) -- */
+
+void
+launch_gtk_style_init(
+	LaunchConfig *config
+);
+
+void
+launch_gtk_style_apply_theme(
+	LaunchConfig *config
+);
+
+void
+launch_gtk_style_set_accent(
+	const gchar *color
+);
+
+/* -- the main window (launch-gtk-window.c) -- */
+
+#define LAUNCH_TYPE_GTK_WINDOW (launch_gtk_window_get_type ())
+G_DECLARE_FINAL_TYPE(LaunchGtkWindow, launch_gtk_window, LAUNCH, GTK_WINDOW, AdwApplicationWindow)
+
+LaunchGtkWindow *
+launch_gtk_window_new(
+	AdwApplication *application,
+	LaunchApp      *app
+);
+
+LaunchApp *
+launch_gtk_window_get_app(
+	LaunchGtkWindow *self
+);
+
+LaunchItem *
+launch_gtk_window_get_selected(
+	LaunchGtkWindow *self
+);
+
+void
+launch_gtk_window_show_detail(
+	LaunchGtkWindow *self,
+	LaunchItem      *item
+);
+
+void
+launch_gtk_window_toast(
+	LaunchGtkWindow *self,
+	const gchar     *text
+);
+
+void
+launch_gtk_window_run_command(
+	LaunchGtkWindow *self,
+	const gchar     *command
+);
+
+void
+launch_gtk_window_open_minibuffer(
+	LaunchGtkWindow *self,
+	const gchar     *purpose
+);
+
+void
+launch_gtk_window_feed_keys(
+	LaunchGtkWindow *self,
+	const gchar     *keys
+);
+
+/* -- the detail page (launch-gtk-detail.c) -- */
+
+GtkWidget *
+launch_gtk_detail_new(
+	LaunchGtkWindow *window,
+	LaunchItem      *item
+);
+
+/* -- preferences (launch-gtk-prefs.c) -- */
+
+void
+launch_gtk_prefs_present(
+	LaunchGtkWindow *window
+);
+
+/* -- the quick-launch picker (launch-gtk-picker.c) -- */
+
+GtkWindow *
+launch_gtk_picker_new(
+	AdwApplication *application,
+	LaunchApp      *app
+);
+
+/* -- screenshots (launch-gtk-frontend.c) -- */
+
+void
+launch_gtk_screenshot_arm(
+	GtkWindow *window
+);
+
+G_END_DECLS
+
+#endif /* LAUNCH_GTK_PRIVATE_H */

@@ -38,6 +38,9 @@ LIB_SOURCES = \
 	src/provider/launch-provider-appimage.c \
 	src/core/launch-service.c \
 	src/lql/launch-query.c \
+	src/keys/launch-keymap.c \
+	src/keys/launch-commands.c \
+	src/theme/launch-theme.c \
 	src/frontend/launch-frontend.c \
 	src/frontend/launch-frontend-registry.c
 
@@ -62,6 +65,9 @@ PUBLIC_HEADERS = \
 	src/provider/launch-builtin-providers.h \
 	src/core/launch-service.h \
 	src/lql/launch-query.h \
+	src/keys/launch-keymap.h \
+	src/keys/launch-commands.h \
+	src/theme/launch-theme.h \
 	src/frontend/launch-frontend.h \
 	src/frontend/launch-frontend-registry.h
 
@@ -316,6 +322,73 @@ release-check:
 	$(MAKE) GTK=0 lib
 	$(MAKE) layering-check
 	$(MAKE) docs-check
+	$(if $(and $(filter 1,$(GTK)),$(wildcard clients/gtk/*.c)),$(MAKE) gui-smoke)
+
+# -- screenshots and GUI smoke tests: headless only -----------------------
+#
+# Every GUI run goes through xvfb-run on a private display, with a scratch
+# HOME holding a demo library (tools/launch-demo-library.sh): never the
+# developer's display or library.
+XVFB_RUN   ?= xvfb-run
+SHOT_SIZE  ?= 1600x1000
+SHOT_HOME   = $(abspath $(OUTDIR)/screenshot-home)
+SHOT_ENV    = env HOME=$(SHOT_HOME) XDG_CONFIG_HOME=$(SHOT_HOME)/.config XDG_DATA_HOME=$(SHOT_HOME)/.local/share \
+              XDG_CACHE_HOME=$(SHOT_HOME)/.cache XDG_STATE_HOME=$(SHOT_HOME)/.local/state LAUNCH_CONFIG= LAUNCH_C_CONFIG=
+SHOT_DIR   ?= docs/images
+
+.PHONY: demo-library  ## Build a scratch demo library under build/ (used by screenshots)
+demo-library: $(BIN_TARGET)
+	@test -n "$(OUTDIR)" && rm -rf "$(SHOT_HOME)" && mkdir -p "$(SHOT_HOME)/themes"
+	$(SHOT_ENV) tools/launch-demo-library.sh $(abspath $(BIN_TARGET)) $(SHOT_HOME)
+	@for t in catppuccin-mocha catppuccin-latte gruvbox-dark nord dracula tokyo-night; do \
+		printf 'ui:\n  theme: %s\n' "$$t" > "$(SHOT_HOME)/themes/$$t.yaml"; done
+
+# shoot NAME PAGE THEME [extra args]
+# (each shot gets a fresh copy of its theme's config: a shot that changes
+# a setting, like the list view, must not leak into the next one)
+define shoot
+	cp $(SHOT_HOME)/themes/$(3).yaml $(SHOT_HOME)/shot.yaml
+	$(XVFB_RUN) -a --size $(SHOT_SIZE) $(SHOT_ENV) LAUNCH_SCREENSHOT=$(abspath $(SHOT_DIR))/$(1).png \
+		LAUNCH_SCREENSHOT_PAGE=$(2) LAUNCH_SCREENSHOT_SIZE=$(SHOT_SIZE) \
+		$(abspath $(BIN_TARGET)) --no-c-config --config $(SHOT_HOME)/shot.yaml $(4) --frontend gtk
+endef
+
+.PHONY: screenshots  ## Render docs/images/*.png from a demo library on a headless display (xvfb-run)
+screenshots: demo-library
+	@mkdir -p $(SHOT_DIR)
+	$(call shoot,grid,grid,catppuccin-mocha)
+	$(call shoot,detail,detail,catppuccin-mocha)
+	$(call shoot,list,list,catppuccin-mocha)
+	$(call shoot,whichkey,whichkey,catppuccin-mocha)
+	$(call shoot,minibuffer,minibuffer,catppuccin-mocha)
+	$(call shoot,prefs,prefs,catppuccin-mocha)
+	$(call shoot,theme-nord,grid,nord)
+	$(call shoot,theme-gruvbox,grid,gruvbox-dark)
+	$(call shoot,theme-latte,grid,catppuccin-latte)
+	$(call shoot,theme-tokyo-night,detail,tokyo-night)
+	$(XVFB_RUN) -a --size 900x700 $(SHOT_ENV) LAUNCH_SCREENSHOT=$(abspath $(SHOT_DIR))/picker.png \
+		LAUNCH_SCREENSHOT_SIZE=640x520 $(abspath $(BIN_TARGET)) --no-c-config \
+		--config $(SHOT_HOME)/themes/catppuccin-mocha.yaml --picker
+
+.PHONY: gui-smoke  ## Render the main pages headless (xvfb-run) and check the PNGs are real images
+gui-smoke: demo-library
+	@mkdir -p $(OUTDIR)/gui-smoke
+	@$(MAKE) --no-print-directory SHOT_DIR=$(OUTDIR)/gui-smoke screenshots-only
+	@for f in grid detail list whichkey minibuffer prefs; do \
+		p="$(OUTDIR)/gui-smoke/$$f.png"; \
+		test -s "$$p" || { echo "gui-smoke: $$p was not written" >&2; exit 1; }; \
+		head -c 8 "$$p" | od -An -tx1 | grep -q '89 50 4e 47' || { echo "gui-smoke: $$p is not a PNG" >&2; exit 1; }; \
+	done; echo "gui-smoke: all pages rendered"
+
+.PHONY: screenshots-only
+screenshots-only:
+	@mkdir -p $(SHOT_DIR)
+	$(call shoot,grid,grid,catppuccin-mocha)
+	$(call shoot,detail,detail,catppuccin-mocha)
+	$(call shoot,list,list,catppuccin-mocha)
+	$(call shoot,whichkey,whichkey,catppuccin-mocha)
+	$(call shoot,minibuffer,minibuffer,catppuccin-mocha)
+	$(call shoot,prefs,prefs,catppuccin-mocha)
 
 .PHONY: version  ## Print the version from config.mk
 version:

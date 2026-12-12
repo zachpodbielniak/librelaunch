@@ -1,0 +1,73 @@
+#+title: Themes
+#+description: Built-in colour themes, writing your own, and the user stylesheet
+
+A theme is a palette: a list of CSS =@define-color= lines. The GTK client layers three stylesheets, lowest priority first:
+
+| Layer | Source | Holds |
+|-------+--------+-------|
+| structure | built in (=clients/gtk/launch-gtk-style.c=) | shapes, spacing, cards, hover lifts; colours only by name |
+| palette | the theme named by =ui.theme= | the named colours |
+| user | =~/.config/librelaunch/style.css= | anything you want to override, loaded last |
+
+On top of these the dynamic accent (=ui.dynamic_accent=) redefines the accent colours from the selected item's cover.
+
+* Built-in themes
+| Name | Variant |
+|------+---------|
+| =system= | follows the desktop: libadwaita's own colours |
+| =catppuccin-mocha= (default) | dark |
+| =catppuccin-latte= | light |
+| =gruvbox-dark= | dark |
+| =nord= | dark |
+| =dracula= | dark |
+| =tokyo-night= | dark |
+| =dark= | dark: neutral greys with a blue accent |
+| =light= | light: neutral greys with a blue accent |
+
+Switch with =ui.theme= in YAML, the preferences drop-down, or =next-theme= (=SPC t T=, =g t= in vim, =C-x t t= in emacs), which cycles through every theme and saves the choice.
+
+#+caption: catppuccin-latte and nord on the grid, tokyo-night on a detail page
+[[file:../images/theme-latte.png]]
+[[file:../images/theme-nord.png]]
+[[file:../images/theme-tokyo-night.png]]
+
+* Writing a theme
+Put =NAME.css= in =~/.config/librelaunch/themes/=; it appears in the theme list and the preferences drop-down after the built-ins. A file with a built-in name replaces that built-in, so you can tweak one by copying it. The first line may declare whether it is light or dark, which sets libadwaita's colour scheme; without it the desktop's preference applies:
+
+#+begin_src css
+/* librelaunch-theme: variant=dark */
+@define-color window_bg_color #1e1e2e;
+@define-color window_fg_color #cdd6f4;
+@define-color view_bg_color #1e1e2e;
+@define-color view_fg_color #cdd6f4;
+@define-color headerbar_bg_color #181825;
+@define-color headerbar_fg_color #cdd6f4;
+@define-color sidebar_bg_color #181825;
+@define-color sidebar_fg_color #cdd6f4;
+@define-color card_bg_color #313244;
+@define-color card_fg_color #cdd6f4;
+@define-color popover_bg_color #45475a;
+@define-color popover_fg_color #cdd6f4;
+@define-color dialog_bg_color #1e1e2e;
+@define-color dialog_fg_color #cdd6f4;
+@define-color accent_bg_color #cba6f7;
+@define-color accent_fg_color #11111b;
+@define-color accent_color #cba6f7;
+@define-color destructive_color #f38ba8;
+@define-color success_color #a6e3a1;
+@define-color warning_color #f9e2af;
+@define-color error_color #f38ba8;
+/* librelaunch's own names */
+@define-color launch_crust_color #11111b;
+@define-color launch_surface_color #313244;
+@define-color launch_overlay_color #45475a;
+@define-color launch_dim_fg_color #a6adc8;
+@define-color launch_glow_color #cba6f7;
+#+end_src
+
+Any libadwaita named colour may appear; the =launch_*= ones are used by librelaunch's own widgets (the sidebar edge, chips, the dim subtitle text and the hover glow). Names you leave out keep libadwaita's value.
+
+Theme names may not contain =/= or start with =.=.
+
+* The library API
+Themes live in the library (=src/theme/launch-theme.h=) so any frontend can share them: =launch_theme_list()= returns built-in then user names, =launch_theme_get_css()= returns a theme's palette and its variant (a user file wins over a built-in; an unknown name is =LAUNCH_ERROR_NOT_FOUND=), =launch_theme_get_label()= a display name, and =launch_theme_next()= the theme after a given one, wrapping.
