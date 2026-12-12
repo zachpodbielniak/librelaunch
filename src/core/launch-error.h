@@ -43,6 +43,8 @@ G_BEGIN_DECLS
  * @LAUNCH_ERROR_NETWORK: a network request failed
  * @LAUNCH_ERROR_DENIED: a plugin hook or policy refused the operation
  * @LAUNCH_ERROR_NO_INSTANCE: no running librelaunch instance was found
+ * @LAUNCH_ERROR_AUTH: a server refused the credentials (a wrong password,
+ *   an expired or revoked token): sign in again
  *
  * Error codes in #LAUNCH_ERROR.  Append-only: values are never reordered,
  * renumbered or removed, because they cross the control socket.
@@ -63,7 +65,8 @@ typedef enum
 	LAUNCH_ERROR_CONTROL,
 	LAUNCH_ERROR_NETWORK,
 	LAUNCH_ERROR_DENIED,
-	LAUNCH_ERROR_NO_INSTANCE
+	LAUNCH_ERROR_NO_INSTANCE,
+	LAUNCH_ERROR_AUTH
 } LaunchError;
 
 GQuark

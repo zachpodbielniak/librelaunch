@@ -43,6 +43,21 @@ launch_http_escape(
 	return g_uri_escape_string(text != NULL ? text : "", NULL, FALSE);
 }
 
+/* the handler of SoupMessage::accept-certificate on an insecure session */
+static gboolean
+accept_any_certificate(
+	SoupMessage          *message,
+	GTlsCertificate      *certificate,
+	GTlsCertificateFlags  errors,
+	gpointer              user_data
+){
+	(void)message;
+	(void)certificate;
+	(void)errors;
+	(void)user_data;
+	return TRUE;
+}
+
 /*
  * Sends a request and reads the whole body (at most LAUNCH_HTTP_MAX_BYTES).
  * 404 is LAUNCH_ERROR_NOT_FOUND; other failures LAUNCH_ERROR_NETWORK.
@@ -76,6 +91,10 @@ launch_http_request(
 		g_set_error(error, LAUNCH_ERROR, LAUNCH_ERROR_INVALID, "not a valid URL: %s", url);
 		return NULL;
 	}
+	/* a session marked insecure (a media server you trust with a
+	 * self-signed certificate) accepts any certificate */
+	if (g_object_get_data(G_OBJECT(session), LAUNCH_HTTP_INSECURE) != NULL)
+		g_signal_connect(message, "accept-certificate", G_CALLBACK(accept_any_certificate), NULL);
 	request_headers = soup_message_get_request_headers(message);
 	for (i = 0; headers != NULL && headers[i] != NULL; i++)
 	{

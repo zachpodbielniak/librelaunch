@@ -811,7 +811,8 @@ launch_service_set_uses_scopes(
  * @provider_id: a provider id
  *
  * Returns: whether scans include the provider (`providers.NAME.enabled`
- *   for built-ins; plugin providers are always enabled)
+ *   for built-ins, `media.disabled` for media-server backends; plugin
+ *   providers are always enabled)
  */
 gboolean
 launch_service_is_provider_enabled(
@@ -847,6 +848,10 @@ launch_service_is_provider_enabled(
 		return p->itch_enabled;
 	if (g_strcmp0(provider_id, LAUNCH_PROVIDER_BOTTLES) == 0)
 		return p->bottles_enabled;
+	/* media-server backends: `media.disabled` names the ones turned off */
+	if (provider_id != NULL && self->config->media.disabled != NULL &&
+	    g_strv_contains((const gchar * const *)self->config->media.disabled, provider_id))
+		return FALSE;
 	return TRUE;
 }
 
@@ -1469,6 +1474,36 @@ launch_service_launch(
 	GError        **error
 ){
 	g_autoptr(LaunchProfile) chosen = NULL;
+
+	g_return_val_if_fail(LAUNCH_IS_SERVICE(self), NULL);
+	g_return_val_if_fail(LAUNCH_IS_ITEM(item), NULL);
+
+	chosen = launch_library_find_profile(self->library, launch_item_get_id(item), profile, error);
+	if (chosen == NULL)
+		return NULL;
+	return launch_service_launch_profile(self, item, chosen, error);
+}
+
+/**
+ * launch_service_launch_profile:
+ * @self: a #LaunchService
+ * @item: the item to launch
+ * @chosen: the profile to launch with; it need not be saved (a copy of
+ *   one with other provider data, such as the episode a media item plays)
+ * @error: return location for a #GError
+ *
+ * Like launch_service_launch() with a #LaunchProfile instead of its name.
+ *
+ * Returns: (transfer none) (nullable): the running session, owned by the
+ *   service until it ends
+ */
+LaunchSession *
+launch_service_launch_profile(
+	LaunchService  *self,
+	LaunchItem     *item,
+	LaunchProfile  *chosen,
+	GError        **error
+){
 	g_autoptr(LaunchCommand) command = NULL;
 	g_autoptr(GSubprocessLauncher) launcher = NULL;
 	g_autoptr(GSubprocess) process = NULL;
@@ -1484,10 +1519,8 @@ launch_service_launch(
 
 	g_return_val_if_fail(LAUNCH_IS_SERVICE(self), NULL);
 	g_return_val_if_fail(LAUNCH_IS_ITEM(item), NULL);
+	g_return_val_if_fail(LAUNCH_IS_PROFILE(chosen), NULL);
 
-	chosen = launch_library_find_profile(self->library, launch_item_get_id(item), profile, error);
-	if (chosen == NULL)
-		return NULL;
 	command = launch_service_build_command(self, item, chosen, error);
 	if (command == NULL)
 		return NULL;

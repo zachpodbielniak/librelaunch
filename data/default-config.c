@@ -270,6 +270,26 @@ launch_config_init(
 	/* Float and centre the quick-launch picker (`librelaunch --picker`) instead of tiling it. */
 	/* config->gowl.float_picker = TRUE; */
 
+	/* == media: Media servers (Jellyfin, Plex): their movies, shows and albums, played with mpv. */
+	/* Sync your media servers' libraries and play their items. */
+	/* config->media.enabled = TRUE; */
+	/* The player command.  mpv reports progress back to the server (resume points,
+	 * watched state); any other player still plays, without reporting. */
+	/* LAUNCH_CONFIG_SET_STRING(config->media.player, "mpv --force-window=yes"); */
+	/* Extra arguments added to the player command ("--fullscreen", "--volume=60"). */
+	/* LAUNCH_CONFIG_SET_STRV(config->media.player_args, NULL); */
+	/* How often playback progress is reported to the server, in seconds (also on pause and seek). */
+	/* config->media.report_seconds = 10; */
+	/* How far into a movie, episode or track (percent) counts as watched. */
+	/* config->media.watched_percent = 90; */
+	/* The primary instance syncs changes from every server this often (0: only when asked).
+	 * A full sync, which also drops what a server no longer has, runs once a day. */
+	/* config->media.sync_minutes = 60; */
+	/* How long the "continue watching" list is kept before it is read again. */
+	/* config->media.continue_minutes = 5; */
+	/* Backends whose servers are not synced ("jellyfin", "plex"); their items stay playable. */
+	/* LAUNCH_CONFIG_SET_STRV(config->media.disabled, NULL); */
+
 	/* == logging: Diagnostics. */
 	/* Least severe message printed. */
 	/* LAUNCH_CONFIG_SET_STRING(config->logging.level, "warning"); */

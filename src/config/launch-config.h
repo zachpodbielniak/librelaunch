@@ -350,6 +350,37 @@ typedef struct
 	gboolean   float_picker;
 } LaunchConfigGowl;
 
+/**
+ * LaunchConfigMedia:
+ * @enabled: `media.enabled`, media servers at all
+ * @player: `media.player`, the player command (mpv reports progress)
+ * @player_args: (array zero-terminated=1): `media.player_args`, extra
+ *   arguments for the player
+ * @report_seconds: `media.report_seconds`, how often playback progress is
+ *   reported to the server
+ * @watched_percent: `media.watched_percent`, how far into an item counts
+ *   as watched
+ * @sync_minutes: `media.sync_minutes`, the primary instance's
+ *   incremental sync (0: only on request)
+ * @continue_minutes: `media.continue_minutes`, how long the "continue
+ *   watching" list is cached
+ * @disabled: (array zero-terminated=1): `media.disabled`, backends
+ *   ("jellyfin", "plex") whose servers are not synced
+ *
+ * The `media` section.
+ */
+typedef struct
+{
+	gboolean   enabled;
+	gchar     *player;
+	gchar    **player_args;
+	gint       report_seconds;
+	gint       watched_percent;
+	gint       sync_minutes;
+	gint       continue_minutes;
+	gchar    **disabled;
+} LaunchConfigMedia;
+
 #define LAUNCH_TYPE_CONFIG (launch_config_get_type ())
 G_DECLARE_FINAL_TYPE(LaunchConfig, launch_config, LAUNCH, CONFIG, GObject)
 
@@ -365,6 +396,10 @@ G_DECLARE_FINAL_TYPE(LaunchConfig, launch_config, LAUNCH, CONFIG, GObject)
  * @control: the `control` section
  * @logging: the `logging` section
  * @emulation: the `emulation` section
+ * @gamepad: the `gamepad` section
+ * @saves: the `saves` section
+ * @gowl: the `gowl` section
+ * @media: the `media` section
  *
  * The effective configuration.  Read members directly from C; from other
  * languages use launch_config_get_string() and friends.  Change values
@@ -391,6 +426,7 @@ struct _LaunchConfig
 	LaunchConfigGamepad    gamepad;
 	LaunchConfigSaves      saves;
 	LaunchConfigGowl       gowl;
+	LaunchConfigMedia      media;
 };
 
 /**

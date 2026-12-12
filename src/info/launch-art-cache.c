@@ -94,6 +94,35 @@ launch_art_cache_fetch(
 	GCancellable  *cancellable,
 	GError       **error
 ){
+	return launch_art_cache_fetch_full(session, url, NULL, NULL, cancellable, error);
+}
+
+/**
+ * launch_art_cache_fetch_full:
+ * @session: a synchronous #SoupSession of the calling thread
+ * @url: an image URL, or a local path
+ * @headers: (nullable) (array zero-terminated=1): request headers, each
+ *   "Name: value" (a media server's token)
+ * @cache_key: (nullable): what the file is cached under instead of @url;
+ *   give a URL without its token so a new token does not download every
+ *   image again
+ * @cancellable: (nullable): a #GCancellable
+ * @error: return location for a #GError
+ *
+ * Like launch_art_cache_fetch(), for images that need authentication.
+ * Thread-safe.
+ *
+ * Returns: (transfer full) (nullable): the local file
+ */
+gchar *
+launch_art_cache_fetch_full(
+	GObject              *session,
+	const gchar          *url,
+	const gchar * const  *headers,
+	const gchar          *cache_key,
+	GCancellable         *cancellable,
+	GError              **error
+){
 	g_autoptr(GBytes) bytes = NULL;
 	g_autofree gchar *content_type = NULL;
 	g_autofree gchar *dir = NULL;
@@ -102,6 +131,8 @@ launch_art_cache_fetch(
 	gchar *path;
 
 	g_return_val_if_fail(url != NULL, NULL);
+	if (cache_key == NULL)
+		cache_key = url;
 	if (g_path_is_absolute(url))
 	{
 		if (g_file_test(url, G_FILE_TEST_IS_REGULAR))
@@ -114,17 +145,19 @@ launch_art_cache_fetch(
 		g_set_error(error, LAUNCH_ERROR, LAUNCH_ERROR_INVALID, "only http(s) artwork is downloaded: %s", url);
 		return NULL;
 	}
-	path = launch_art_cache_get_path(url);
+	/* cached already (under the key, which never holds a token) */
+	path = launch_art_cache_get_path(cache_key);
 	if (path != NULL)
 		return path;
 	g_return_val_if_fail(SOUP_IS_SESSION(session), NULL);
 
-	bytes = launch_http_request(SOUP_SESSION(session), "GET", url, NULL, NULL, NULL, &content_type, cancellable, error);
+	bytes = launch_http_request(SOUP_SESSION(session), "GET", url, headers, NULL, NULL, &content_type, cancellable,
+	                            error);
 	if (bytes == NULL)
 		return NULL;
 	if (content_type != NULL && !g_str_has_prefix(content_type, "image/"))
 	{
-		g_set_error(error, LAUNCH_ERROR, LAUNCH_ERROR_NETWORK, "%s is %s, not an image", url, content_type);
+		g_set_error(error, LAUNCH_ERROR, LAUNCH_ERROR_NETWORK, "%s is %s, not an image", cache_key, content_type);
 		return NULL;
 	}
 	dir = launch_art_cache_get_dir();
@@ -133,8 +166,8 @@ launch_art_cache_fetch(
 		g_set_error(error, LAUNCH_ERROR, LAUNCH_ERROR_IO, "cannot create %s", dir);
 		return NULL;
 	}
-	hash = g_compute_checksum_for_string(G_CHECKSUM_SHA256, url, -1);
-	file = g_strdup_printf("%s.%s", hash, extension_for(content_type, url));
+	hash = g_compute_checksum_for_string(G_CHECKSUM_SHA256, cache_key, -1);
+	file = g_strdup_printf("%s.%s", hash, extension_for(content_type, cache_key));
 	path = g_build_filename(dir, file, NULL);
 	if (!g_file_set_contents_full(path, g_bytes_get_data(bytes, NULL), (gssize)g_bytes_get_size(bytes),
 	                              G_FILE_SET_CONTENTS_CONSISTENT, 0644, error))

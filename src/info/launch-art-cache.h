@@ -33,6 +33,16 @@ launch_art_cache_fetch(
 	GError       **error
 );
 
+gchar *
+launch_art_cache_fetch_full(
+	GObject              *session,
+	const gchar          *url,
+	const gchar * const  *headers,
+	const gchar          *cache_key,
+	GCancellable         *cancellable,
+	GError              **error
+);
+
 G_END_DECLS
 
 #endif /* LAUNCH_ART_CACHE_H */

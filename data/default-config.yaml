@@ -374,6 +374,35 @@ gowl:
   # Float and centre the quick-launch picker (`librelaunch --picker`) instead of tiling it.
   float_picker: true
 
+# Media servers (Jellyfin, Plex): their movies, shows and albums, played with mpv.
+# Servers are added with `librelaunch media server add`, not here.
+media:
+  # Sync your media servers' libraries and play their items.
+  enabled: true
+
+  # The player command.  mpv reports progress back to the server (resume points,
+  # watched state); any other player still plays, without reporting.
+  player: mpv --force-window=yes
+
+  # Extra arguments added to the player command ("--fullscreen", "--volume=60").
+  player_args: []
+
+  # How often playback progress is reported to the server, in seconds (also on pause and seek).
+  report_seconds: 10
+
+  # How far into a movie, episode or track (percent) counts as watched.
+  watched_percent: 90
+
+  # The primary instance syncs changes from every server this often (0: only when asked).
+  # A full sync, which also drops what a server no longer has, runs once a day.
+  sync_minutes: 60
+
+  # How long the "continue watching" list is kept before it is read again.
+  continue_minutes: 5
+
+  # Backends whose servers are not synced ("jellyfin", "plex"); their items stay playable.
+  disabled: []
+
 # Diagnostics.
 logging:
   # Least severe message printed.

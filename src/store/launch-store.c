@@ -139,6 +139,25 @@ static const gchar migration_3_up[] =
 static const gchar migration_3_down[] =
 	"DROP TABLE save_backups;";
 
+/*
+ * Migration 4: media servers (Jellyfin, Plex, ...).  One row per server
+ * you added; its items are ordinary rows of `items` whose provider is
+ * the backend ("jellyfin") and whose reference starts with the server's
+ * id ("1a2b3c4d:ITEM").  Tokens are never stored here: they live in the
+ * secret store as `media-<id>`.
+ */
+static const gchar migration_4_up[] =
+	"CREATE TABLE media_servers ("
+	"  id TEXT PRIMARY KEY, backend TEXT NOT NULL, name TEXT NOT NULL, url TEXT NOT NULL,"
+	"  user_id TEXT NOT NULL DEFAULT '', user_name TEXT NOT NULL DEFAULT '',"
+	"  device_id TEXT NOT NULL DEFAULT '', machine_id TEXT NOT NULL DEFAULT '',"
+	"  verify_tls INTEGER NOT NULL DEFAULT 1, enabled INTEGER NOT NULL DEFAULT 1,"
+	"  last_sync INTEGER NOT NULL DEFAULT 0, added_at INTEGER NOT NULL);"
+	"CREATE INDEX media_servers_backend ON media_servers(backend);";
+
+static const gchar migration_4_down[] =
+	"DROP TABLE media_servers;";
+
 /* applies every pending migration */
 static gboolean
 migrate(
@@ -156,6 +175,7 @@ migrate(
 	migrations[0] = orm_migration_new(1, "initial library schema", migration_1_up, migration_1_down);
 	migrations[1] = orm_migration_new(2, "item aliases (merged duplicates)", migration_2_up, migration_2_down);
 	migrations[2] = orm_migration_new(3, "save-game backups", migration_3_up, migration_3_down);
+	migrations[3] = orm_migration_new(4, "media servers", migration_4_up, migration_4_down);
 
 	cause = NULL;
 	migrator = orm_migrator_new(self->connection, (OrmMigration * const *)migrations, G_N_ELEMENTS(migrations),

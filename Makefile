@@ -26,6 +26,13 @@ LIB_SOURCES = \
 	src/saves/launch-save-archive.c \
 	src/saves/launch-saves.c \
 	src/gowl/launch-gowl.c \
+	src/media/launch-media-types.c \
+	src/media/launch-media-backend.c \
+	src/media/launch-media-http.c \
+	src/media/launch-media-jellyfin.c \
+	src/media/launch-media-plex.c \
+	src/media/launch-media-player.c \
+	src/media/launch-media-manager.c \
 	src/config/launch-config-schema.c \
 	src/config/launch-config.c \
 	src/config/launch-config-c.c \
@@ -37,6 +44,7 @@ LIB_SOURCES = \
 	src/store/launch-library.c \
 	src/store/launch-library-records.c \
 	src/store/launch-library-saves.c \
+	src/store/launch-library-media.c \
 	src/store/launch-library-transfer.c \
 	src/launch/launch-command.c \
 	src/launch/launch-session.c \
@@ -54,6 +62,7 @@ LIB_SOURCES = \
 	src/provider/launch-provider-heroic.c \
 	src/provider/launch-provider-itch.c \
 	src/provider/launch-provider-bottles.c \
+	src/provider/launch-provider-media.c \
 	src/launch/launch-process.c \
 	src/launch/launch-runner.c \
 	src/core/launch-service.c \
@@ -98,6 +107,9 @@ PUBLIC_HEADERS = \
 	src/core/launch-enums.h \
 	src/gowl/launch-gowl.h \
 	src/saves/launch-saves.h \
+	src/media/launch-media-types.h \
+	src/media/launch-media-backend.h \
+	src/media/launch-media-manager.h \
 	src/input/launch-gamepad.h \
 	src/core/launch-desktop-entry.h \
 	src/core/launch-log.h \

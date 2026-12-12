@@ -27,6 +27,7 @@ struct _LaunchApp
 	LaunchPluginManager    *plugins;
 	LaunchSaves            *saves;
 	LaunchGowl             *gowl;
+	LaunchMediaManager     *media;
 };
 
 G_DEFINE_FINAL_TYPE(LaunchApp, launch_app, G_TYPE_OBJECT)
@@ -44,6 +45,7 @@ launch_app_dispose(
 	g_clear_object(&self->plugins);
 	g_clear_object(&self->saves);
 	g_clear_object(&self->gowl);
+	g_clear_object(&self->media);
 	g_clear_object(&self->frontends);
 	g_clear_object(&self->service);
 	g_clear_object(&self->library);
@@ -172,6 +174,8 @@ launch_app_startup(
 	self->saves = launch_saves_new(self->config, self->library, self->service);
 	/* the gowl compositor places what this process launches (while it runs) */
 	self->gowl = launch_gowl_new(self->config, self->library, self->service);
+	/* media servers: a provider per backend, sync, playback reporting */
+	self->media = launch_media_manager_new(self->config, self->library, self->service);
 
 	/* plugins are opt-in: with none enabled nothing is loaded or run */
 	self->plugins = launch_plugin_manager_new(self);
@@ -257,6 +261,8 @@ launch_app_start_control(
 	g_signal_connect_object(self->config, "changed", G_CALLBACK(on_watch_changed), self->service, 0);
 	/* and runs the save-backup routine (saves.interval_hours) */
 	launch_saves_set_scheduled(self->saves, TRUE);
+	/* and syncs the media servers (media.sync_minutes) */
+	launch_media_manager_set_scheduled(self->media, TRUE);
 	return TRUE;
 }
 
@@ -302,6 +308,21 @@ launch_app_get_saves(
 ){
 	g_return_val_if_fail(LAUNCH_IS_APP(self), NULL);
 	return self->saves;
+}
+
+/**
+ * launch_app_get_media:
+ * @self: a started #LaunchApp
+ *
+ * Returns: (transfer none) (nullable): the media servers, %NULL before
+ *   launch_app_startup()
+ */
+LaunchMediaManager *
+launch_app_get_media(
+	LaunchApp *self
+){
+	g_return_val_if_fail(LAUNCH_IS_APP(self), NULL);
+	return self->media;
 }
 
 /**
