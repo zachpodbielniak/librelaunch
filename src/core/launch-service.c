@@ -26,7 +26,8 @@
  *    item's file (an emulator plus a ROM);
  * 2. the profile's extra arguments, environment and working directory;
  * 3. the runner for Windows programs (`wine`, `proton:NAME`, `umu`; the
- *    wine provider's items default to `providers.wine.default_runner`),
+ *    wine provider's items, and any command whose program is a .exe,
+ *    default to `providers.wine.default_runner`),
  *    with the item's own prefix;
  * 3b. GPU selection (`dgpu`);
  * 4. wrappers, the first in the list outermost (`gamemode`, `mangohud`,
@@ -91,6 +92,17 @@ enum
 };
 
 static guint signals[N_SIGNALS];
+
+/* a Windows program (an itch.io or Heroic sideloaded .exe) needs a runner too */
+static gboolean
+is_windows_program(
+	const gchar *program
+){
+	g_autofree gchar *lower = program != NULL ? g_ascii_strdown(program, -1) : NULL;
+
+	return lower != NULL && (g_str_has_suffix(lower, ".exe") || g_str_has_suffix(lower, ".bat") ||
+	                         g_str_has_suffix(lower, ".msi"));
+}
 
 static LaunchProvider *profile_provider(LaunchService *self, LaunchItem *item, LaunchProfile *profile,
                                         LaunchItem **target);
@@ -801,6 +813,12 @@ launch_service_is_provider_enabled(
 		return p->emulator_enabled;
 	if (g_strcmp0(provider_id, "wine") == 0)
 		return p->wine_enabled;
+	if (g_strcmp0(provider_id, LAUNCH_PROVIDER_HEROIC) == 0)
+		return p->heroic_enabled;
+	if (g_strcmp0(provider_id, LAUNCH_PROVIDER_ITCH) == 0)
+		return p->itch_enabled;
+	if (g_strcmp0(provider_id, LAUNCH_PROVIDER_BOTTLES) == 0)
+		return p->bottles_enabled;
 	return TRUE;
 }
 
@@ -1131,7 +1149,8 @@ launch_service_build_command(
 	/* 3: the runner (Wine, Proton, umu): the profile's, or the default
 	 * for Windows programs */
 	runner = profile != NULL ? launch_profile_get_runner(profile) : "";
-	if (*runner == '\0' && g_strcmp0(launch_item_get_provider(item), LAUNCH_PROVIDER_WINE) == 0)
+	if (*runner == '\0' && (g_strcmp0(launch_item_get_provider(item), LAUNCH_PROVIDER_WINE) == 0 ||
+	                         is_windows_program(launch_command_get_program(command))))
 		runner = self->config->providers.wine_default_runner != NULL ? self->config->providers.wine_default_runner : "wine";
 	if (*runner != '\0' && !launch_runner_apply(self->config, runner, item, command, error))
 		return NULL;

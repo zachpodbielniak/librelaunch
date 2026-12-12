@@ -1,0 +1,23 @@
+#+title: The bottles provider
+#+description: Programs added to Bottles
+
+The =bottles= provider imports the programs you added to Bottles (each bottle is a Wine environment with its own runner, DXVK and dependencies). The item reference is =BOTTLE-DIRECTORY:PROGRAM-ID=.
+
+* What it reads
+Every =BOTTLE/bottle.yml= under the bottles directory: the bottle's =Name= and its =External_Programs= mapping (=id=, =name=, =executable=, =path=; entries marked =removed= are skipped). The directory is =providers.bottles.root=, or =~/.local/share/bottles/bottles=, or the flatpak's =~/.var/app/com.usebottles.bottles/data/bottles/bottles=.
+
+* Launching
+#+begin_example
+bottles-cli run -b 'My Games' -p 'Old Racer'
+flatpak run --command=bottles-cli com.usebottles.bottles run -b 'My Games' -p 'Old Racer'
+#+end_example
+
+The bottle's own runner and settings apply, so a profile's runner does not; wrappers and environment still wrap the command. The session follows processes whose command line contains the program's =.exe= name.
+
+=library.watch= follows the bottles directory and each bottle, so a program added in Bottles appears in librelaunch on its own.
+
+* Options
+| Option | Default |
+|--------+---------|
+| =providers.bottles.enabled= | =true= |
+| =providers.bottles.root= | detected |

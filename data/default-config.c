@@ -128,6 +128,25 @@ launch_config_init(
 	 * proton, proton:NAME, umu or umu:PROTON (see `librelaunch runners`). */
 	/* LAUNCH_CONFIG_SET_STRING(config->providers.wine_default_runner, "wine"); */
 
+	/* == providers.heroic: Epic, GOG and Amazon games installed through the Heroic Games Launcher. */
+	/* Import games Heroic installed (and its side-loaded apps). */
+	/* config->providers.heroic_enabled = TRUE; */
+	/* Heroic's configuration directory; empty finds ~/.config/heroic or the flatpak's. */
+	/* LAUNCH_CONFIG_SET_STRING(config->providers.heroic_root, ""); */
+
+	/* == providers.itch: Games installed by the itch.io app. */
+	/* Import games the itch app installed. */
+	/* config->providers.itch_enabled = TRUE; */
+	/* The itch app's butler.db; empty finds ~/.config/itch/db/butler.db or the flatpak's. */
+	/* LAUNCH_CONFIG_SET_STRING(config->providers.itch_database, ""); */
+
+	/* == providers.bottles: Programs added to Bottles (Wine environments). */
+	/* Import each bottle's programs, launched with bottles-cli. */
+	/* config->providers.bottles_enabled = TRUE; */
+	/* The directory holding the bottles; empty finds ~/.local/share/bottles/bottles
+	 * or the flatpak's. */
+	/* LAUNCH_CONFIG_SET_STRING(config->providers.bottles_root, ""); */
+
 	/* == launch: How things are started and tracked. */
 	/* Run each launch in its own systemd user scope (stop/kill the whole tree,
 	 * accurate playtime).  Falls back to a plain child process without systemd. */

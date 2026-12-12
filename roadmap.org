@@ -39,5 +39,8 @@ Opt-in plugin manager (=plugins.enable=, =plugins.grants=); sandboxed Lua (LuaJI
 * DONE M10 GTK details and couch mode (v0.11.0)
 A profile editor (every field, the live command, delete, make default), session output logs, a media strip with a large viewer, LQL search in the header (=| filter ...=, in the query's order), smart collections and providers in the sidebar; =LaunchGamepad= reads evdev controllers (hotplug, d-pad/hat/stick with deadzone and repeat, =gamepad.bindings=) and couch mode (full screen, large covers, a button legend); =gamepad.*= options.
 
-* TODO M11 and later
-=librelaunch.el= for Emacs, Heroic / itch.io / Bottles providers, a terminal UI.
+* DONE M11 Emacs and more stores (v0.12.0)
+=librelaunch.el= (completion with annotations, the library table, LQL queries, history, org =librelaunch:= links, =make emacs-check=); the =heroic= (Epic, GOG, Amazon, side-loaded), =itch= (butler.db verdicts) and =bottles= (bottle.yml programs) providers; any =.exe= command gets the default Wine runner.
+
+* TODO M12 and later
+A terminal UI.

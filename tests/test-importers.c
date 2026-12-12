@@ -886,6 +886,178 @@ test_desktop_export(
 	g_assert_no_error(error);
 }
 
+/* -- Heroic ---------------------------------------------------------------- */
+
+static void
+test_heroic(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *root = in_dir(f, "heroic");
+	g_autofree gchar *epic = in_dir(f, "heroic/legendaryConfig/legendary/installed.json");
+	g_autofree gchar *gog = in_dir(f, "heroic/gog_store/installed.json");
+	g_autofree gchar *gog_titles = in_dir(f, "heroic/store_cache/gog_library.json");
+	g_autofree gchar *nile = in_dir(f, "heroic/nile_config/nile/installed.json");
+	g_autofree gchar *nile_titles = in_dir(f, "heroic/store_cache/nile_library.json");
+	g_autofree gchar *line = NULL;
+	g_autofree gchar *match = NULL;
+	LaunchProvider *provider;
+	LaunchItem *quail;
+
+	(void)data;
+	write_file(epic,
+	           "{\"Quail\": {\"app_name\": \"Quail\", \"title\": \"Quail Quest\", \"install_path\": \"/games/Quail\","
+	           " \"is_dlc\": false},"
+	           " \"QuailDLC\": {\"title\": \"Quail Quest: Extra Feathers\", \"install_path\": \"/games/Quail\","
+	           " \"is_dlc\": true}}", FALSE);
+	write_file(gog, "{\"installed\": [{\"appName\": \"1207658924\", \"platform\": \"linux\","
+	                " \"install_path\": \"/games/Lost Valley\", \"is_dlc\": false}]}", FALSE);
+	write_file(gog_titles, "{\"games\": [{\"app_name\": \"1207658924\", \"title\": \"Lost Valley\"}]}", FALSE);
+	write_file(nile, "[{\"id\": \"amzn1.adg.product.42\", \"path\": \"/games/Prime Rush\"}]", FALSE);
+	write_file(nile_titles, "{\"library\": []}", FALSE);
+	g_assert_true(launch_config_set_string(f->config, "providers.heroic.root", root, &error));
+	g_assert_no_error(error);
+
+	/* the DLC is left out; an Amazon game without a cached title takes its folder name */
+	g_assert_cmpuint(scan(f, LAUNCH_PROVIDER_HEROIC), ==, 3);
+	quail = find(f, LAUNCH_PROVIDER_HEROIC, "legendary:Quail");
+	g_assert_cmpstr(launch_item_get_title(quail), ==, "Quail Quest");
+	g_assert_cmpstr(launch_item_get_title(find(f, LAUNCH_PROVIDER_HEROIC, "gog:1207658924")), ==, "Lost Valley");
+	g_assert_cmpstr(launch_item_get_title(find(f, LAUNCH_PROVIDER_HEROIC, "nile:amzn1.adg.product.42")), ==,
+	                "Prime Rush");
+	g_assert_null(launch_library_find_item(f->library, LAUNCH_PROVIDER_HEROIC, "legendary:QuailDLC"));
+
+	line = command_line(f, quail);
+	g_assert_cmpstr(line, ==, "heroic --no-gui 'heroic://launch?appName=Quail&runner=legendary'");
+	provider = launch_provider_registry_lookup(launch_service_get_providers(f->service), LAUNCH_PROVIDER_HEROIC);
+	match = launch_provider_get_external_match(provider, quail);
+	g_assert_cmpstr(match, ==, "/games/Quail");
+	g_assert_cmpuint(scan(f, LAUNCH_PROVIDER_HEROIC), ==, 0);
+}
+
+/* -- itch.io --------------------------------------------------------------- */
+
+static void
+test_itch(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *db_path = in_dir(f, "itch/db/butler.db");
+	g_autofree gchar *apps = in_dir(f, "itch/apps");
+	g_autofree gchar *native = in_dir(f, "itch/apps/cozy-farm/CozyFarm.x86_64");
+	g_autofree gchar *windows = in_dir(f, "itch/apps/dungeon/Dungeon.exe");
+	g_autofree gchar *wine = in_dir(f, "runners/wine-ge-8/bin/wine");
+	g_autofree gchar *runner_dir = in_dir(f, "runners");
+	g_autofree gchar *prefixes = in_dir(f, "prefixes");
+	g_autofree gchar *sql = NULL;
+	g_autoptr(LaunchCommand) command = NULL;
+	const gchar *dirs[2];
+	LaunchItem *farm;
+	LaunchItem *dungeon;
+	sqlite3 *db;
+
+	(void)data;
+	write_file(native, "#!/bin/sh\n", TRUE);
+	write_file(windows, "MZ", FALSE);
+	write_file(wine, "#!/bin/sh\nexit 0\n", TRUE);
+	{
+		g_autofree gchar *dir = in_dir(f, "itch/db");
+
+		g_assert_cmpint(g_mkdir_with_parents(dir, 0700), ==, 0);
+	}
+	g_assert_cmpint(sqlite3_open(db_path, &db), ==, SQLITE_OK);
+	sql = g_strdup_printf(
+		"CREATE TABLE games (id INTEGER PRIMARY KEY, title TEXT, classification TEXT, short_text TEXT);"
+		"CREATE TABLE install_locations (id TEXT PRIMARY KEY, path TEXT);"
+		"CREATE TABLE caves (id TEXT PRIMARY KEY, game_id INTEGER, verdict TEXT, install_location_id TEXT,"
+		"  install_folder_name TEXT, custom_install_folder TEXT);"
+		"INSERT INTO install_locations VALUES ('loc1', '%s');"
+		"INSERT INTO games VALUES (1, 'Cozy Farm', 'game', 'Grow turnips.');"
+		"INSERT INTO games VALUES (2, 'Dungeon Delve', 'game', '');"
+		"INSERT INTO games VALUES (3, 'Pixel Pack', 'assets', '');"
+		"INSERT INTO caves VALUES ('cave-a', 1, '{\"basePath\": \"%s/cozy-farm\", \"candidates\": ["
+		"  {\"path\": \"CozyFarm.exe\", \"flavor\": \"windows\"}, {\"path\": \"CozyFarm.x86_64\", \"flavor\": \"linux\"}]}',"
+		"  'loc1', 'cozy-farm', NULL);"
+		"INSERT INTO caves VALUES ('cave-b', 2, '{\"candidates\": [{\"path\": \"Dungeon.exe\", \"flavor\": \"windows\"}]}',"
+		"  'loc1', 'dungeon', NULL);"
+		"INSERT INTO caves VALUES ('cave-c', 3, '{}', 'loc1', 'pack', NULL);", apps, apps);
+	g_assert_cmpint(sqlite3_exec(db, sql, NULL, NULL, NULL), ==, SQLITE_OK);
+	sqlite3_close(db);
+	g_assert_true(launch_config_set_string(f->config, "providers.itch.database", db_path, &error));
+	dirs[0] = runner_dir;
+	dirs[1] = NULL;
+	g_assert_true(launch_config_set_string_list(f->config, "providers.wine.runner_dirs", dirs, &error));
+	g_assert_true(launch_config_set_string(f->config, "providers.wine.prefixes", prefixes, &error));
+	g_assert_true(launch_config_set_string(f->config, "providers.wine.default_runner", "wine:wine-ge-8", &error));
+	g_assert_no_error(error);
+
+	/* assets are not launchable */
+	g_assert_cmpuint(scan(f, LAUNCH_PROVIDER_ITCH), ==, 2);
+	g_assert_null(launch_library_find_item(f->library, LAUNCH_PROVIDER_ITCH, "cave-c"));
+	farm = find(f, LAUNCH_PROVIDER_ITCH, "cave-a");
+	g_assert_cmpstr(launch_item_get_description(farm), ==, "Grow turnips.");
+
+	/* the native build wins over the .exe, run in its folder */
+	command = launch_service_build_command(f->service, farm, NULL, &error);
+	g_assert_no_error(error);
+	g_assert_cmpstr(launch_command_get_program(command), ==, native);
+	g_assert_true(g_str_has_suffix(launch_command_get_cwd(command), "cozy-farm"));
+	g_clear_pointer(&command, launch_command_unref);
+
+	/* a Windows-only game: the folder from the install location, the default Wine runner */
+	dungeon = find(f, LAUNCH_PROVIDER_ITCH, "cave-b");
+	command = launch_service_build_command(f->service, dungeon, NULL, &error);
+	g_assert_no_error(error);
+	g_assert_cmpstr(launch_command_get_program(command), ==, wine);
+	g_assert_nonnull(launch_command_get_env(command, "WINEPREFIX"));
+}
+
+/* -- Bottles --------------------------------------------------------------- */
+
+static void
+test_bottles(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *root = in_dir(f, "bottles");
+	g_autofree gchar *gaming = in_dir(f, "bottles/Gaming/bottle.yml");
+	g_autofree gchar *office = in_dir(f, "bottles/Office/bottle.yml");
+	g_autofree gchar *line = NULL;
+	g_autofree gchar *match = NULL;
+	LaunchProvider *provider;
+	LaunchItem *game;
+
+	(void)data;
+	write_file(gaming,
+	           "Name: My Games\n"
+	           "Runner: soda-7.0-9\n"
+	           "External_Programs:\n"
+	           "  8b0c-1:\n"
+	           "    id: 8b0c-1\n"
+	           "    name: Old Racer\n"
+	           "    executable: Racer.exe\n"
+	           "    path: /games/Racer/Racer.exe\n"
+	           "  8b0c-2:\n"
+	           "    name: Gone Game\n"
+	           "    path: /games/Gone/Gone.exe\n"
+	           "    removed: true\n", FALSE);
+	write_file(office, "Name: Office\nExternal_Programs: {}\n", FALSE);
+	g_assert_true(launch_config_set_string(f->config, "providers.bottles.root", root, &error));
+	g_assert_no_error(error);
+
+	g_assert_cmpuint(scan(f, LAUNCH_PROVIDER_BOTTLES), ==, 1);
+	game = find(f, LAUNCH_PROVIDER_BOTTLES, "Gaming:8b0c-1");
+	g_assert_cmpstr(launch_item_get_title(game), ==, "Old Racer");
+	line = command_line(f, game);
+	g_assert_cmpstr(line, ==, "bottles-cli run -b 'My Games' -p 'Old Racer'");
+	provider = launch_provider_registry_lookup(launch_service_get_providers(f->service), LAUNCH_PROVIDER_BOTTLES);
+	match = launch_provider_get_external_match(provider, game);
+	g_assert_cmpstr(match, ==, "Racer.exe");
+}
+
 int
 main(
 	int    argc,
@@ -904,6 +1076,9 @@ main(
 	ADD("/importers/merge-duplicates", test_merge_duplicates);
 	ADD("/importers/watch", test_watch);
 	ADD("/importers/desktop-export", test_desktop_export);
+	ADD("/importers/heroic", test_heroic);
+	ADD("/importers/itch", test_itch);
+	ADD("/importers/bottles", test_bottles);
 #undef ADD
 	return g_test_run();
 }

@@ -45,6 +45,9 @@ LIB_SOURCES = \
 	src/provider/launch-provider-emulator.c \
 	src/provider/launch-provider-wine.c \
 	src/provider/launch-provider-source.c \
+	src/provider/launch-provider-heroic.c \
+	src/provider/launch-provider-itch.c \
+	src/provider/launch-provider-bottles.c \
 	src/launch/launch-process.c \
 	src/launch/launch-runner.c \
 	src/core/launch-service.c \
@@ -355,6 +358,21 @@ tests test: $(TEST_BINS)
 test-integration: $(BIN_TARGET) $(CTL_TARGET)
 	@tests/integration/run.sh $(BIN_TARGET) $(CTL_TARGET)
 
+# Each run gets a fresh directory under the build tree (make clean removes them).
+.PHONY: emacs-check  ## Byte-compile librelaunch.el (warnings are errors) and run its ERT tests
+emacs-check: $(BIN_TARGET)
+	@if ! command -v emacs >/dev/null; then echo "emacs-check: skipped: no emacs"; exit 0; fi; \
+	mkdir -p $(OUTDIR)/emacs-check; \
+	work=$$(mktemp -d "$(CURDIR)/$(OUTDIR)/emacs-check/run.XXXXXX"); \
+	mkdir -p "$$work/home" "$$work/run"; chmod 700 "$$work/run"; \
+	cp clients/emacs/librelaunch.el "$$work/"; \
+	emacs -Q --batch --eval '(setq byte-compile-error-on-warn t)' -f batch-byte-compile "$$work/librelaunch.el" || exit 1; \
+	env -i PATH="$$PATH" HOME="$$work/home" XDG_CONFIG_HOME="$$work/home/.config" \
+		XDG_DATA_HOME="$$work/home/.local/share" XDG_CACHE_HOME="$$work/home/.cache" \
+		XDG_STATE_HOME="$$work/home/.local/state" XDG_RUNTIME_DIR="$$work/run" \
+		LAUNCH_CONTROL_SOCKET="$$work/run/control.sock" LAUNCH_TEST_BIN="$(CURDIR)/$(BIN_TARGET)" \
+		emacs -Q --batch -L "$$work" -L clients/emacs/test -l librelaunch-test -f ert-run-tests-batch-and-exit
+
 # Tests that drive the real binaries need them built first.
 $(OUTDIR)/tests/test-main: $(BIN_TARGET)
 $(OUTDIR)/tests/test-cli: $(BIN_TARGET)
@@ -400,6 +418,7 @@ release-check:
 	$(MAKE) layering-check
 	$(MAKE) docs-check
 	$(if $(and $(filter 1,$(GTK)),$(wildcard clients/gtk/*.c)),$(MAKE) gui-smoke)
+	$(MAKE) emacs-check
 
 # -- screenshots and GUI smoke tests: headless only -----------------------
 #
@@ -506,6 +525,7 @@ install: all
 	if [ -d $(TALLOW_DIR)/std ]; then cd $(TALLOW_DIR)/std && find . -name '*.tlw' \
 		-exec install -D -m 0644 {} $(DESTDIR)$(DATADIR)/librelaunch/tallow-std/{} \; ; fi
 	install -m 0644 data/librelaunchctl.1 $(DESTDIR)$(MANDIR)/man1/
+	install -D -m 0644 clients/emacs/librelaunch.el $(DESTDIR)$(DATADIR)/emacs/site-lisp/librelaunch.el
 	install -D -m 0644 data/org.librelaunch.Launcher.desktop $(DESTDIR)$(DATADIR)/applications/org.librelaunch.Launcher.desktop
 	install -D -m 0644 data/icons/hicolor/scalable/apps/org.librelaunch.Launcher.svg \
 		$(DESTDIR)$(DATADIR)/icons/hicolor/scalable/apps/org.librelaunch.Launcher.svg
@@ -518,6 +538,7 @@ uninstall:
 	rm -f $(DESTDIR)$(BINDIR)/librelaunch $(DESTDIR)$(BINDIR)/librelaunchctl
 	rm -f $(DESTDIR)$(MANDIR)/man1/librelaunchctl.1 $(DESTDIR)$(SYSTEMD_USER_DIR)/librelaunch.service
 	rm -f $(DESTDIR)$(DATADIR)/applications/org.librelaunch.Launcher.desktop
+	rm -f $(DESTDIR)$(DATADIR)/emacs/site-lisp/librelaunch.el
 	rm -f $(DESTDIR)$(DATADIR)/icons/hicolor/scalable/apps/org.librelaunch.Launcher.svg
 	rm -f $(DESTDIR)$(LIBDIR)/$(LIB_BASENAME).* $(DESTDIR)$(PKGCONFIGDIR)/librelaunch-$(API_VERSION).pc
 	rm -rf $(DESTDIR)$(INCLUDEDIR)/librelaunch-$(API_VERSION) $(DESTDIR)$(DATADIR)/librelaunch
