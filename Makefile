@@ -551,7 +551,10 @@ gui-smoke: demo-library demo-media
 		p="$(OUTDIR)/gui-smoke/$$f.png"; \
 		test -s "$$p" || { echo "gui-smoke: $$p was not written" >&2; exit 1; }; \
 		head -c 8 "$$p" | od -An -tx1 | grep -q '89 50 4e 47' || { echo "gui-smoke: $$p is not a PNG" >&2; exit 1; }; \
-	done; echo "gui-smoke: all pages rendered"
+		w=$$(od -An -tu1 -j16 -N4 "$$p" | awk '{ print $$1 * 16777216 + $$2 * 65536 + $$3 * 256 + $$4 }'); \
+		test "$$w" -eq "$(firstword $(subst x, ,$(SHOT_SIZE)))" || { \
+			echo "gui-smoke: $$p is $$w pixels wide, not $(SHOT_SIZE): something sets a minimum width" >&2; exit 1; }; \
+	done; echo "gui-smoke: all pages rendered at $(SHOT_SIZE)"
 
 .PHONY: screenshots-only
 screenshots-only:

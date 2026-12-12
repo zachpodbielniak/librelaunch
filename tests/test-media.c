@@ -757,6 +757,28 @@ test_sync_artwork_after(
 	g_assert_cmpuint(count_requests("/Images/", NULL), ==, images);
 }
 
+/* an entry named with spaces only gets a readable title, not a blank row */
+static void
+test_sync_blank_title(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *jf1 = NULL;
+	LaunchItem *album;
+
+	(void)data;
+	jf1 = add_server(f, "jellyfin", "jf1", "Living room");
+	g_mutex_lock(&fakes.lock);
+	fakes.blank_album = TRUE;
+	g_mutex_unlock(&fakes.lock);
+	g_assert_true(launch_media_manager_sync(f->media, jf1, TRUE, NULL, NULL, NULL, NULL, &error));
+	g_assert_no_error(error);
+	album = media_item(f, "jellyfin", jf1, "a1");
+	g_assert_nonnull(album);
+	g_assert_cmpstr(launch_item_get_title(album), ==, "The Quiet Quartet — untitled album");
+}
+
 static guint queued_done;
 
 static void
@@ -1491,6 +1513,7 @@ main(
 	ADD("/media/sync-async", test_sync_async);
 	ADD("/media/sync-artwork-after", test_sync_artwork_after);
 	ADD("/media/sync-queued", test_sync_queued);
+	ADD("/media/sync-blank-title", test_sync_blank_title);
 	ADD("/media/children-and-continue", test_children_and_continue);
 	ADD("/media/query", test_query);
 	ADD("/media/commands", test_commands);

@@ -93,7 +93,7 @@ Removing a server removes its items, with their notes, tags and history, and for
 Episodes and tracks are not library items, so a big server does not flood the grid. They are listed on the show's or album's page, in the TUI's expanded page, by =librelaunch media episodes=, and by the =media.children= method.
 
 Each item gets:
-- its title and description;
+- its title and description. An entry the server names with nothing but spaces (mis-tagged music, mostly) is called "/artist/ — untitled album" (or "Untitled movie"), so it does not show as a blank row at the top of the list;
 - a cover (the poster), a hero image (the backdrop) and a logo where the server has one. These are downloaded into the art cache (see [[file:artwork.org][Artwork]]) after the items are stored (see [[*Artwork after the items][Artwork after the items]]). Plex images need the token, which is sent as a header, never put in the cached URL;
 - metadata fields, stored with the backend as their source. A value you set yourself is never replaced.
 

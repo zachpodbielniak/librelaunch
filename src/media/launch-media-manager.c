@@ -1239,6 +1239,29 @@ take_art(
 	g_ptr_array_add(job->art, want);
 }
 
+/* a title for an entry the server names with nothing but spaces
+ * (mis-tagged music, mostly): "<artist> — untitled album", or "Untitled
+ * movie"; such items would otherwise sort first, as blank rows */
+static void
+fill_blank_title(
+	LaunchScanResult *result
+){
+	g_autofree gchar *trimmed = g_strstrip(g_strdup(result->title != NULL ? result->title : ""));
+	const gchar *artist;
+	const gchar *kind;
+
+	if (*trimmed != '\0')
+		return;
+	artist = result->fields != NULL ? g_hash_table_lookup(result->fields, "artist") : NULL;
+	kind = result->kind == LAUNCH_ITEM_KIND_ALBUM ? "album"
+	       : result->kind == LAUNCH_ITEM_KIND_SHOW ? "show" : "movie";
+	g_free(result->title);
+	if (artist != NULL && *artist != '\0')
+		result->title = g_strdup_printf("%s \xe2\x80\x94 untitled %s", artist, kind);
+	else
+		result->title = g_strdup_printf("Untitled %s", kind);
+}
+
 /* the worker: list each server; artwork comes later (art_pump()) */
 static void
 sync_fetch(
@@ -1273,6 +1296,7 @@ sync_fetch(
 			g_free(result->provider_ref);
 			result->provider_ref = prefixed;
 			launch_scan_result_set_field(result, "server", job->server->name);
+			fill_blank_title(result);
 			take_art(job, prefixed, &result->cover, LAUNCH_ARTWORK_COVER);
 			take_art(job, prefixed, &result->hero, LAUNCH_ARTWORK_HERO);
 			take_art(job, prefixed, &result->logo, LAUNCH_ARTWORK_LOGO);
