@@ -18,6 +18,7 @@
 #include "launch/launch-command.h"
 #include "launch/launch-session.h"
 #include "provider/launch-provider-registry.h"
+#include "info/launch-metadata.h"
 
 G_BEGIN_DECLS
 
@@ -109,6 +110,31 @@ gchar **
 launch_wrapper_to_argv(
 	const gchar  *wrapper,
 	GError      **error
+);
+
+LaunchMetadataFetcher *
+launch_service_get_metadata(
+	LaunchService *self
+);
+
+void
+launch_service_fetch_metadata_async(
+	LaunchService        *self,
+	LaunchItem           *item,
+	const gchar * const  *sources,
+	gboolean              force,
+	GCancellable         *cancellable,
+	GAsyncReadyCallback   callback,
+	gpointer              user_data
+);
+
+gboolean
+launch_service_fetch_metadata_finish(
+	LaunchService   *self,
+	GAsyncResult    *result,
+	guint           *changes,
+	gchar         ***warnings,
+	GError         **error
 );
 
 G_END_DECLS

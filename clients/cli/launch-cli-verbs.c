@@ -1737,6 +1737,216 @@ verb_build(
 	return status;
 }
 
+/* fetch: metadata for items, one after another */
+typedef struct
+{
+	GMainLoop *loop;
+	guint      changes;
+	gchar    **warnings;
+	GError    *error;
+} FetchWait;
+
+static void
+on_fetched(
+	GObject      *source,
+	GAsyncResult *result,
+	gpointer      user_data
+){
+	FetchWait *wait = user_data;
+
+	launch_service_fetch_metadata_finish(LAUNCH_SERVICE(source), result, &wait->changes, &wait->warnings, &wait->error);
+	g_main_loop_quit(wait->loop);
+}
+
+/* whether @item lacks a description or a cover: --missing */
+static gboolean
+lacks_metadata(
+	CliContext *cli,
+	LaunchItem *item
+){
+	g_autoptr(LaunchArtwork) cover = launch_library_get_artwork(cli->library, launch_item_get_id(item),
+	                                                            LAUNCH_ARTWORK_COVER);
+
+	return *launch_item_get_description(item) == '\0' || cover == NULL || *cover->path == '\0';
+}
+
+static gint
+verb_fetch(
+	CliContext  *cli,
+	gint         argc,
+	gchar      **argv
+){
+	g_autoptr(GPtrArray) items = g_ptr_array_new_with_free_func(g_object_unref);
+	g_auto(GStrv) sources = NULL;
+	gboolean all = FALSE;
+	gboolean missing = FALSE;
+	gboolean force = FALSE;
+	gboolean quiet = FALSE;
+	gint status;
+	gint failures;
+	guint i;
+	GOptionEntry entries[] = {
+		{ "all", 'a', 0, G_OPTION_ARG_NONE, &all, "Every item", NULL },
+		{ "missing", 'm', 0, G_OPTION_ARG_NONE, &missing, "Only items without a description or cover", NULL },
+		{ "force", 'f', 0, G_OPTION_ARG_NONE, &force, "Replace what sources set before (never your own edits)", NULL },
+		{ "source", 's', 0, G_OPTION_ARG_STRING_ARRAY, &sources, "Ask only this source (repeat; in order)", "ID" },
+		{ "quiet", 'q', 0, G_OPTION_ARG_NONE, &quiet, "No progress messages", NULL },
+		{ NULL }
+	};
+
+	if (!cli_parse(verb("fetch"), entries,
+	               "Fetches descriptions, facts, artwork and links from the metadata sources (librelaunch sources).\n\n"
+	               "Examples:\n  librelaunch fetch 'Half-Life 2'\n  librelaunch fetch --all --missing\n"
+	               "  librelaunch fetch Deepwell --source steamgriddb --force",
+	               &argc, &argv))
+		return CLI_USAGE;
+	if (all || (missing && argc == 1))
+	{
+		GListModel *model = G_LIST_MODEL(cli->library);
+
+		for (i = 0; i < g_list_model_get_n_items(model); i++)
+			g_ptr_array_add(items, g_list_model_get_item(model, i));
+	}
+	else if (argc < 2)
+	{
+		g_printerr("librelaunch fetch: name items, or --all / --missing\n");
+		return CLI_USAGE;
+	}
+	for (i = 1; i < (guint)argc; i++)
+	{
+		LaunchItem *item;
+
+		status = CLI_OK;
+		item = cli_lookup(cli, argv[i], &status);
+		if (item == NULL)
+			return status;
+		g_ptr_array_add(items, g_object_ref(item));
+	}
+
+	failures = 0;
+	for (i = 0; i < items->len; i++)
+	{
+		LaunchItem *item = g_ptr_array_index(items, i);
+		FetchWait wait;
+		guint j;
+
+		if (missing && !force && !lacks_metadata(cli, item))
+			continue;
+		memset(&wait, 0, sizeof(wait));
+		wait.loop = g_main_loop_new(NULL, FALSE);
+		launch_service_fetch_metadata_async(cli->service, item, (const gchar * const *)sources, force, NULL, on_fetched,
+		                                    &wait);
+		g_main_loop_run(wait.loop);
+		g_main_loop_unref(wait.loop);
+		for (j = 0; wait.warnings != NULL && wait.warnings[j] != NULL; j++)
+			g_printerr("librelaunch: %s: %s\n", launch_item_get_title(item), wait.warnings[j]);
+		if (wait.error != NULL)
+		{
+			g_printerr("librelaunch: %s: %s\n", launch_item_get_title(item), wait.error->message);
+			g_clear_error(&wait.error);
+			failures++;
+		}
+		else if (!quiet)
+			g_printerr("librelaunch: %s: %u change%s\n", launch_item_get_title(item), wait.changes,
+			           wait.changes == 1 ? "" : "s");
+		g_strfreev(wait.warnings);
+	}
+	return failures > 0 ? CLI_ERROR : CLI_OK;
+}
+
+/* sources: the metadata sources, their secrets and whether they are set */
+static gint
+verb_sources(
+	CliContext  *cli,
+	gint         argc,
+	gchar      **argv
+){
+	g_autoptr(GPtrArray) sources = NULL;
+	guint i;
+
+	if (!cli_parse(verb("sources"), NULL,
+	               "Lists the metadata sources in metadata.sources order and the secrets they need.\n\n"
+	               "Examples:\n  librelaunch sources\n  librelaunch secret set steamgriddb",
+	               &argc, &argv))
+		return CLI_USAGE;
+	sources = launch_metadata_fetcher_list(launch_service_get_metadata(cli->service));
+	for (i = 0; i < sources->len; i++)
+	{
+		LaunchInfoProvider *source = g_ptr_array_index(sources, i);
+		const gchar *id = launch_info_provider_get_id(source);
+		const gchar * const *secrets = launch_info_provider_get_secrets(source);
+		g_autoptr(GString) needs = g_string_new(NULL);
+		gboolean enabled = g_strv_contains((const gchar * const *)cli->config->metadata.sources, id);
+		guint j;
+
+		for (j = 0; secrets != NULL && secrets[j] != NULL; j++)
+		{
+			g_autofree gchar *where = NULL;
+			g_autofree gchar *value = launch_secret_lookup(secrets[j], &where);
+
+			g_string_append_printf(needs, "%s%s (%s)", needs->len > 0 ? ", " : "", secrets[j],
+			                       value != NULL ? where : "missing");
+		}
+		g_print("%-20s %-20s %-8s %s\n", id, launch_info_provider_get_name(source), enabled ? "enabled" : "off",
+		        needs->len > 0 ? needs->str : "no key needed");
+	}
+	return CLI_OK;
+}
+
+/* secret set|delete NAME: API keys, read from stdin, never echoed */
+static gint
+verb_secret(
+	CliContext  *cli,
+	gint         argc,
+	gchar      **argv
+){
+	g_autoptr(GError) error = NULL;
+
+	(void)cli;
+	if (!cli_parse(verb("secret"), NULL,
+	               "Stores API keys for metadata sources in the desktop keyring (else in a 0600 secrets.yaml).\n"
+	               "The value is read from standard input, so it never lands in your shell history.\n\n"
+	               "Examples:\n  librelaunch secret set steamgriddb\n"
+	               "  pass show steamgriddb | librelaunch secret set steamgriddb\n"
+	               "  librelaunch secret delete steamgriddb",
+	               &argc, &argv))
+		return CLI_USAGE;
+	if (argc == 3 && g_strcmp0(argv[1], "set") == 0)
+	{
+		g_autoptr(GIOChannel) in = g_io_channel_unix_new(0);
+		g_autofree gchar *line = NULL;
+		g_autofree gchar *where = NULL;
+		gsize length;
+
+		if (isatty(0))
+			g_printerr("Value for %s (one line, Enter to finish): ", argv[2]);
+		if (g_io_channel_read_line(in, &line, &length, NULL, NULL) != G_IO_STATUS_NORMAL || line == NULL)
+		{
+			g_printerr("librelaunch secret: no value given\n");
+			return CLI_USAGE;
+		}
+		g_strchomp(line);
+		if (*line == '\0')
+		{
+			g_printerr("librelaunch secret: no value given\n");
+			return CLI_USAGE;
+		}
+		if (!launch_secret_store(argv[2], line, &where, &error))
+			return cli_report(error);
+		memset(line, 0, strlen(line));
+		g_printerr("librelaunch: stored %s in the %s\n", argv[2], g_strcmp0(where, "keyring") == 0 ? "keyring" : "secrets file");
+		return CLI_OK;
+	}
+	if (argc == 3 && g_strcmp0(argv[1], "delete") == 0)
+	{
+		if (!launch_secret_delete(argv[2], &error))
+			return cli_report(error);
+		return CLI_OK;
+	}
+	g_printerr("librelaunch secret: set NAME | delete NAME (librelaunch sources lists the names)\n");
+	return CLI_USAGE;
+}
+
 /* -- the table ---------------------------------------------------------------------------- */
 
 const CliVerb launch_cli_verbs[] = {
@@ -1765,5 +1975,8 @@ const CliVerb launch_cli_verbs[] = {
 	{ "runners", "", "List Wine, Proton and umu runners", verb_runners },
 	{ "systems", "", "List emulator systems", verb_systems },
 	{ "build", "ITEM", "Build (or --update) a source item", verb_build },
+	{ "fetch", "ITEM...", "Fetch metadata and artwork (or --all, --missing)", verb_fetch },
+	{ "sources", "", "List metadata sources and their keys", verb_sources },
+	{ "secret", "set|delete NAME", "Store or remove a metadata API key", verb_secret },
 	{ NULL, NULL, NULL, NULL }
 };

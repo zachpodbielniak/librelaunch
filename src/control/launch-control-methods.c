@@ -1154,6 +1154,110 @@ m_build(
 	                          NULL, on_built, call);
 }
 
+typedef struct
+{
+	LaunchControlInvocation *inv;
+} MetadataCall;
+
+static void
+on_metadata_done(
+	GObject      *source,
+	GAsyncResult *result,
+	gpointer      user_data
+){
+	MetadataCall *call = user_data;
+	g_autoptr(GError) error = NULL;
+	g_auto(GStrv) warnings = NULL;
+	guint changes = 0;
+
+	if (!launch_service_fetch_metadata_finish(LAUNCH_SERVICE(source), result, &changes, &warnings, &error))
+		launch_control_invocation_return_error(call->inv, error);
+	else
+	{
+		JsonObject *object = json_object_new();
+		JsonArray *list = json_array_new();
+		JsonNode *node = json_node_new(JSON_NODE_OBJECT);
+		guint i;
+
+		for (i = 0; warnings != NULL && warnings[i] != NULL; i++)
+			json_array_add_string_element(list, warnings[i]);
+		json_object_set_int_member(object, "changes", changes);
+		json_object_set_array_member(object, "warnings", list);
+		json_node_take_object(node, object);
+		launch_control_invocation_return_value(call->inv, node);
+	}
+	g_object_unref(call->inv);
+	g_free(call);
+}
+
+/* metadata.fetch {item, force, sources}: answers when applied */
+static void
+m_metadata_fetch(
+	LaunchControlServer     *server,
+	LaunchControlInvocation *inv,
+	gpointer                 user_data
+){
+	g_autoptr(GPtrArray) sources = NULL;
+	LaunchItem *item;
+	MetadataCall *call;
+	JsonObject *params;
+
+	(void)user_data;
+	item = param_item(server, inv);
+	if (item == NULL)
+		return;
+	params = launch_control_invocation_get_params(inv);
+	if (json_object_has_member(params, "sources") && JSON_NODE_HOLDS_ARRAY(json_object_get_member(params, "sources")))
+	{
+		JsonArray *array = json_object_get_array_member(params, "sources");
+		guint i;
+
+		sources = g_ptr_array_new();
+		for (i = 0; i < json_array_get_length(array); i++)
+		{
+			const gchar *id = json_array_get_string_element(array, i);
+
+			if (id != NULL)
+				g_ptr_array_add(sources, (gpointer)id);
+		}
+		g_ptr_array_add(sources, NULL);
+	}
+	call = g_new0(MetadataCall, 1);
+	call->inv = g_object_ref(inv);
+	launch_service_fetch_metadata_async(SERVICE(server), item,
+	                                    sources != NULL ? (const gchar * const *)sources->pdata : NULL,
+	                                    launch_control_invocation_get_bool(inv, "force", FALSE), NULL, on_metadata_done,
+	                                    call);
+}
+
+/* metadata.sources: the sources and whether their secrets are set (never the values) */
+static void
+m_metadata_sources(
+	LaunchControlServer     *server,
+	LaunchControlInvocation *inv,
+	gpointer                 user_data
+){
+	g_autoptr(GPtrArray) sources = launch_metadata_fetcher_list(launch_service_get_metadata(SERVICE(server)));
+	JsonArray *array = json_array_new();
+	guint i;
+
+	(void)user_data;
+	for (i = 0; i < sources->len; i++)
+	{
+		LaunchInfoProvider *source = g_ptr_array_index(sources, i);
+		const gchar *id = launch_info_provider_get_id(source);
+		JsonObject *object = json_object_new();
+
+		json_object_set_string_member(object, "id", id);
+		json_object_set_string_member(object, "name", launch_info_provider_get_name(source));
+		json_object_set_boolean_member(object, "enabled",
+		                               g_strv_contains((const gchar * const *)CONFIG(server)->metadata.sources, id));
+		json_object_set_boolean_member(object, "configured", launch_info_provider_is_configured(source, NULL));
+		json_array_add_object_element(array, object);
+	}
+	launch_control_invocation_return_value(inv, take_array(array));
+}
+
 /* -- registration ----------------------------------------------------------- */
 
 void
@@ -1205,6 +1309,8 @@ launch_control_methods_register(
 		{ "runners.list", "Wine, Proton and umu runners found", m_runners_list, NULL },
 		{ "systems.list", "Emulator systems", m_systems_list, NULL },
 		{ "build", "Build a source item: {item, profile, update}; answers when done", m_build, NULL },
+		{ "metadata.fetch", "Fetch and apply metadata: {item, force, sources}; answers when done", m_metadata_fetch, NULL },
+		{ "metadata.sources", "Metadata sources, enabled and configured", m_metadata_sources, NULL },
 	};
 	guint i;
 
@@ -1341,6 +1447,24 @@ on_sessions_changed(
 }
 
 static void
+on_metadata_fetched(
+	LaunchService *service,
+	LaunchItem    *item,
+	guint          changes,
+	gpointer       user_data
+){
+	Events *events = user_data;
+	JsonObject *object = json_object_new();
+	JsonNode *node = json_node_new(JSON_NODE_OBJECT);
+
+	(void)service;
+	json_object_set_string_member(object, "item_id", launch_item_get_id(item));
+	json_object_set_int_member(object, "changes", changes);
+	json_node_take_object(node, object);
+	launch_control_server_emit_event(events->server, "metadata", "fetched", node);
+}
+
+static void
 on_config_changed(
 	LaunchConfig *config,
 	const gchar  *key,
@@ -1378,6 +1502,8 @@ launch_control_events_connect(
 	sessions = launch_service_get_sessions(SERVICE(server));
 	watch(events, sessions, g_signal_connect(sessions, "items-changed", G_CALLBACK(on_sessions_changed), events));
 	watch(events, CONFIG(server), g_signal_connect(CONFIG(server), "changed", G_CALLBACK(on_config_changed), events));
+	watch(events, SERVICE(server), g_signal_connect(SERVICE(server), "metadata-fetched", G_CALLBACK(on_metadata_fetched),
+	                                                events));
 	return events;
 }
 

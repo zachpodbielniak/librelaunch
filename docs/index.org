@@ -27,7 +27,8 @@ librelaunch is a library-first app and game launcher written in gnu89 C on GLib/
 - [[file:library/organization.org][Organization]]: tags, collections, notes, links, metadata, artwork, search.
 - [[file:library/storage.org][Storage]]: the SQLite database, migrations, sharing it between processes.
 - [[file:library/lql.org][LQL]]: query sources and smart collections.
-- [[file:library/metadata.org][Metadata sources]], [[file:library/artwork.org][artwork cache]]. /(planned)/
+- [[file:library/metadata.org][Metadata sources]]: SteamGridDB, Steam, IGDB, ScreenScraper, libretro-thumbnails, AppStream, Wikipedia; secrets.
+- [[file:library/artwork.org][Artwork]]: kinds, where they come from, the art cache.
 
 * Providers
 - [[file:providers/index.org][Providers]]: [[file:providers/path.org][path]], [[file:providers/system.org][system]], [[file:providers/flatpak.org][flatpak]], [[file:providers/appimage.org][appimage]], [[file:providers/steam.org][steam]], [[file:providers/lutris.org][lutris]], [[file:providers/emulator.org][emulator]], [[file:providers/wine.org][wine]], [[file:providers/source.org][source]], and [[file:providers/writing-a-provider.org][writing your own]].

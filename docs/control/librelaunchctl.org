@@ -30,6 +30,7 @@ Commands print text for people (=list= and =search= print =id<TAB>title<TAB>prov
 | =query LQL= | an LQL query | =query= |
 | =tag ITEM TAG=, =untag ITEM TAG= | tags | =tags.add=, =tags.remove= |
 | =note ITEM TEXT= | add a note | =notes.add= |
+| =fetch ITEM [--force]= | fetch metadata and artwork | =metadata.fetch= |
 | =config get [KEY]=, =config set KEY VALUE [--confirm]= | read or set (and save) options | =config.get=, =config.set= |
 | =ui show= | raise the window, or start one under =--daemon= | =ui.show= |
 | =run COMMAND [ARG]= | run a GTK command (=librelaunchctl call commands.list= lists them) | =commands.run= |

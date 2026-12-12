@@ -1,0 +1,59 @@
+#+title: Metadata sources
+#+description: Descriptions, facts, artwork and links from SteamGridDB, Steam, IGDB, ScreenScraper, libretro-thumbnails, AppStream and Wikipedia
+
+librelaunch can fill in what scans do not know: a description, facts (developer, publisher, genres, release date, players, ...), artwork (cover, hero, logo, icon), related links and screenshots. It asks *sources*, in the order of =metadata.sources=; the first source to know something wins, and artwork is downloaded into the [[file:artwork.org][art cache]].
+
+#+begin_src bash
+librelaunch fetch 'Half-Life 2'                  # one item
+librelaunch fetch --all --missing                # everything without a description or cover
+librelaunch fetch Deepwell --source steamgriddb --force
+librelaunch sources                              # the sources and their keys
+librelaunch secret set steamgriddb               # a key, read from stdin
+#+end_src
+
+In the GTK client: =fetch-metadata= (=SPC r m=, =C-c m=). Over the control socket: =metadata.fetch=; for agents: the =fetch_metadata= MCP tool.
+
+* Sources
+| Id | Knows | Items | Key |
+|----+-------+-------+-----|
+| =steamgriddb= | covers (600x900 grids), heroes, logos, icons | games and ROMs (Steam items by app id, others by title) | =steamgriddb= (from the site's API preferences) |
+| =steam= | description, developer, publisher, genres, release date, Metacritic score, website, store page, screenshots; library art from the CDN | Steam items | none |
+| =igdb= | description, genres, modes, developer, publisher, release date, cover, artwork, screenshots, websites | games and ROMs (Steam items by app id, others by title) | =igdb_client_id=, =igdb_client_secret= (a Twitch application) |
+| =screenscraper= | name, synopsis, genres, dates, developer, publisher, players, box art, fan art, wheel logo, screenshot | ROMs of known systems, matched by system, file name, size and CRC32 | =screenscraper_devid=, =screenscraper_devpassword=; =screenscraper_user= / =screenscraper_password= raise the quota |
+| =libretro-thumbnails= | box art (cover), title screen (hero), in-game snap | ROMs whose file names are No-Intro names | none |
+| =appstream= | description, summary, developer, license, homepage, screenshot | system and flatpak applications, read locally from installed metainfo files | none |
+| =wikipedia= | introduction, page link | anything; games try "TITLE (video game)" first, disambiguation pages are skipped | none |
+
+A source without its key is skipped silently when the default order is used, and reported when you name it with =--source=. =metadata.language= chooses description languages where a source has them.
+
+* What is written, and what never is
+| Thing | Written when |
+|-------+--------------|
+| description | the item has none; with =--force=, unless you edited it yourself |
+| facts | the key is missing; with =--force=, replacing a source's value; never one you set (=source: user=) |
+| artwork | the item lacks that kind; with =--force=, replacing a source's; never one you chose |
+| links, screenshots | the URL is not among the item's links yet (screenshots are links of kind =screenshot=) |
+
+Fetching again without =--force= changes nothing that is already there. Titles are never changed. Each fact and piece of artwork records the source it came from (=librelaunch meta ITEM=, =librelaunch show ITEM=).
+
+* Options
+| Option | Default | |
+|--------+---------+-|
+| =metadata.enabled= | =true= | off: no fetches at all (a named =--source= still works) |
+| =metadata.auto_fetch= | =false= | fetch for every item added (scans included), one at a time |
+| =metadata.sources= | all, as above | which sources, in priority order |
+| =metadata.language= | =en= | preferred description language |
+
+* Secrets
+API keys never go into the configuration. A secret =NAME= is looked up in this order:
+
+1. =$LAUNCH_SECRET_NAME= (upper case: =LAUNCH_SECRET_STEAMGRIDDB=), for containers and CI;
+2. the desktop keyring through libsecret (built with =SECRET=1=, and only when a session bus exists, so headless runs never block);
+3. =$XDG_CONFIG_HOME/librelaunch/secrets.yaml=, =NAME: "value"= lines, ignored with a warning unless the file is mode 0600 and yours.
+
+=librelaunch secret set NAME= reads the value from standard input (so it never lands in shell history: =pass show sgdb | librelaunch secret set steamgriddb=) and stores it in the keyring, else in that file with mode 0600; =librelaunch secret delete NAME= removes it. =librelaunch sources= shows which secrets are set and where, never their values.
+
+* Writing a source
+Implement =LaunchInfoProvider= (=src/info/launch-info-provider.h=): =get_id=, optionally =get_name=, =get_secrets= and =handles=, and =fetch=, which receives a =LaunchInfoQuery= (a thread-safe snapshot of the item: id, title, kind, provider, reference, system and file for ROMs, language) and a synchronous =SoupSession= of the worker thread it runs on, and returns a =LaunchMetadataRecord= (or =NULL= when it knows nothing). Register it with =launch_metadata_fetcher_register()= on =launch_service_get_metadata()=; add its id to =metadata.sources=. Plugins (M9) do the same.
+
+The pieces: =LaunchMetadataFetcher= (=launch-metadata.h=) runs the sources and merges (=launch_metadata_record_merge()=); =launch_metadata_apply()= writes a record under the rules above; =launch_service_fetch_metadata_async()= does both and emits =LaunchService::metadata-fetched=.

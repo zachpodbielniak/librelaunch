@@ -30,6 +30,9 @@ Item arguments accept an id, an id prefix of 8+ characters, or a title (case-ins
 | =providers= | providers, whether enabled and available |
 | =runners= | Wine, Proton and umu runners found (what =profile --runner= can name), see [[file:../launching/runners.org][runners]] |
 | =systems= | the emulator provider's systems, see [[file:../providers/emulator.org][emulator]] |
+| =fetch ITEM...= | metadata and artwork from the sources (=--all=, =--missing=, =--force=, =--source ID=), see [[file:../library/metadata.org][metadata]] |
+| =sources= | the metadata sources, enabled or not, and whether their secrets are set (never their values) |
+| =secret set NAME= / =secret delete NAME= | store (value read from stdin) or remove a source's API key |
 | =build ITEM= | clones (git) and builds a source item with its profile's options (=-p PROFILE=, =--update= pulls first), see [[file:../providers/source.org][source]] |
 
 * Output formats
