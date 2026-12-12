@@ -209,6 +209,13 @@ shot_prepare(
 			launch_gtk_window_run_command(window, "media-servers");
 		else if (g_strcmp0(shot->page, "continue") == 0)
 			launch_gtk_window_run_command(window, "show-continue");
+		else if (g_strcmp0(shot->page, "media-libraries") == 0)
+		{
+			/* a server's library tree, its music kept out of All items */
+			LaunchMediaManager *media = launch_app_get_media(launch_gtk_window_get_app(window));
+
+			launch_media_manager_set_library_in_all_items(media, "Living room", "Music", FALSE, NULL);
+		}
 	}
 	g_timeout_add(1200, shot_render, shot);
 	return G_SOURCE_REMOVE;

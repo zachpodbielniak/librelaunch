@@ -290,6 +290,14 @@ launch_config_init(
 	/* Backends whose servers are not synced ("jellyfin", "plex"); their items stay playable. */
 	/* LAUNCH_CONFIG_SET_STRV(config->media.disabled, NULL); */
 
+	/* == all_items: What the "All items" view leaves out.  Other views (a provider, a tag, a media */
+	/* Item kinds kept out of All items (app, game, rom, movie, show, album, ...). */
+	/* LAUNCH_CONFIG_SET_STRV(config->all_items.hide_kinds, NULL); */
+	/* Providers whose items are kept out of All items ("flatpak", "jellyfin", ...). */
+	/* LAUNCH_CONFIG_SET_STRV(config->all_items.hide_providers, NULL); */
+	/* Items with any of these tags are kept out of All items. */
+	/* LAUNCH_CONFIG_SET_STRV(config->all_items.hide_tags, NULL); */
+
 	/* == logging: Diagnostics. */
 	/* Least severe message printed. */
 	/* LAUNCH_CONFIG_SET_STRING(config->logging.level, "warning"); */

@@ -24,7 +24,8 @@ typedef enum
 	VIEW_QUERY,
 	VIEW_PROVIDER,
 	VIEW_CONTINUE,
-	VIEW_SERVER
+	VIEW_SERVER,
+	VIEW_MEDIA_LIBRARY /* view_arg: "SERVER-ID:LIBRARY-ID" */
 } ViewKind;
 
 struct _LaunchGtkWindow
@@ -54,6 +55,8 @@ struct _LaunchGtkWindow
 	GtkLabel             *subheading;
 	GtkButton            *view_button;
 	guint                 library_idle;     /* coalesced item signals: heading and sidebar */
+	gboolean              library_refilter; /* ...and the views, at that idle (All items rules changed) */
+	GHashTable           *collapsed_servers; /* media server ids whose library tree is folded */
 
 	ViewKind              view;
 	gchar                *view_arg;      /* collection id, tag, or query */
@@ -160,7 +163,26 @@ filter_item(
 			return FALSE;
 		break;
 	}
+	case VIEW_MEDIA_LIBRARY:
+	{
+		/* one library of one server: "SERVER:LIBRARY" */
+		const gchar *colon = strchr(self->view_arg, ':');
+		g_autofree gchar *prefix = colon != NULL ? g_strndup(self->view_arg, (gsize)(colon - self->view_arg + 1)) : NULL;
+		g_autofree gchar *library = NULL;
+
+		if (prefix == NULL || !launch_media_manager_owns_item(launch_app_get_media(self->app), item) ||
+		    !g_str_has_prefix(launch_item_get_provider_ref(item), prefix))
+			return FALSE;
+		library = launch_media_manager_get_item_library(launch_app_get_media(self->app), item);
+		if (g_strcmp0(library, colon + 1) != 0)
+			return FALSE;
+		break;
+	}
 	case VIEW_LIBRARY:
+		/* All items: what the all_items rules and library switches allow */
+		if (!launch_app_item_in_all_items(self->app, item))
+			return FALSE;
+		break;
 	default:
 		break;
 	}
@@ -215,6 +237,27 @@ collate_key(
 	ck->key = g_utf8_collate_key(title != NULL ? title : "", -1);
 	g_object_set_qdata_full(G_OBJECT(item), quark, ck, collate_key_free);
 	return ck->key;
+}
+
+/* "library:SERVER:LIBRARY" into its two ids */
+static gboolean
+split_library_target(
+	const gchar  *target,
+	gchar       **server_id,
+	gchar       **library_id
+){
+	const gchar *rest;
+	const gchar *colon;
+
+	if (target == NULL || strncmp(target, "library:", 8) != 0)
+		return FALSE;
+	rest = target + 8;
+	colon = strchr(rest, ':');
+	if (colon == NULL || colon == rest || colon[1] == '\0')
+		return FALSE;
+	*server_id = g_strndup(rest, (gsize)(colon - rest));
+	*library_id = g_strdup(colon + 1);
+	return TRUE;
 }
 
 static gint
@@ -618,7 +661,19 @@ launch_gtk_window_open_minibuffer(
 				LaunchMediaServer *server = g_ptr_array_index(servers, s_index);
 				g_autofree gchar *id = g_strdup_printf("server:%s", server->id);
 
+				g_autoptr(GPtrArray) libraries = launch_media_manager_list_libraries(launch_app_get_media(self->app),
+				                                                                     server->id);
+				guint l_index;
+
 				g_ptr_array_add(candidates, launch_candidate_new(id, server->name, server->backend));
+				for (l_index = 0; l_index < libraries->len; l_index++)
+				{
+					LaunchMediaLibrary *library = g_ptr_array_index(libraries, l_index);
+					g_autofree gchar *target = g_strdup_printf("library:%s:%s", server->id, library->id);
+					g_autofree gchar *label = g_strdup_printf("%s \xe2\x96\xb8 %s", server->name, library->name);
+
+					g_ptr_array_add(candidates, launch_candidate_new(target, label, "library"));
+				}
 			}
 		}
 		for (i = 0; i < g_list_model_get_n_items(collections); i++)
@@ -798,6 +853,9 @@ on_minibuffer_accepted(
 		launch_gtk_window_run_command(self, value);
 	else if (g_strcmp0(purpose, "switch-collection") == 0)
 	{
+		g_autofree gchar *server_id = NULL;
+		g_autofree gchar *library_id = NULL;
+
 		if (g_strcmp0(value, "view:library") == 0)
 			set_view(self, VIEW_LIBRARY, NULL, "Library");
 		else if (g_strcmp0(value, "view:favorites") == 0)
@@ -816,6 +874,16 @@ on_minibuffer_accepted(
 			                                                                      value + 7);
 
 			set_view(self, VIEW_SERVER, value + 7, server != NULL ? server->name : "Media server");
+		}
+		else if (split_library_target(value, &server_id, &library_id))
+		{
+			LaunchMediaManager *media = launch_app_get_media(self->app);
+			g_autoptr(LaunchMediaServer) server = launch_media_manager_get_server(media, server_id);
+			g_autoptr(LaunchMediaLibrary) library = launch_media_manager_find_library(media, server_id, library_id);
+			g_autofree gchar *title = g_strdup_printf("%s \xe2\x96\xb8 %s", server != NULL ? server->name : server_id,
+			                                          library != NULL ? library->name : "Library");
+
+			set_view(self, VIEW_MEDIA_LIBRARY, value + strlen("library:"), title);
 		}
 		else if (g_str_has_prefix(value, "tag:"))
 		{
@@ -1170,6 +1238,32 @@ COMMAND(cmd_toggle_view)
 
 	(void)argument;
 	return launch_config_set_string(self->config, "ui.view", list ? "list" : "grid", error);
+}
+
+/* the media library on view: in or out of All items */
+COMMAND(cmd_toggle_in_all_items)
+{
+	LaunchGtkWindow *self = WINDOW(user_data);
+	LaunchMediaManager *media = launch_app_get_media(self->app);
+	g_autofree gchar *target = NULL;
+	g_autofree gchar *server_id = NULL;
+	g_autofree gchar *library_id = NULL;
+	g_autoptr(LaunchMediaLibrary) library = NULL;
+	g_autofree gchar *text = NULL;
+
+	(void)argument;
+	target = self->view == VIEW_MEDIA_LIBRARY ? g_strdup_printf("library:%s", self->view_arg) : NULL;
+	if (!split_library_target(target, &server_id, &library_id) ||
+	    (library = launch_media_manager_find_library(media, server_id, library_id)) == NULL)
+	{
+		g_set_error_literal(error, LAUNCH_ERROR, LAUNCH_ERROR_INVALID, "open a media server's library first");
+		return FALSE;
+	}
+	if (!launch_media_manager_set_library_in_all_items(media, server_id, library_id, !library->in_all_items, error))
+		return FALSE;
+	text = g_strdup_printf("%s %s All items", library->name, library->in_all_items ? "left" : "is back in");
+	launch_gtk_window_toast(self, text);
+	return TRUE;
 }
 
 COMMAND(cmd_toggle_sidebar)
@@ -1685,6 +1779,7 @@ register_commands(
 		{ "new-collection", "Create a collection", cmd_new_collection },
 		{ "add-to-collection", "Add the selected item to a collection", cmd_add_to_collection },
 		{ "toggle-view", "Switch between grid and list", cmd_toggle_view },
+		{ "toggle-in-all-items", "Show or hide the media library on view in All items", cmd_toggle_in_all_items },
 		{ "toggle-sidebar", "Show or hide the sidebar", cmd_toggle_sidebar },
 		{ "next-theme", "Switch to the next colour theme", cmd_next_theme },
 		{ "zoom-in", "Bigger covers", cmd_zoom_in },
@@ -2227,6 +2322,163 @@ provider_icon(
 	return "application-x-executable-symbolic";
 }
 
+/* the icon of a media library's row */
+static const gchar *
+library_icon(
+	LaunchMediaLibraryKind kind
+){
+	switch (kind)
+	{
+	case LAUNCH_MEDIA_LIBRARY_MOVIES:
+		return "video-x-generic-symbolic";
+	case LAUNCH_MEDIA_LIBRARY_SHOWS:
+		return "video-display-symbolic";
+	case LAUNCH_MEDIA_LIBRARY_MUSIC:
+		return "audio-x-generic-symbolic";
+	case LAUNCH_MEDIA_LIBRARY_MIXED:
+	case LAUNCH_MEDIA_LIBRARY_OTHER:
+	default:
+		return "folder-videos-symbolic";
+	}
+}
+
+static void schedule_library_idle(LaunchGtkWindow *self, gboolean refilter_views);
+
+/* the disclosure arrow of a server row: fold or unfold its libraries */
+static void
+on_server_disclosure(
+	GtkButton *button,
+	gpointer   user_data
+){
+	LaunchGtkWindow *self = user_data;
+	const gchar *server_id = g_object_get_data(G_OBJECT(button), "server-id");
+
+	if (!g_hash_table_remove(self->collapsed_servers, server_id))
+		g_hash_table_add(self->collapsed_servers, g_strdup(server_id));
+	/* not from inside the button's own handler: the row is rebuilt */
+	schedule_library_idle(self, FALSE);
+}
+
+/* the "Show in All items" check of a library's popover */
+static void
+on_library_in_all_items(
+	GtkCheckButton *check,
+	gpointer        user_data
+){
+	LaunchGtkWindow *self = user_data;
+	g_autoptr(GError) error = NULL;
+
+	if (!launch_media_manager_set_library_in_all_items(launch_app_get_media(self->app),
+	                                                   g_object_get_data(G_OBJECT(check), "server-id"),
+	                                                   g_object_get_data(G_OBJECT(check), "library-id"),
+	                                                   gtk_check_button_get_active(check), &error))
+		launch_gtk_window_toast(self, error->message);
+}
+
+/* right click on a library row: its "Show in All items" switch */
+static void
+on_library_row_pressed(
+	GtkGestureClick *gesture,
+	gint             n_press,
+	gdouble          x,
+	gdouble          y,
+	gpointer         user_data
+){
+	LaunchGtkWindow *self = user_data;
+	GtkWidget *row = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(gesture));
+	GtkWidget *popover;
+	GtkWidget *check;
+	GdkRectangle where;
+
+	(void)n_press;
+	check = gtk_check_button_new_with_label("Show in All items");
+	gtk_check_button_set_active(GTK_CHECK_BUTTON(check),
+	                            GPOINTER_TO_INT(g_object_get_data(G_OBJECT(row), "in-all-items")));
+	g_object_set_data_full(G_OBJECT(check), "server-id", g_strdup(g_object_get_data(G_OBJECT(row), "server-id")),
+	                       g_free);
+	g_object_set_data_full(G_OBJECT(check), "library-id", g_strdup(g_object_get_data(G_OBJECT(row), "library-id")),
+	                       g_free);
+	g_signal_connect(check, "toggled", G_CALLBACK(on_library_in_all_items), self);
+	popover = gtk_popover_new();
+	gtk_popover_set_child(GTK_POPOVER(popover), check);
+	gtk_widget_set_parent(popover, row);
+	where.x = (gint)x;
+	where.y = (gint)y;
+	where.width = 1;
+	where.height = 1;
+	gtk_popover_set_pointing_to(GTK_POPOVER(popover), &where);
+	/* unparented when closed (the row may be rebuilt meanwhile) */
+	g_signal_connect(popover, "closed", G_CALLBACK(gtk_widget_unparent), NULL);
+	gtk_popover_popup(GTK_POPOVER(popover));
+}
+
+/*
+ * a media server's sidebar row and, unless folded, a row per library it
+ * provides (indented; a library switched out of All items shows a dimmed
+ * "hidden" sign; right click switches it)
+ */
+static void
+append_server_tree(
+	LaunchGtkWindow   *self,
+	LaunchMediaServer *server,
+	const gchar       *count,
+	const gchar       *target
+){
+	g_autoptr(GPtrArray) libraries = launch_media_manager_list_libraries(launch_app_get_media(self->app), server->id);
+	gboolean folded = g_hash_table_contains(self->collapsed_servers, server->id);
+	GtkWidget *row;
+	guint i;
+
+	row = sidebar_row(server->enabled ? "network-server-symbolic" : "network-offline-symbolic", server->name, count,
+	                  target);
+	if (libraries->len > 0)
+	{
+		GtkWidget *box = gtk_list_box_row_get_child(GTK_LIST_BOX_ROW(row));
+		GtkWidget *arrow = gtk_button_new_from_icon_name(folded ? "pan-end-symbolic" : "pan-down-symbolic");
+
+		gtk_widget_add_css_class(arrow, "flat");
+		gtk_widget_add_css_class(arrow, "launch-disclosure");
+		gtk_widget_set_valign(arrow, GTK_ALIGN_CENTER);
+		gtk_widget_set_tooltip_text(arrow, folded ? "Show its libraries" : "Hide its libraries");
+		g_object_set_data_full(G_OBJECT(arrow), "server-id", g_strdup(server->id), g_free);
+		g_signal_connect(arrow, "clicked", G_CALLBACK(on_server_disclosure), self);
+		gtk_box_append(GTK_BOX(box), arrow);
+	}
+	gtk_list_box_append(self->sidebar, row);
+	if (folded)
+		return;
+
+	for (i = 0; i < libraries->len; i++)
+	{
+		LaunchMediaLibrary *library = g_ptr_array_index(libraries, i);
+		g_autofree gchar *library_target = g_strdup_printf("library:%s:%s", server->id, library->id);
+		g_autofree gchar *library_count = g_strdup_printf("%u", library->items);
+		GtkGesture *click;
+		GtkWidget *child;
+
+		child = sidebar_row(library_icon(library->kind), library->name, library_count, library_target);
+		gtk_widget_add_css_class(child, "launch-sidebar-child");
+		if (!library->in_all_items)
+		{
+			GtkWidget *box = gtk_list_box_row_get_child(GTK_LIST_BOX_ROW(child));
+			GtkWidget *hidden = gtk_image_new_from_icon_name("view-conceal-symbolic");
+
+			gtk_widget_add_css_class(hidden, "dim-label");
+			gtk_widget_set_tooltip_text(hidden, "Not in All items (right click to change)");
+			gtk_box_insert_child_after(GTK_BOX(box), hidden, gtk_widget_get_first_child(box));
+			gtk_widget_set_tooltip_text(child, "Not in All items");
+		}
+		g_object_set_data_full(G_OBJECT(child), "server-id", g_strdup(server->id), g_free);
+		g_object_set_data_full(G_OBJECT(child), "library-id", g_strdup(library->id), g_free);
+		g_object_set_data(G_OBJECT(child), "in-all-items", GINT_TO_POINTER(library->in_all_items));
+		click = gtk_gesture_click_new();
+		gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(click), GDK_BUTTON_SECONDARY);
+		g_signal_connect(click, "pressed", G_CALLBACK(on_library_row_pressed), self);
+		gtk_widget_add_controller(child, GTK_EVENT_CONTROLLER(click));
+		gtk_list_box_append(self->sidebar, child);
+	}
+}
+
 /* rebuilds the sidebar: views, collections, smart collections, providers, tags */
 static void
 refresh_sidebar(
@@ -2238,20 +2490,24 @@ refresh_sidebar(
 	g_autofree gchar *favorites = NULL;
 	guint n_favorites;
 	guint n_items;
+	guint n_all;
 	guint i;
 	guint j;
 
 	gtk_list_box_remove_all(self->sidebar);
 	n_items = g_list_model_get_n_items(G_LIST_MODEL(self->library));
 	n_favorites = 0;
+	n_all = 0;
 	for (i = 0; i < n_items; i++)
 	{
 		g_autoptr(LaunchItem) item = g_list_model_get_item(G_LIST_MODEL(self->library), i);
 
 		if (launch_item_get_favorite(item))
 			n_favorites++;
+		if (launch_app_item_in_all_items(self->app, item))
+			n_all++;
 	}
-	all = g_strdup_printf("%u", n_items);
+	all = g_strdup_printf("%u", n_all);
 	favorites = g_strdup_printf("%u", n_favorites);
 	gtk_list_box_append(self->sidebar, sidebar_section("LIBRARY"));
 	gtk_list_box_append(self->sidebar, sidebar_row("view-grid-symbolic", "All items", all, "view:library"));
@@ -2288,9 +2544,7 @@ refresh_sidebar(
 					n++;
 			}
 			count = g_strdup_printf("%u", n);
-			gtk_list_box_append(self->sidebar, sidebar_row(server->enabled ? "network-server-symbolic"
-			                                                               : "network-offline-symbolic",
-			                                               server->name, count, target));
+			append_server_tree(self, server, count, target);
 		}
 		if (servers->len > 0)
 			gtk_list_box_append(self->sidebar, sidebar_row("emblem-system-symbolic", "Media servers…", NULL,
@@ -2523,9 +2777,38 @@ on_library_idle(
 	LaunchGtkWindow *self = user_data;
 
 	self->library_idle = 0;
+	if (self->library_refilter)
+	{
+		self->library_refilter = FALSE;
+		refilter(self);
+	}
 	update_heading(self);
 	refresh_sidebar(self);
 	return G_SOURCE_REMOVE;
+}
+
+/* the heading, sidebar and (with @refilter_views) the views, once per
+ * main-loop turn however many changes ask for it */
+static void
+schedule_library_idle(
+	LaunchGtkWindow *self,
+	gboolean         refilter_views
+){
+	if (refilter_views)
+		self->library_refilter = TRUE;
+	if (self->library_idle == 0)
+		self->library_idle = g_idle_add(on_library_idle, self);
+}
+
+/* a library's switch, a sync, or another process changed what All items
+ * holds or which libraries exist */
+static void
+on_libraries_changed(
+	LaunchMediaManager *media,
+	gpointer            user_data
+){
+	(void)media;
+	schedule_library_idle(user_data, TRUE);
 }
 
 static void
@@ -2547,8 +2830,7 @@ on_item_signal(
 
 	(void)library;
 	(void)item;
-	if (self->library_idle == 0)
-		self->library_idle = g_idle_add(on_library_idle, self);
+	schedule_library_idle(self, FALSE);
 }
 
 static void
@@ -2576,6 +2858,8 @@ on_config_changed(
 	}
 	else if (g_strcmp0(key, "ui.view") == 0 || g_strcmp0(key, "ui.sort") == 0 || g_strcmp0(key, "ui.show_hidden") == 0)
 		refilter(self);
+	else if (g_str_has_prefix(key, "all_items."))
+		schedule_library_idle(self, TRUE);
 	else if (g_strcmp0(key, "ui.dynamic_accent") == 0 && !config->ui.dynamic_accent)
 		launch_gtk_style_set_accent(NULL);
 	else if (g_str_has_prefix(key, "keys."))
@@ -2933,6 +3217,7 @@ launch_gtk_window_dispose(
 	g_clear_handle_id(&self->session_timer, g_source_remove);
 	g_clear_handle_id(&self->echo_timeout, g_source_remove);
 	g_clear_handle_id(&self->library_idle, g_source_remove);
+	g_clear_pointer(&self->collapsed_servers, g_hash_table_unref);
 	if (self->library != NULL)
 		g_signal_handlers_disconnect_by_data(self->library, self);
 	if (self->service != NULL)
@@ -2993,6 +3278,7 @@ launch_gtk_window_init(
 ){
 	self->view = VIEW_LIBRARY;
 	self->view_title = g_strdup("Library");
+	self->collapsed_servers = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 }
 
 LaunchGtkWindow *
@@ -3090,6 +3376,7 @@ launch_gtk_window_new(
 	g_signal_connect(self->config, "changed", G_CALLBACK(on_config_changed), self);
 	self->media_cancellable = g_cancellable_new();
 	g_signal_connect_swapped(launch_app_get_media(self->app), "servers-changed", G_CALLBACK(refresh_sidebar), self);
+	g_signal_connect(launch_app_get_media(self->app), "libraries-changed", G_CALLBACK(on_libraries_changed), self);
 	g_signal_connect(launch_app_get_media(self->app), "continue-changed", G_CALLBACK(on_continue_changed), self);
 	self->session_timer = g_timeout_add_seconds(1, on_session_tick, self);
 

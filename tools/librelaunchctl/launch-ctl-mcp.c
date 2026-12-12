@@ -62,7 +62,7 @@ static const CtlTool tools[] = {
 	  "\"kind\":{\"type\":\"string\"}},\"required\":[\"item\",\"url\"]}" },
 	{ "query_library", "query",
 	  "Run an LQL query over the library, e.g. items | filter \"rpg\" in tags | sort playtime DESC | limit 5. "
-	  "Sources: items, sessions, tags, collections, backups, media_servers.",
+	  "Sources: items, sessions, tags, collections, backups, media_servers, media_libraries.",
 	  "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"}},\"required\":[\"query\"]}" },
 	{ "scan_library", "scan", "Scan providers for new or changed items.",
 	  "{\"type\":\"object\",\"properties\":{\"provider\":{\"type\":\"string\"}}}" },
@@ -93,6 +93,15 @@ static const CtlTool tools[] = {
 	{ "list_media_servers", "media.servers",
 	  "The media servers added (Jellyfin, Plex; any number of each), with when each was last synced. Never tokens.",
 	  "{\"type\":\"object\",\"properties\":{\"backend\":{\"type\":\"string\"}}}" },
+	{ "list_media_libraries", "media.libraries",
+	  "Each media server's libraries (Jellyfin views, Plex sections: Movies, Shows, Music...) with item counts and "
+	  "whether each shows in All items.",
+	  "{\"type\":\"object\",\"properties\":{\"server\":{\"type\":\"string\"}}}" },
+	{ "set_media_library", "media.library_update",
+	  "Put a media server's library in the All items view (in_all_items=true) or keep it out (false); its own view "
+	  "still lists it. server and library by name or id.",
+	  "{\"type\":\"object\",\"properties\":{\"server\":{\"type\":\"string\"},\"library\":{\"type\":\"string\"},"
+	  "\"in_all_items\":{\"type\":\"boolean\"}},\"required\":[\"server\",\"library\",\"in_all_items\"]}" },
 	{ "sync_media", "media.sync",
 	  "Sync media servers into the library (one by name or id, or all); full=true also removes what a server no "
 	  "longer has.",

@@ -22,7 +22,7 @@ The window serves the [[file:../control/protocol.org][control socket]] and adds 
 * The window
 | Area | What it shows |
 |------+---------------|
-| Sidebar | Views (all items, favourites, recently played, running), media (continue watching, each media server with its count, /Media servers…/; only once a server is added), collections, smart collections (saved LQL queries), providers (each provider that has items, with its count) and tags. Collapsible (=toggle-sidebar=); =previous-view= / =next-view= step through it. |
+| Sidebar | Views (all items, favourites, recently played, running), media (continue watching, each media server with its count and, below it, the libraries it provides with theirs (the arrow folds them), /Media servers…/; only once a server is added), collections, smart collections (saved LQL queries), providers (each provider that has items, with its count) and tags. Collapsible (=toggle-sidebar=); =previous-view= / =next-view= step through it. |
 | Header | Sidebar toggle, the search entry, the layout switch (it shows the layout it switches to: a grid icon in the list, a list icon in the grid; also =t v=, =C-x t v= in the emacs profile, =toggle-view= from =M-x=, or =ui.view: grid= in the configuration), scan, preferences. |
 | Grid | Cover cards in 2:3; the card under the cursor lifts and glows in the accent colour. A star marks favourites, a dot marks running items. =ui.card_size= (or =C-+= / =C--=, or Ctrl+scroll) sets the width. |
 | List | One compact row per item: monogram, title, kind, playtime, tags. |
@@ -95,6 +95,8 @@ An item from a Jellyfin or Plex server has a *Playback* section instead of Save 
 - for a show, *Episodes*: one expander per season. The first season with unwatched episodes is open; the others load when you open them. Each episode shows its number, title, length and state (watched, or how far in), with *Play* and *Mark watched* buttons;
 - for an album, its *Tracks* the same way.
 
+Each server in the sidebar opens into its *libraries* (Jellyfin views, Plex sections: Movies, Shows, Music); a library's row shows its items alone. *All items* leaves out a library you switch out (right-click its row → /Show in All items/, the switch on each library in the Media servers dialog, or =toggle-in-all-items= while viewing it), and whatever the =all_items.*= options name; such a library shows a crossed-out eye. See [[file:../library/media.org][what All items shows]].
+
 *Continue watching* in the sidebar (=show-continue=) shows what to resume or watch next on every server. Each card's subtitle says what plays ("S01E02 · The Long Haul", "1h 05m left"), and launching a card plays exactly that.
 
 The *Media servers* dialog (=media-servers=, /Media servers…/ in the sidebar, or /Preferences → Media servers/) lists the servers, each with:
@@ -154,6 +156,7 @@ Every action is a named command from the =LaunchCommands= registry, so a key, a 
 | =play-episode= | choose an episode or track of the selected show or album (minibuffer), then play it |
 | =toggle-watched= | mark the selected media item watched, or unwatched |
 | =media-servers= / =sync-media= | the Media servers dialog / sync every server now |
+| =toggle-in-all-items= | the media library on view: in or out of All items |
 
 * Mouse
 Everything works without a keyboard: click a card to select it, double-click (or activate) to open its page, and use the header and detail-page buttons - Play, the profile arrow, favourite, stop, note and link entries; the sidebar switches views and the header buttons switch layout, scan and open preferences.

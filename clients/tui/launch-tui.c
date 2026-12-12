@@ -55,7 +55,9 @@ typedef enum
 	VIEW_TAG,
 	VIEW_QUERY,
 	VIEW_PROVIDER,
-	VIEW_CONTINUE
+	VIEW_CONTINUE,
+	VIEW_SERVER,       /* view_arg: a media server's id */
+	VIEW_MEDIA_LIBRARY /* view_arg: "SERVER-ID:LIBRARY-ID" */
 } ViewKind;
 
 /* 24-bit colours from the theme; has_* FALSE falls back to plain ANSI */
@@ -398,7 +400,33 @@ item_visible(
 		if (tui->continue_order == NULL || !g_hash_table_contains(tui->continue_order, launch_item_get_id(item)))
 			return FALSE;
 		break;
+	case VIEW_SERVER:
+	case VIEW_MEDIA_LIBRARY:
+	{
+		/* a media server's items, or one of its libraries' */
+		LaunchMediaManager *media = launch_app_get_media(tui->app);
+		const gchar *colon = tui->view == VIEW_MEDIA_LIBRARY ? strchr(tui->view_arg, ':') : NULL;
+		g_autofree gchar *server_id = colon != NULL ? g_strndup(tui->view_arg, (gsize)(colon - tui->view_arg))
+		                                            : g_strdup(tui->view_arg);
+		g_autofree gchar *prefix = g_strdup_printf("%s:", server_id);
+
+		if (!launch_media_manager_owns_item(media, item) ||
+		    !g_str_has_prefix(launch_item_get_provider_ref(item), prefix))
+			return FALSE;
+		if (colon != NULL)
+		{
+			g_autofree gchar *library = launch_media_manager_get_item_library(media, item);
+
+			if (g_strcmp0(library, colon + 1) != 0)
+				return FALSE;
+		}
+		break;
+	}
 	case VIEW_LIBRARY:
+		/* All items: what the all_items rules and library switches allow */
+		if (!launch_app_item_in_all_items(tui->app, item))
+			return FALSE;
+		break;
 	default:
 		break;
 	}
@@ -2205,6 +2233,30 @@ COMMAND(cmd_switch)
 	g_ptr_array_add(candidates, launch_candidate_new("view:favorites", "Favorites", "view"));
 	g_ptr_array_add(candidates, launch_candidate_new("view:recent", "Recently played", "view"));
 	g_ptr_array_add(candidates, launch_candidate_new("view:running", "Running", "view"));
+	/* media servers and their libraries */
+	{
+		LaunchMediaManager *media = launch_app_get_media(tui->app);
+		g_autoptr(GPtrArray) servers = launch_media_manager_list_servers(media, NULL);
+		guint s;
+
+		for (s = 0; s < servers->len; s++)
+		{
+			LaunchMediaServer *server = g_ptr_array_index(servers, s);
+			g_autoptr(GPtrArray) libraries = launch_media_manager_list_libraries(media, server->id);
+			g_autofree gchar *id = g_strdup_printf("server:%s", server->id);
+			guint l;
+
+			g_ptr_array_add(candidates, launch_candidate_new(id, server->name, server->backend));
+			for (l = 0; l < libraries->len; l++)
+			{
+				LaunchMediaLibrary *library = g_ptr_array_index(libraries, l);
+				g_autofree gchar *target = g_strdup_printf("library:%s:%s", server->id, library->id);
+				g_autofree gchar *label = g_strdup_printf("%s / %s", server->name, library->name);
+
+				g_ptr_array_add(candidates, launch_candidate_new(target, label, "library"));
+			}
+		}
+	}
 	for (i = 0; i < g_list_model_get_n_items(collections); i++)
 	{
 		g_autoptr(LaunchCollection) c = g_list_model_get_item(collections, i);
@@ -2264,6 +2316,32 @@ switch_to(
 
 		set_view(tui, VIEW_PROVIDER, target + 9, p != NULL ? launch_provider_get_name(p) : target + 9);
 	}
+	else if (g_str_has_prefix(target, "server:"))
+	{
+		g_autoptr(LaunchMediaServer) server = launch_media_manager_find_server(launch_app_get_media(tui->app),
+		                                                                       target + 7);
+
+		set_view(tui, VIEW_SERVER, server != NULL ? server->id : target + 7,
+		         server != NULL ? server->name : "Media server");
+	}
+	else if (g_str_has_prefix(target, "library:") && strchr(target + 8, ':') != NULL)
+	{
+		const gchar *rest = target + strlen("library:");
+		const gchar *colon = strchr(rest, ':');
+		g_autofree gchar *server_id = g_strndup(rest, (gsize)(colon - rest));
+		LaunchMediaManager *media = launch_app_get_media(tui->app);
+		g_autoptr(LaunchMediaServer) server = launch_media_manager_find_server(media, server_id);
+		g_autoptr(LaunchMediaLibrary) library = launch_media_manager_find_library(media, server_id, colon + 1);
+		g_autofree gchar *arg = NULL;
+		g_autofree gchar *title = NULL;
+
+		/* by id or name: the view keeps the ids */
+		arg = g_strdup_printf("%s:%s", server != NULL ? server->id : server_id,
+		                      library != NULL ? library->id : colon + 1);
+		title = g_strdup_printf("%s / %s", server != NULL ? server->name : server_id,
+		                        library != NULL ? library->name : colon + 1);
+		set_view(tui, VIEW_MEDIA_LIBRARY, arg, title);
+	}
 	else
 		set_view(tui, VIEW_LIBRARY, NULL, "Library");
 }
@@ -2307,6 +2385,11 @@ cycle_view(
 	case VIEW_CONTINUE: current = g_strdup("view:continue"); break;
 	case VIEW_COLLECTION: current = g_strdup_printf("collection:%s", tui->view_arg); break;
 	case VIEW_TAG: current = g_strdup_printf("tag:%s", tui->view_arg); break;
+	case VIEW_LIBRARY:
+	case VIEW_QUERY:
+	case VIEW_PROVIDER:
+	case VIEW_SERVER:
+	case VIEW_MEDIA_LIBRARY:
 	default: current = g_strdup("view:library"); break;
 	}
 	for (i = 0; i < targets->len; i++)

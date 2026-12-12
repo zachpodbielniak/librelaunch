@@ -91,6 +91,7 @@ items_table(
 	GHashTable *backup_counts;
 	GHashTable *backup_latest;
 	g_autoptr(GHashTable) media_server = NULL;
+	g_autoptr(GHashTable) media_library = NULL;
 	g_autoptr(GHashTable) media_played = NULL;
 	g_autoptr(GHashTable) media_position = NULL;
 	g_autoptr(GHashTable) media_duration = NULL;
@@ -133,7 +134,9 @@ items_table(
 	lql_table_add_column(table, "position", LQL_VALUE_TYPE_INT);
 	lql_table_add_column(table, "duration", LQL_VALUE_TYPE_INT);
 	lql_table_add_column(table, "year", LQL_VALUE_TYPE_INT);
+	lql_table_add_column(table, "library", LQL_VALUE_TYPE_STRING);
 	media_server = launch_library_get_metadata_column(library, "server");
+	media_library = launch_library_get_metadata_column(library, "media_library_name");
 	media_played = launch_library_get_metadata_column(library, "media_played");
 	media_position = launch_library_get_metadata_column(library, "media_position");
 	media_duration = launch_library_get_metadata_column(library, "media_duration");
@@ -212,6 +215,10 @@ items_table(
 			                                 : lql_value_new_null());
 			lql_record_take(row, "year", year != NULL && g_ascii_strtoll(year, NULL, 10) > 0
 			                             ? lql_value_new_int(g_ascii_strtoll(year, NULL, 10)) : lql_value_new_null());
+			/* the server library it came from ("Movies", "Music") */
+			lql_record_take(row, "library", g_hash_table_lookup(media_library, id) != NULL
+			                                ? lql_value_new_string(g_hash_table_lookup(media_library, id))
+			                                : lql_value_new_null());
 		}
 		lql_table_take_row(table, row);
 	}
@@ -272,6 +279,70 @@ media_servers_table(
 		lql_record_take(row, "verify_tls", lql_value_new_boolean(server->verify_tls));
 		lql_record_take(row, "last_sync", timestamp_or_null(server->last_sync));
 		lql_record_take(row, "items", lql_value_new_int(GPOINTER_TO_UINT(g_hash_table_lookup(counts, server->id))));
+		lql_table_take_row(table, row);
+	}
+	return table;
+}
+
+/* one row per media-server library (Jellyfin view, Plex section) */
+static LqlTable *
+media_libraries_table(
+	LaunchLibrary *library
+){
+	g_autoptr(GPtrArray) libraries = launch_library_list_media_libraries(library, NULL);
+	g_autoptr(GPtrArray) servers = launch_library_list_media_servers(library, NULL);
+	g_autoptr(GHashTable) item_library = launch_library_get_metadata_column(library, "media_library");
+	g_autoptr(GHashTable) counts = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	GHashTableIter iter;
+	gpointer item_id;
+	gpointer library_id;
+	LqlTable *table = lql_table_new();
+	guint i;
+
+	lql_table_add_column(table, "server", LQL_VALUE_TYPE_STRING);
+	lql_table_add_column(table, "server_id", LQL_VALUE_TYPE_STRING);
+	lql_table_add_column(table, "id", LQL_VALUE_TYPE_STRING);
+	lql_table_add_column(table, "name", LQL_VALUE_TYPE_STRING);
+	lql_table_add_column(table, "kind", LQL_VALUE_TYPE_STRING);
+	lql_table_add_column(table, "in_all_items", LQL_VALUE_TYPE_BOOLEAN);
+	lql_table_add_column(table, "items", LQL_VALUE_TYPE_INT);
+
+	/* items per "server\x1flibrary" */
+	g_hash_table_iter_init(&iter, item_library);
+	while (g_hash_table_iter_next(&iter, &item_id, &library_id))
+	{
+		LaunchItem *item = launch_library_get_item_by_id(library, item_id);
+		g_autofree gchar *server_id = NULL;
+		gchar *key;
+
+		if (item == NULL || !launch_media_parse_ref(launch_item_get_provider_ref(item), &server_id, NULL))
+			continue;
+		key = g_strconcat(server_id, "\x1f", (const gchar *)library_id, NULL);
+		g_hash_table_replace(counts, key, GUINT_TO_POINTER(GPOINTER_TO_UINT(g_hash_table_lookup(counts, key)) + 1));
+	}
+	for (i = 0; i < libraries->len; i++)
+	{
+		LaunchMediaLibrary *one = g_ptr_array_index(libraries, i);
+		g_autofree gchar *key = g_strconcat(one->server_id, "\x1f", one->id, NULL);
+		const gchar *server_name = one->server_id;
+		LqlRecord *row = lql_record_new();
+		guint s;
+
+		for (s = 0; s < servers->len; s++)
+		{
+			LaunchMediaServer *server = g_ptr_array_index(servers, s);
+
+			if (g_strcmp0(server->id, one->server_id) == 0)
+				server_name = server->name;
+		}
+		lql_record_take(row, "server", lql_value_new_string(server_name));
+		lql_record_take(row, "server_id", lql_value_new_string(one->server_id));
+		lql_record_take(row, "id", lql_value_new_string(one->id));
+		lql_record_take(row, "name", lql_value_new_string(one->name));
+		lql_record_take(row, "kind", lql_value_new_string(launch_enum_to_nick(LAUNCH_TYPE_MEDIA_LIBRARY_KIND,
+		                                                                      one->kind)));
+		lql_record_take(row, "in_all_items", lql_value_new_boolean(one->in_all_items));
+		lql_record_take(row, "items", lql_value_new_int(GPOINTER_TO_UINT(g_hash_table_lookup(counts, key))));
 		lql_table_take_row(table, row);
 	}
 	return table;
@@ -449,13 +520,14 @@ register_table(
  *
  * Returns: (transfer full) (array zero-terminated=1): the source commands
  *   queries can start with: "items", "sessions", "tags", "collections", "backups",
- *   "media_servers"
+ *   "media_servers", "media_libraries"
  */
 gchar **
 launch_query_list_sources(
 	void
 ){
-	const gchar *names[] = { "items", "sessions", "tags", "collections", "backups", "media_servers", NULL };
+	const gchar *names[] = { "items", "sessions", "tags", "collections", "backups", "media_servers", "media_libraries",
+	                         NULL };
 
 	return g_strdupv((gchar **)names);
 }
@@ -496,7 +568,8 @@ launch_query_run(
 	    !register_table(env, "tags", tags_table(library), &local) ||
 	    !register_table(env, "collections", collections_table(library), &local) ||
 	    !register_table(env, "backups", backups_table(library), &local) ||
-	    !register_table(env, "media_servers", media_servers_table(library), &local))
+	    !register_table(env, "media_servers", media_servers_table(library), &local) ||
+	    !register_table(env, "media_libraries", media_libraries_table(library), &local))
 	{
 		g_set_error(error, LAUNCH_ERROR, LAUNCH_ERROR_FAILED, "cannot set up the query sources: %s", local->message);
 		return NULL;

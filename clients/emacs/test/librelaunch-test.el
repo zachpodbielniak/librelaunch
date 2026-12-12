@@ -140,7 +140,21 @@
   (librelaunch-test--setup)
   (should-not (librelaunch--json "media" "servers"))
   (should-not (librelaunch--json "media" "continue"))
-  (should-error (librelaunch-media-continue) :type 'user-error))
+  (should-not (librelaunch--json "media" "libraries"))
+  (should-error (librelaunch-media-continue) :type 'user-error)
+  (should-error (librelaunch-media-libraries) :type 'user-error))
+
+(ert-deftest librelaunch-test-library-candidates ()
+  "Libraries complete as \"SERVER / NAME\" and say when they are out of All items."
+  (let* ((libraries (list '((server_name . "nas-main") (server . "5313b46b") (id . "v1") (name . "Movies")
+                            (kind . "movies") (items . 2105) (in_all_items . t))
+                          '((server_name . "nas-main") (server . "5313b46b") (id . "v3") (name . "Music")
+                            (kind . "music") (items . 4041) (in_all_items . nil))))
+         (table (librelaunch--library-candidates libraries)))
+    (should (equal (librelaunch--get (gethash "nas-main / Music" table) 'id) "v3"))
+    (should (equal (librelaunch--library-annotation (nth 0 libraries)) "  movies, 2105 items"))
+    (should (equal (librelaunch--library-annotation (nth 1 libraries))
+                   "  music, 4041 items, not in All items"))))
 
 (provide 'librelaunch-test)
 

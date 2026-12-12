@@ -79,13 +79,14 @@ fixture_teardown(
 	g_free(f->db);
 }
 
-/* a server signed in by password (Jellyfin) or token (Plex), added */
+/* a server signed in by password (Jellyfin) or token (Plex), added to
+ * @media (the fixture's, or an app's) */
 static gchar *
-add_server(
-	Fixture     *f,
-	const gchar *backend,
-	const gchar *where,
-	const gchar *name
+add_server_to(
+	LaunchMediaManager *media,
+	const gchar        *backend,
+	const gchar        *where,
+	const gchar        *name
 ){
 	g_autoptr(GError) error = NULL;
 	g_autoptr(LaunchMediaServer) server = NULL;
@@ -93,19 +94,30 @@ add_server(
 	g_autofree gchar *url = g_strdup_printf("%s/%s", fake.base, where);
 	g_autofree gchar *token = NULL;
 
-	server = launch_media_manager_new_server(f->media, backend, name, url, &error);
+	server = launch_media_manager_new_server(media, backend, name, url, &error);
 	g_assert_no_error(error);
 	if (g_strcmp0(backend, "jellyfin") == 0)
 		login = launch_media_login_new(LAUNCH_MEDIA_LOGIN_PASSWORD, "zach", "secret");
 	else
 		login = launch_media_login_new(LAUNCH_MEDIA_LOGIN_TOKEN, NULL, PLEX_TOKEN);
-	g_assert_true(launch_media_manager_login_begin(f->media, server, login, NULL, &error));
-	g_assert_cmpint(launch_media_manager_login_finish(f->media, server, login, &token, NULL, &error), ==,
+	g_assert_true(launch_media_manager_login_begin(media, server, login, NULL, &error));
+	g_assert_cmpint(launch_media_manager_login_finish(media, server, login, &token, NULL, &error), ==,
 	                LAUNCH_MEDIA_LOGIN_DONE);
 	g_assert_no_error(error);
-	g_assert_true(launch_media_manager_add_server(f->media, server, token, &error));
+	g_assert_true(launch_media_manager_add_server(media, server, token, &error));
 	g_assert_no_error(error);
 	return g_strdup(server->id);
+}
+
+/* a server added to the fixture's manager */
+static gchar *
+add_server(
+	Fixture     *f,
+	const gchar *backend,
+	const gchar *where,
+	const gchar *name
+){
+	return add_server_to(f->media, backend, where, name);
 }
 
 /* the library item of a server's entry */
@@ -519,8 +531,11 @@ test_sync(
 	g_assert_true(launch_media_manager_sync(f->media, NULL, FALSE, NULL, &added, &updated, &removed, &error));
 	g_assert_no_error(error);
 	g_assert_cmpuint(added, ==, 0);
-	g_assert_cmpuint(count_requests("/jf1/Items", "minDateLastSaved=", NULL), ==, 1);
-	g_assert_cmpuint(count_requests("/jf1/Items", "minDateLastSavedForUser=", NULL), ==, 1);
+	/* once per library: jf1 lists Films, Series and Music (its collection
+	 * view only regroups them) */
+	g_assert_cmpuint(count_requests("/jf1/Items", "minDateLastSaved=", NULL), ==, 3);
+	g_assert_cmpuint(count_requests("/jf1/Items", "minDateLastSavedForUser=", NULL), ==, 3);
+	g_assert_cmpuint(count_requests("/jf1/Items", "parentId=v-box", NULL), ==, 0);
 	g_assert_cmpuint(count_requests("/plex1/library/sections/1/all", "updatedAt%3E%3E=", NULL), ==, 1);
 	g_assert_cmpuint(count_requests("/plex1/library/sections/1/all", "lastViewedAt%3E%3E=", NULL), ==, 1);
 	g_free(year);
@@ -779,6 +794,300 @@ test_sync_blank_title(
 	g_assert_cmpstr(launch_item_get_title(album), ==, "The Quiet Quartet — untitled album");
 }
 
+static guint libraries_changed;
+
+static void
+on_libraries_changed(
+	LaunchMediaManager *media,
+	gpointer            user_data
+){
+	(void)media;
+	(void)user_data;
+	libraries_changed++;
+}
+
+/* the library of one library row, by name */
+static const LaunchMediaLibrary *
+library_named(
+	GPtrArray   *libraries,
+	const gchar *name
+){
+	guint i;
+
+	for (i = 0; i < libraries->len; i++)
+	{
+		const LaunchMediaLibrary *library = g_ptr_array_index(libraries, i);
+
+		if (g_strcmp0(library->name, name) == 0)
+			return library;
+	}
+	return NULL;
+}
+
+/* a named library's kind, or -1 when there is none */
+static gint
+kind_named(
+	GPtrArray   *libraries,
+	const gchar *name
+){
+	const LaunchMediaLibrary *library = library_named(libraries, name);
+
+	return library != NULL ? (gint)library->kind : -1;
+}
+
+/* a named library's item count, or -1 when there is none */
+static gint
+items_named(
+	GPtrArray   *libraries,
+	const gchar *name
+){
+	const LaunchMediaLibrary *library = library_named(libraries, name);
+
+	return library != NULL ? (gint)library->items : -1;
+}
+
+/* each server's libraries (Jellyfin views, Plex sections), the library of
+ * each item, the "show in All items" switch kept across syncs, and a
+ * library the server drops */
+static void
+test_libraries(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *jf1 = NULL;
+	g_autofree gchar *px = NULL;
+	g_autofree gchar *library_id = NULL;
+	g_autofree gchar *name = NULL;
+	g_autoptr(GPtrArray) libraries = NULL;
+	g_autoptr(GPtrArray) plex_libraries = NULL;
+	g_autoptr(LaunchMediaLibrary) music = NULL;
+	g_autoptr(LaunchMediaLibrary) unknown = NULL;
+	const LaunchMediaLibrary *films;
+	LaunchItem *album;
+	LaunchItem *film;
+
+	(void)data;
+	jf1 = add_server(f, "jellyfin", "jf1", "Living room");
+	px = add_server(f, "plex", "plex1", "Den");
+	g_mutex_lock(&fakes.lock);
+	fakes.plex_music = TRUE;
+	g_mutex_unlock(&fakes.lock);
+	libraries_changed = 0;
+	g_signal_connect(f->media, "libraries-changed", G_CALLBACK(on_libraries_changed), NULL);
+	g_assert_true(launch_media_manager_sync(f->media, NULL, TRUE, NULL, NULL, NULL, NULL, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(libraries_changed, >, 0);
+
+	/* Jellyfin: the views that hold items, in the server's order; the
+	 * collection view only regroups them and is left out */
+	libraries = launch_media_manager_list_libraries(f->media, jf1);
+	g_assert_cmpuint(libraries->len, ==, 3);
+	films = g_ptr_array_index(libraries, 0);
+	g_assert_cmpstr(films->id, ==, "v-movies");
+	g_assert_cmpstr(films->server_id, ==, jf1);
+	g_assert_cmpint(films->kind, ==, LAUNCH_MEDIA_LIBRARY_MOVIES);
+	g_assert_cmpuint(films->items, ==, 1);
+	g_assert_true(films->in_all_items);
+	g_assert_cmpint(kind_named(libraries, "Series"), ==, LAUNCH_MEDIA_LIBRARY_SHOWS);
+	g_assert_cmpint(kind_named(libraries, "Music"), ==, LAUNCH_MEDIA_LIBRARY_MUSIC);
+	g_assert_null(library_named(libraries, "Collections"));
+	/* Plex: its sections, photos left out */
+	plex_libraries = launch_media_manager_list_libraries(f->media, "Den");
+	g_assert_cmpuint(plex_libraries->len, ==, 3);
+	g_assert_cmpint(kind_named(plex_libraries, "Music"), ==, LAUNCH_MEDIA_LIBRARY_MUSIC);
+	g_assert_cmpint(items_named(plex_libraries, "Music"), ==, 1);
+
+	/* each item knows its library (id and name as metadata) */
+	album = media_item(f, "jellyfin", jf1, "a1");
+	film = media_item(f, "jellyfin", jf1, "m1");
+	library_id = launch_media_manager_get_item_library(f->media, album);
+	g_assert_cmpstr(library_id, ==, "v-music");
+	name = launch_library_get_metadata(f->library, launch_item_get_id(album), "media_library_name");
+	g_assert_cmpstr(name, ==, "Music");
+	g_clear_pointer(&library_id, g_free);
+	library_id = launch_media_manager_get_item_library(f->media, media_item(f, "plex", px, "pa1"));
+	g_assert_cmpstr(library_id, ==, "4");
+
+	/* switched out of All items, by name: only that library's items */
+	g_assert_true(launch_media_manager_item_in_all_items(f->media, album));
+	libraries_changed = 0;
+	g_assert_true(launch_media_manager_set_library_in_all_items(f->media, "Living room", "music", FALSE, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(libraries_changed, ==, 1);
+	g_assert_false(launch_media_manager_item_in_all_items(f->media, album));
+	g_assert_true(launch_media_manager_item_in_all_items(f->media, film));
+	g_assert_true(launch_media_manager_item_in_all_items(f->media, media_item(f, "plex", px, "pa1")));
+	music = launch_media_manager_find_library(f->media, jf1, "v-music");
+	g_assert_false(music->in_all_items);
+
+	/* unknown names */
+	unknown = launch_media_manager_find_library(f->media, jf1, "Podcasts");
+	g_assert_null(unknown);
+	g_assert_false(launch_media_manager_set_library_in_all_items(f->media, jf1, "Podcasts", FALSE, &error));
+	g_assert_error(error, LAUNCH_ERROR, LAUNCH_ERROR_NOT_FOUND);
+	g_clear_error(&error);
+	g_assert_false(launch_media_manager_set_library_in_all_items(f->media, "Attic", "Music", FALSE, &error));
+	g_assert_error(error, LAUNCH_ERROR, LAUNCH_ERROR_NOT_FOUND);
+	g_clear_error(&error);
+
+	/* a sync keeps your switch */
+	g_assert_true(launch_media_manager_sync(f->media, jf1, TRUE, NULL, NULL, NULL, NULL, &error));
+	g_clear_pointer(&music, launch_media_library_free);
+	music = launch_media_manager_find_library(f->media, jf1, "Music");
+	g_assert_nonnull(music);
+	g_assert_false(music->in_all_items);
+	g_assert_false(launch_media_manager_item_in_all_items(f->media, media_item(f, "jellyfin", jf1, "a1")));
+
+	/* the server drops its music library: gone, and (full sync) its album */
+	g_mutex_lock(&fakes.lock);
+	fakes.drop_music_view = TRUE;
+	g_mutex_unlock(&fakes.lock);
+	g_assert_true(launch_media_manager_sync(f->media, jf1, TRUE, NULL, NULL, NULL, NULL, &error));
+	g_assert_no_error(error);
+	g_clear_pointer(&libraries, g_ptr_array_unref);
+	libraries = launch_media_manager_list_libraries(f->media, jf1);
+	g_assert_cmpuint(libraries->len, ==, 2);
+	g_assert_null(library_named(libraries, "Music"));
+	g_assert_null(media_item(f, "jellyfin", jf1, "a1"));
+
+	/* removing the server removes its libraries */
+	g_assert_true(launch_media_manager_remove_server(f->media, jf1, NULL, &error));
+	g_assert_no_error(error);
+	g_clear_pointer(&libraries, g_ptr_array_unref);
+	libraries = launch_library_list_media_libraries(f->library, jf1);
+	g_assert_cmpuint(libraries->len, ==, 0);
+}
+
+/* a server synced before libraries were known (here: one that listed no
+ * views) is listed whole once they are, so every item learns its library;
+ * after that, syncs are incremental again */
+static void
+test_libraries_upgrade(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *jf1 = NULL;
+	g_autofree gchar *library_id = NULL;
+
+	(void)data;
+	jf1 = add_server(f, "jellyfin", "jf1", "Living room");
+	g_mutex_lock(&fakes.lock);
+	fakes.no_views = TRUE;
+	g_mutex_unlock(&fakes.lock);
+	g_assert_true(launch_media_manager_sync(f->media, jf1, TRUE, NULL, NULL, NULL, NULL, &error));
+	g_assert_no_error(error);
+	library_id = launch_media_manager_get_item_library(f->media, media_item(f, "jellyfin", jf1, "m1"));
+	g_assert_null(library_id);
+	/* listed whole, with no parent */
+	g_assert_cmpuint(count_requests("/jf1/Items", "parentId=v-", NULL), ==, 0);
+
+	/* the server has views now: an ordinary (incremental) sync is full once */
+	g_mutex_lock(&fakes.lock);
+	fakes.no_views = FALSE;
+	g_ptr_array_set_size(fakes.requests, 0);
+	g_mutex_unlock(&fakes.lock);
+	g_assert_true(launch_media_manager_sync(f->media, jf1, FALSE, NULL, NULL, NULL, NULL, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(count_requests("/jf1/Items", "minDateLastSaved", NULL), ==, 0);
+	library_id = launch_media_manager_get_item_library(f->media, media_item(f, "jellyfin", jf1, "s1"));
+	g_assert_cmpstr(library_id, ==, "v-shows");
+	g_clear_pointer(&library_id, g_free);
+
+	/* and incremental from then on */
+	g_mutex_lock(&fakes.lock);
+	g_ptr_array_set_size(fakes.requests, 0);
+	g_mutex_unlock(&fakes.lock);
+	g_assert_true(launch_media_manager_sync(f->media, jf1, FALSE, NULL, NULL, NULL, NULL, &error));
+	g_assert_cmpuint(count_requests("/jf1/Items", "minDateLastSaved=", NULL), ==, 3);
+}
+
+/* what "All items" leaves out: hidden items, kinds, providers, tags, and
+ * libraries switched out (launch_app_item_in_all_items) */
+static void
+test_all_items(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LaunchConfig) config = NULL;
+	g_autoptr(LaunchApp) app = NULL;
+	g_autoptr(LaunchItem) game = NULL;
+	g_autofree gchar *db = NULL;
+	g_autofree gchar *jf1 = NULL;
+	LaunchMediaManager *media;
+	LaunchLibrary *library;
+	LaunchItem *album;
+	LaunchItem *film;
+	LaunchItem *added;
+	const gchar *kinds[] = { "album", NULL };
+	const gchar *providers[] = { "path", NULL };
+	const gchar *tags[] = { "work", NULL };
+	const gchar *none[] = { NULL };
+
+	(void)data;
+	db = g_build_filename(f->dir, "app.db", NULL);
+	config = launch_config_new();
+	g_assert_true(launch_config_set_string(config, "library.database", db, &error));
+	g_assert_true(launch_config_set_boolean(config, "library.scan_on_start", FALSE, &error));
+	app = launch_app_new(config);
+	g_assert_true(launch_app_startup(app, &error));
+	g_assert_no_error(error);
+	media = launch_app_get_media(app);
+	library = launch_app_get_library(app);
+	jf1 = add_server_to(media, "jellyfin", "jf1", "Living room");
+	g_assert_true(launch_media_manager_sync(media, jf1, TRUE, NULL, NULL, NULL, NULL, &error));
+	g_assert_no_error(error);
+	{
+		g_autofree gchar *ref = g_strdup_printf("%s:a1", jf1);
+		g_autofree gchar *film_ref = g_strdup_printf("%s:m1", jf1);
+
+		album = launch_library_find_item(library, "jellyfin", ref);
+		film = launch_library_find_item(library, "jellyfin", film_ref);
+	}
+	game = launch_item_new("Quiet Hills", LAUNCH_ITEM_KIND_GAME, "path", "/games/quiet-hills");
+	g_assert_true(launch_library_add_item(library, game, NULL, &error));
+	added = launch_library_get_item_by_id(library, launch_item_get_id(game));
+
+	/* nothing configured: everything */
+	g_assert_true(launch_app_item_in_all_items(app, album));
+	g_assert_true(launch_app_item_in_all_items(app, film));
+	g_assert_true(launch_app_item_in_all_items(app, added));
+
+	/* a kind */
+	g_assert_true(launch_config_set_string_list(config, "all_items.hide_kinds", kinds, &error));
+	g_assert_false(launch_app_item_in_all_items(app, album));
+	g_assert_true(launch_app_item_in_all_items(app, film));
+	g_assert_true(launch_config_set_string_list(config, "all_items.hide_kinds", none, &error));
+
+	/* a provider */
+	g_assert_true(launch_config_set_string_list(config, "all_items.hide_providers", providers, &error));
+	g_assert_false(launch_app_item_in_all_items(app, added));
+	g_assert_true(launch_app_item_in_all_items(app, album));
+	g_assert_true(launch_config_set_string_list(config, "all_items.hide_providers", none, &error));
+
+	/* a tag */
+	g_assert_true(launch_library_add_tag(library, launch_item_get_id(added), "work", &error));
+	g_assert_true(launch_config_set_string_list(config, "all_items.hide_tags", tags, &error));
+	g_assert_false(launch_app_item_in_all_items(app, added));
+	g_assert_true(launch_config_set_string_list(config, "all_items.hide_tags", none, &error));
+	g_assert_true(launch_app_item_in_all_items(app, added));
+
+	/* hidden, unless hidden items are shown */
+	launch_item_set_hidden(added, TRUE);
+	g_assert_true(launch_library_save_item(library, added, &error));
+	g_assert_false(launch_app_item_in_all_items(app, added));
+	g_assert_true(launch_config_set_boolean(config, "ui.show_hidden", TRUE, &error));
+	g_assert_true(launch_app_item_in_all_items(app, added));
+
+	/* a library switched out */
+	g_assert_true(launch_media_manager_set_library_in_all_items(media, jf1, "Music", FALSE, &error));
+	g_assert_false(launch_app_item_in_all_items(app, album));
+	g_assert_true(launch_app_item_in_all_items(app, film));
+	g_assert_no_error(error);
+}
+
 static guint queued_done;
 
 static void
@@ -816,8 +1125,9 @@ test_sync_queued(
 	launch_media_manager_sync_async(f->media, "Living room", TRUE, NULL, on_queued_synced, f);
 	g_main_loop_run(f->loop);
 	g_assert_cmpuint(queued_done, ==, 3);
-	/* three listings (the incremental one makes two passes) */
-	g_assert_cmpuint(count_requests("/jf1/Items", "startIndex=0", NULL), ==, 4);
+	/* three listings of jf1's three libraries (the incremental one makes
+	 * two passes each): 3 + 6 + 3 */
+	g_assert_cmpuint(count_requests("/jf1/Items", "startIndex=0", NULL), ==, 12);
 	g_assert_nonnull(media_item(f, "jellyfin", jf1, "m1"));
 }
 
@@ -973,6 +1283,23 @@ test_query(
 	g_free(cell);
 	cell = query_cell(f->library, "items | filter title == \"Signal Garden\"", "year", &rows);
 	g_assert_cmpstr(cell, ==, "2016");
+	g_free(cell);
+
+	/* the library an item came from, and the libraries themselves */
+	g_assert_true(g_strv_contains((const gchar * const *)sources, "media_libraries"));
+	cell = query_cell(f->library, "items | filter library == \"Music\"", "title", &rows);
+	g_assert_cmpuint(rows, ==, 1);
+	g_assert_cmpstr(cell, ==, "Blue Hours");
+	g_free(cell);
+	g_assert_true(launch_media_manager_set_library_in_all_items(f->media, jf1, "Music", FALSE, &error));
+	cell = query_cell(f->library, "media_libraries | filter server == \"Living room\" and not in_all_items", "name",
+	                  &rows);
+	g_assert_cmpuint(rows, ==, 1);
+	g_assert_cmpstr(cell, ==, "Music");
+	g_free(cell);
+	cell = query_cell(f->library, "media_libraries | filter kind == \"movies\" and server == \"Den\"", "items", &rows);
+	g_assert_cmpuint(rows, ==, 1);
+	g_assert_cmpstr(cell, ==, "1");
 }
 
 /* -- playback ---------------------------------------------------------------------- */
@@ -1514,6 +1841,9 @@ main(
 	ADD("/media/sync-artwork-after", test_sync_artwork_after);
 	ADD("/media/sync-queued", test_sync_queued);
 	ADD("/media/sync-blank-title", test_sync_blank_title);
+	ADD("/media/libraries", test_libraries);
+	ADD("/media/libraries-upgrade", test_libraries_upgrade);
+	ADD("/media/all-items", test_all_items);
 	ADD("/media/children-and-continue", test_children_and_continue);
 	ADD("/media/query", test_query);
 	ADD("/media/commands", test_commands);

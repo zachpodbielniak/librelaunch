@@ -26,7 +26,8 @@ Values are percent-escaped and quoted. =DeviceId= is the server record's device 
 * Endpoints
 | Use | Request |
 |-----+---------|
-| Library | =GET /Items?recursive=true&includeItemTypes=Movie,Series,MusicAlbum&fields=Overview,Genres,DateLastSaved,ProductionYear,CommunityRating,ProviderIds,AlbumArtist&enableUserData=true&enableTotalRecordCount=true&sortBy=SortName&startIndex=N&limit=200&userId=U=, paged until =TotalRecordCount=. =includeItemTypes= is always sent: since 12.0 =recursive= applies only with it. |
+| Libraries | =GET /UserViews?userId=U=: the user's views. =CollectionType= =movies=, =tvshows= and =music= become libraries of those kinds; none, =mixed= and =homevideos= become =mixed=; =boxsets=, =playlists=, =livetv=, =books= and =photos= are left out (they regroup items listed elsewhere, or hold nothing imported). A server that lists no views is listed whole. |
+| Library | One listing per library, with =&parentId=VIEW= added: =GET /Items?recursive=true&includeItemTypes=Movie,Series,MusicAlbum&fields=Overview,Genres,DateLastSaved,ProductionYear,CommunityRating,ProviderIds,AlbumArtist&enableUserData=true&enableTotalRecordCount=true&sortBy=SortName&startIndex=N&limit=200&userId=U=, paged until =TotalRecordCount=. =includeItemTypes= is always sent: since 12.0 =recursive= applies only with it. |
 | Changes | the same with =minDateLastSaved=ISO= (metadata), then with =minDateLastSavedForUser=ISO= (watched state) |
 | Children | =GET /Items?parentId=ID&fields=…&enableUserData=true&sortBy=ParentIndexNumber,IndexNumber,SortName= (a show's seasons, a season's episodes, an album's tracks) |
 | Next episode | =GET /Shows/NextUp?seriesId=ID&limit=1&enableResumable=true= |

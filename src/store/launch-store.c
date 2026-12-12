@@ -158,6 +158,22 @@ static const gchar migration_4_up[] =
 static const gchar migration_4_down[] =
 	"DROP TABLE media_servers;";
 
+/*
+ * Migration 5: a media server's libraries (Jellyfin views, Plex
+ * sections), refreshed by every sync.  in_all_items is yours: whether the
+ * library's items show in "All items"; a sync never changes it.  An
+ * item's library is its `media_library` metadata.
+ */
+static const gchar migration_5_up[] =
+	"CREATE TABLE media_libraries ("
+	"  server_id TEXT NOT NULL REFERENCES media_servers(id) ON DELETE CASCADE,"
+	"  id TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'other',"
+	"  in_all_items INTEGER NOT NULL DEFAULT 1, position INTEGER NOT NULL DEFAULT 0,"
+	"  PRIMARY KEY (server_id, id));";
+
+static const gchar migration_5_down[] =
+	"DROP TABLE media_libraries;";
+
 /* applies every pending migration */
 static gboolean
 migrate(
@@ -176,6 +192,7 @@ migrate(
 	migrations[1] = orm_migration_new(2, "item aliases (merged duplicates)", migration_2_up, migration_2_down);
 	migrations[2] = orm_migration_new(3, "save-game backups", migration_3_up, migration_3_down);
 	migrations[3] = orm_migration_new(4, "media servers", migration_4_up, migration_4_down);
+	migrations[4] = orm_migration_new(5, "media libraries", migration_5_up, migration_5_down);
 
 	cause = NULL;
 	migrator = orm_migrator_new(self->connection, (OrmMigration * const *)migrations, G_N_ELEMENTS(migrations),

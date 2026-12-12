@@ -150,6 +150,8 @@ See [[file:../library/media.org][media servers]]. Servers are named by id or nam
 | =media.server_test= | =server= | ="Jellyfin 12.4.0 on nas, signed in as zach"= |
 | =media.sync= | [=server=, =full=] | ={added, updated, removed}= when merged |
 | =media.continue= | [=refresh=] | entries, newest first (below) |
+| =media.libraries= | [=server=] | each server's libraries: ={server, id, name, kind, in_all_items, items, position}= |
+| =media.library_update= | =server=, =library=, =in_all_items= | the library; =not_found= for an unknown server or library |
 | =media.children= | =item=, [=ref= (a season)] | a show's seasons, a season's episodes, an album's tracks |
 | =media.play= | =item=, [=entry=, =start= (ms; -1 resumes)] | the session (the player started; the instance reports progress) |
 | =media.set_played= | =item=, [=entry=, =played= (default =true=)] | =true= |
@@ -195,6 +197,7 @@ After =events.subscribe= the connection also receives notifications:
 | =metadata= | =fetched= | ={item_id, changes}= |
 | =saves= | =backed-up=, =restored= | the backup: ={id, item_id, path, created, size, files, format, reason}= |
 | =media= | =synced= | ={server, added, updated, removed}= |
+| =media= | =libraries-changed= | null: a server's libraries or a library's All items switch changed |
 | =media= | =artwork= | ={server, stored, remaining}=: a step of a sync's background artwork (=remaining= 0: done) |
 | =media= | =progress= | ={item_id, entry, position, duration, paused}= (as reported to the server) |
 | =media= | =played= | ={item_id, entry, played}= |

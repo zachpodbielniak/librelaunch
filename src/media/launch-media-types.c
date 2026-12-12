@@ -42,6 +42,13 @@ G_DEFINE_ENUM_TYPE(LaunchMediaEntryKind, launch_media_entry_kind,
 	G_DEFINE_ENUM_VALUE(LAUNCH_MEDIA_ENTRY_TRACK, "track"),
 	G_DEFINE_ENUM_VALUE(LAUNCH_MEDIA_ENTRY_OTHER, "other"))
 
+G_DEFINE_ENUM_TYPE(LaunchMediaLibraryKind, launch_media_library_kind,
+	G_DEFINE_ENUM_VALUE(LAUNCH_MEDIA_LIBRARY_MOVIES, "movies"),
+	G_DEFINE_ENUM_VALUE(LAUNCH_MEDIA_LIBRARY_SHOWS, "shows"),
+	G_DEFINE_ENUM_VALUE(LAUNCH_MEDIA_LIBRARY_MUSIC, "music"),
+	G_DEFINE_ENUM_VALUE(LAUNCH_MEDIA_LIBRARY_MIXED, "mixed"),
+	G_DEFINE_ENUM_VALUE(LAUNCH_MEDIA_LIBRARY_OTHER, "other"))
+
 G_DEFINE_ENUM_TYPE(LaunchMediaReport, launch_media_report,
 	G_DEFINE_ENUM_VALUE(LAUNCH_MEDIA_REPORT_STARTED, "started"),
 	G_DEFINE_ENUM_VALUE(LAUNCH_MEDIA_REPORT_PROGRESS, "progress"),
@@ -51,8 +58,81 @@ G_DEFINE_BOXED_TYPE(LaunchMediaServer, launch_media_server, launch_media_server_
 G_DEFINE_BOXED_TYPE(LaunchMediaLogin, launch_media_login, launch_media_login_copy, launch_media_login_free)
 G_DEFINE_BOXED_TYPE(LaunchMediaDiscovered, launch_media_discovered, launch_media_discovered_copy,
                     launch_media_discovered_free)
+G_DEFINE_BOXED_TYPE(LaunchMediaLibrary, launch_media_library, launch_media_library_copy, launch_media_library_free)
 G_DEFINE_BOXED_TYPE(LaunchMediaEntry, launch_media_entry, launch_media_entry_copy, launch_media_entry_free)
 G_DEFINE_BOXED_TYPE(LaunchMediaStream, launch_media_stream, launch_media_stream_copy, launch_media_stream_free)
+
+/* -- libraries ---------------------------------------------------------------- */
+
+/**
+ * launch_media_library_new:
+ * @server_id: the server it belongs to
+ * @id: the backend's id for it
+ * @name: its name on the server
+ * @kind: what it holds
+ *
+ * A library record, shown in "All items" until switched off.
+ *
+ * Returns: (transfer full): a new library
+ */
+LaunchMediaLibrary *
+launch_media_library_new(
+	const gchar            *server_id,
+	const gchar            *id,
+	const gchar            *name,
+	LaunchMediaLibraryKind  kind
+){
+	LaunchMediaLibrary *library;
+
+	g_return_val_if_fail(id != NULL, NULL);
+	library = g_new0(LaunchMediaLibrary, 1);
+	library->server_id = g_strdup(server_id != NULL ? server_id : "");
+	library->id = g_strdup(id);
+	library->name = g_strdup(name != NULL && *name != '\0' ? name : id);
+	library->kind = kind;
+	library->in_all_items = TRUE;
+	return library;
+}
+
+/**
+ * launch_media_library_copy:
+ * @library: a #LaunchMediaLibrary
+ *
+ * Returns: (transfer full): an independent copy
+ */
+LaunchMediaLibrary *
+launch_media_library_copy(
+	const LaunchMediaLibrary *library
+){
+	LaunchMediaLibrary *copy;
+
+	g_return_val_if_fail(library != NULL, NULL);
+	copy = g_new0(LaunchMediaLibrary, 1);
+	copy->server_id = g_strdup(library->server_id);
+	copy->id = g_strdup(library->id);
+	copy->name = g_strdup(library->name);
+	copy->kind = library->kind;
+	copy->in_all_items = library->in_all_items;
+	copy->position = library->position;
+	copy->items = library->items;
+	return copy;
+}
+
+/**
+ * launch_media_library_free:
+ * @library: (nullable): a #LaunchMediaLibrary
+ */
+void
+launch_media_library_free(
+	LaunchMediaLibrary *library
+){
+	if (library == NULL)
+		return;
+	g_free(library->server_id);
+	g_free(library->id);
+	g_free(library->name);
+	g_free(library);
+}
 
 /* -- servers ------------------------------------------------------------------ */
 

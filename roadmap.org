@@ -60,5 +60,10 @@ Jellyfin and Plex, any number of servers of each:
 
 Later: Plex's JWT sign-in, transcoding for players and links that need it, more backends (Emby, Navidrome/Subsonic, Kodi).
 
+* DONE M15 Media libraries and All items (v0.16.0)
+- each server's libraries (Jellyfin views, Plex sections) listed by every sync and kept in schema migration 5; every item knows its library;
+- the GTK sidebar opens each server into its libraries; the TUI, CLI (=media libraries=), control socket, MCP, LQL (=media_libraries=, =library=) and Emacs know them too;
+- what All items shows: a per-library switch and the =all_items.hide_kinds=, =hide_providers= and =hide_tags= options, through one predicate (=launch_app_item_in_all_items()=).
+
 * TODO Later
 Achievements, a web client, the htmx-glib web client for a phone, playtime reports into org.

@@ -39,7 +39,7 @@ Not done yet: Plex's JWT sign-in (an Ed25519 device key, tokens renewed every 7 
 * Endpoints
 | Use | Request |
 |-----+---------|
-| Libraries | =GET /library/sections=: =movie= sections give movies (type 1), =show= sections shows (type 2), =artist= sections albums (type 9); photo sections are skipped |
+| Libraries | =GET /library/sections=: =movie= sections give movies (type 1), =show= sections shows (type 2), =artist= sections albums (type 9); photo sections are skipped. Each section (=key=, =title=) is a library, and each item records the section it came from. |
 | Listing | =GET /library/sections/KEY/all?type=N= with =X-Plex-Container-Start= and =X-Plex-Container-Size: 200= headers, paged until =X-Plex-Container-Total-Size= (or =totalSize=). A short page ends it, since servers may ignore paging. |
 | Changes | the same with =updatedAt>>=EPOCH= (metadata), then =lastViewedAt>>=EPOCH= (watched state); =>>= means "after" |
 | Children | =GET /library/metadata/KEY/children= (a show's seasons, a season's episodes, an album's tracks) |

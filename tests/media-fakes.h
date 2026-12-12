@@ -54,6 +54,9 @@ typedef struct
 	gint        unauthorized_images;
 	gboolean    hold_images;     /* image requests wait until released */
 	gboolean    blank_album;     /* jf1's album is named with spaces only (mis-tagged files) */
+	gboolean    drop_music_view; /* jf1 no longer lists its Music library */
+	gboolean    no_views;        /* the Jellyfin servers list no views (an old server) */
+	gboolean    plex_music;      /* the Plex server also has a Music section */
 	GCond       images_released;
 } Fakes;
 
@@ -377,6 +380,35 @@ jellyfin(
 		return;
 	}
 	record(msg, NULL);
+	/* the user's views: jf1 has movies, shows, music and a collection
+	 * view (which the client skips), jf2 one film library */
+	if (g_strcmp0(path, "/UserViews") == 0)
+	{
+		gboolean none;
+		gboolean drop_music;
+
+		g_mutex_lock(&fakes.lock);
+		none = fakes.no_views;
+		drop_music = fakes.drop_music_view;
+		g_mutex_unlock(&fakes.lock);
+		if (none)
+			respond(msg, 200, "{\"Items\":[],\"TotalRecordCount\":0}");
+		else if (g_strcmp0(prefix, "jf1") == 0)
+		{
+			answer = g_strdup_printf("{\"Items\":["
+			                         "{\"Id\":\"v-movies\",\"Name\":\"Films\",\"CollectionType\":\"movies\"},"
+			                         "{\"Id\":\"v-shows\",\"Name\":\"Series\",\"CollectionType\":\"tvshows\"},"
+			                         "%s"
+			                         "{\"Id\":\"v-box\",\"Name\":\"Collections\",\"CollectionType\":\"boxsets\"}],"
+			                         "\"TotalRecordCount\":4}",
+			                         drop_music ? "" : "{\"Id\":\"v-music\",\"Name\":\"Music\",\"CollectionType\":\"music\"},");
+			respond(msg, 200, answer);
+		}
+		else
+			respond(msg, 200, "{\"Items\":[{\"Id\":\"v-films\",\"Name\":\"Films\",\"CollectionType\":\"movies\"}],"
+			                  "\"TotalRecordCount\":1}");
+		return;
+	}
 	if (g_strcmp0(path, "/Items") == 0)
 	{
 		const gchar *parent = query != NULL ? g_hash_table_lookup(query, "parentId") : NULL;
@@ -385,6 +417,11 @@ jellyfin(
 		                                     g_hash_table_contains(query, "minDateLastSavedForUser"));
 		gint total;
 
+		/* a view: list its items like the whole server, filtered below */
+		const gchar *view = parent != NULL && g_str_has_prefix(parent, "v-") ? parent : NULL;
+
+		if (view != NULL)
+			parent = NULL;
 		if (parent != NULL)
 		{
 			const gchar *const *ids = NULL;
@@ -407,12 +444,14 @@ jellyfin(
 		}
 		if (g_strcmp0(prefix, "jf1") == 0)
 		{
-			g_ptr_array_add(items, jf1_item("m1"));
+			if (view == NULL || g_strcmp0(view, "v-movies") == 0 || g_strcmp0(view, "v-box") == 0)
+				g_ptr_array_add(items, jf1_item("m1"));
 			if (!changed)
 			{
-				g_ptr_array_add(items, jf1_item("s1"));
+				if (view == NULL || g_strcmp0(view, "v-shows") == 0)
+					g_ptr_array_add(items, jf1_item("s1"));
 				g_mutex_lock(&fakes.lock);
-				if (!fakes.drop_album)
+				if (!fakes.drop_album && (view == NULL || g_strcmp0(view, "v-music") == 0))
 					g_ptr_array_add(items, jf1_item("a1"));
 				g_mutex_unlock(&fakes.lock);
 			}
@@ -532,8 +571,19 @@ plex(
 			respond(msg, 503, "{\"Response\":{\"code\":503,\"state\":\"starting\"}}");
 			return;
 		}
-		respond(msg, 200, "{\"MediaContainer\":{\"Directory\":[{\"key\":\"1\",\"type\":\"movie\"},"
-		                  "{\"key\":\"2\",\"type\":\"show\"},{\"key\":\"3\",\"type\":\"photo\"}]}}");
+		{
+			gboolean music;
+
+			g_mutex_lock(&fakes.lock);
+			music = fakes.plex_music;
+			g_mutex_unlock(&fakes.lock);
+			answer = g_strdup_printf("{\"MediaContainer\":{\"Directory\":["
+			                         "{\"key\":\"1\",\"type\":\"movie\",\"title\":\"Movies\"},"
+			                         "{\"key\":\"2\",\"type\":\"show\",\"title\":\"TV\"},"
+			                         "{\"key\":\"3\",\"type\":\"photo\",\"title\":\"Photos\"}%s]}}",
+			                         music ? ",{\"key\":\"4\",\"type\":\"artist\",\"title\":\"Music\"}" : "");
+			respond(msg, 200, answer);
+		}
 		return;
 	}
 	if (g_strcmp0(path, "/library/sections/1/all") == 0)
@@ -543,6 +593,13 @@ plex(
 		                  "\"title\":\"Dust Sea\",\"year\":2021,\"summary\":\"Spice.\",\"thumb\":\"/library/metadata/pm1/thumb/1\","
 		                  "\"art\":\"/library/metadata/pm1/art/1\",\"duration\":9300000,\"viewOffset\":120000,"
 		                  "\"lastViewedAt\":1764000000,\"Genre\":[{\"tag\":\"Sci-Fi\"}]}]}}");
+		return;
+	}
+	if (g_strcmp0(path, "/library/sections/4/all") == 0)
+	{
+		respond(msg, 200, "{\"MediaContainer\":{\"size\":1,\"totalSize\":1,\"Metadata\":[{\"ratingKey\":\"pa1\","
+		                  "\"type\":\"album\",\"title\":\"Low Tide Songs\",\"parentTitle\":\"The Harbour Lights\","
+		                  "\"year\":2019}]}}");
 		return;
 	}
 	if (g_strcmp0(path, "/library/sections/2/all") == 0)
@@ -766,6 +823,9 @@ fakes_reset(
 	fakes.unauthorized_images = 0;
 	fakes.hold_images = FALSE;
 	fakes.blank_album = FALSE;
+	fakes.drop_music_view = FALSE;
+	fakes.no_views = FALSE;
+	fakes.plex_music = FALSE;
 	g_cond_broadcast(&fakes.images_released);
 	g_mutex_unlock(&fakes.lock);
 }

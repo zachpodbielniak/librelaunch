@@ -205,6 +205,35 @@ test_cli(
 	g_assert_nonnull(strstr(err, "playing Lantern Run"));
 	RESET();
 
+	/* libraries: each server's, and one switched out of All items */
+	status = run_cli(f, NULL, &out, &err, "media", "libraries", "Living room", NULL);
+	g_assert_cmpint(status, ==, 0);
+	g_assert_nonnull(strstr(out, "Living room\tv-movies\tFilms\tmovies\t1 items\tin All items\n"));
+	g_assert_nonnull(strstr(out, "Living room\tv-music\tMusic\tmusic\t1 items\tin All items\n"));
+	g_assert_null(strstr(out, "Collections"));
+	RESET();
+	status = run_cli(f, NULL, &out, &err, "media", "library", "hide", "Living room", "music", NULL);
+	g_assert_cmpint(status, ==, 0);
+	g_assert_cmpstr(out, ==, "music left All items\n");
+	RESET();
+	status = run_cli(f, NULL, &out, &err, "media", "libraries", "--format", "json", NULL);
+	g_assert_cmpint(status, ==, 0);
+	g_assert_nonnull(strstr(out, "\"name\" : \"Music\""));
+	g_assert_nonnull(strstr(out, "\"in_all_items\" : false"));
+	RESET();
+	status = run_cli(f, NULL, &out, &err, "media", "library", "hide", "Living room", "Podcasts", NULL);
+	g_assert_cmpint(status, ==, 3);
+	RESET();
+	status = run_cli(f, NULL, &out, &err, "media", "libraries", "Attic", NULL);
+	g_assert_cmpint(status, ==, 3);
+	RESET();
+	status = run_cli(f, NULL, &out, &err, "media", "library", "hide", NULL);
+	g_assert_cmpint(status, ==, 2);
+	RESET();
+	status = run_cli(f, NULL, &out, &err, "media", "library", "show", "Living room", "Music", NULL);
+	g_assert_cmpint(status, ==, 0);
+	RESET();
+
 	/* a server goes only when asked twice */
 	status = run_cli(f, NULL, &out, &err, "media", "server", "remove", "Living room", NULL);
 	g_assert_cmpint(status, ==, 2);
@@ -288,6 +317,21 @@ test_tui(
 	/* the compact detail of a movie: its server, where it was left */
 	frame = run_tui(f, "/Signal Garden\r");
 	g_assert_nonnull(strstr(frame, "Living room · 1:00 / 2:00:00 · in progress"));
+	g_clear_pointer(&frame, g_free);
+
+	/* a library switched out of All items: gone from the library view,
+	 * still in its own view (g c, then its name) */
+	g_assert_cmpint(run_cli(f, NULL, &out, &err, "media", "library", "hide", "Living room", "Music", NULL), ==, 0);
+	g_free(out);
+	g_free(err);
+	frame = run_tui(f, "");
+	g_assert_nonnull(strstr(frame, "Signal Garden"));
+	g_assert_null(strstr(frame, "Blue Hours"));
+	g_clear_pointer(&frame, g_free);
+	frame = run_tui(f, "gcLiving room / Music\r");
+	g_assert_nonnull(strstr(frame, "Living room / Music"));
+	g_assert_nonnull(strstr(frame, "Blue Hours"));
+	g_assert_null(strstr(frame, "Signal Garden"));
 }
 
 /* -- the control socket ------------------------------------------------------------- */
@@ -427,6 +471,39 @@ ctl_client(
 		g_assert_no_error(error);
 		saw_synced = g_strcmp0(json_object_get_string_member_with_default(event, "type", ""), "synced") == 0;
 	}
+
+	/* its libraries, and one switched out of All items (with its event) */
+	text = call_text(client, "media.libraries", "{\"server\":\"Living room\"}");
+	g_assert_nonnull(strstr(text, "\"name\":\"Music\""));
+	g_assert_nonnull(strstr(text, "\"kind\":\"music\""));
+	g_clear_pointer(&text, g_free);
+	text = call_text(client, "media.library_update",
+	                 "{\"server\":\"Living room\",\"library\":\"Music\",\"in_all_items\":false}");
+	g_assert_nonnull(strstr(text, "\"in_all_items\":false"));
+	g_clear_pointer(&text, g_free);
+	{
+		gboolean saw_libraries = FALSE;
+
+		while (!saw_libraries)
+		{
+			g_autoptr(JsonObject) event = launch_control_client_next_event(watcher, &error);
+
+			g_assert_no_error(error);
+			saw_libraries = g_strcmp0(json_object_get_string_member_with_default(event, "type", ""),
+			                          "libraries-changed") == 0;
+		}
+	}
+	failed = call(client, "media.library_update", "{\"server\":\"Living room\",\"library\":\"Music\"}", &error);
+	g_assert_error(error, LAUNCH_ERROR, LAUNCH_ERROR_INVALID);
+	g_clear_error(&error);
+	failed = call(client, "media.library_update",
+	              "{\"server\":\"Living room\",\"library\":\"Podcasts\",\"in_all_items\":true}", &error);
+	g_assert_error(error, LAUNCH_ERROR, LAUNCH_ERROR_NOT_FOUND);
+	g_clear_error(&error);
+	failed = call(client, "media.libraries", "{\"server\":\"Attic\"}", &error);
+	g_assert_error(error, LAUNCH_ERROR, LAUNCH_ERROR_NOT_FOUND);
+	g_clear_error(&error);
+
 	/* wrong password: an auth error */
 	params = g_strdup_printf("{\"backend\":\"jellyfin\",\"url\":\"%s/jf1\",\"method\":\"password\",\"user\":\"zach\","
 	                         "\"secret\":\"nope\"}", fake.base);

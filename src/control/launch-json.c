@@ -328,6 +328,33 @@ launch_media_server_to_json(
 }
 
 /**
+ * launch_media_library_to_json:
+ * @library: a media server's library
+ *
+ * Returns: (transfer full): the library as a JSON object
+ *   ({server, id, name, kind, in_all_items, items, position})
+ */
+JsonNode *
+launch_media_library_to_json(
+	const LaunchMediaLibrary *library
+){
+	g_autoptr(JsonBuilder) b = NULL;
+
+	g_return_val_if_fail(library != NULL, NULL);
+	b = json_builder_new();
+	json_builder_begin_object(b);
+	add_str(b, "server", library->server_id);
+	add_str(b, "id", library->id);
+	add_str(b, "name", library->name);
+	add_str(b, "kind", launch_enum_to_nick(LAUNCH_TYPE_MEDIA_LIBRARY_KIND, library->kind));
+	add_bool(b, "in_all_items", library->in_all_items);
+	add_int(b, "items", library->items);
+	add_int(b, "position", library->position);
+	json_builder_end_object(b);
+	return json_builder_get_root(b);
+}
+
+/**
  * launch_media_entry_to_json:
  * @entry: a movie, show, season, episode, album or track
  *

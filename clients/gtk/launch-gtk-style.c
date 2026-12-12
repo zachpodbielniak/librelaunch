@@ -54,6 +54,9 @@ static const gchar structure_css[] =
 	".launch-sidebar .launch-section { color: @launch_dim_fg_color; font-size: 0.78em; font-weight: 800; "
 	"  letter-spacing: 0.08em; margin: 14px 18px 4px 18px; }\n"
 	".launch-sidebar .launch-count { color: @launch_dim_fg_color; font-size: 0.85em; }\n"
+	/* a media server's libraries, one level in */
+	".launch-sidebar row.launch-sidebar-child { margin-left: 30px; padding-top: 5px; padding-bottom: 5px; }\n"
+	".launch-sidebar .launch-disclosure { min-width: 22px; min-height: 22px; padding: 0; margin: -4px -6px -4px 0; }\n"
 	".launch-brand { font-weight: 900; font-size: 1.25em; letter-spacing: -0.02em; margin: 14px 18px 6px 18px; }\n"
 	".launch-brand-accent { color: @accent_color; }\n"
 	/* header */

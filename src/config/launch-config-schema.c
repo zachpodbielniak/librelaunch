@@ -317,6 +317,16 @@ static const LaunchConfigOption options[] = {
 	LIST("media.disabled", media.disabled, "", F_NONE,
 	     "Backends whose servers are not synced (\"jellyfin\", \"plex\"); their items stay playable."),
 
+	SECTION("all_items", "What the \"All items\" view leaves out.  Other views (a provider, a tag, a media\n"
+	                     "server or library, a search) still show it.  A media library can also be switched\n"
+	                     "out of All items on its own (`librelaunch media library hide SERVER LIBRARY`)."),
+	LIST("all_items.hide_kinds", all_items.hide_kinds, "", F_NONE,
+	     "Item kinds kept out of All items (app, game, rom, movie, show, album, ...)."),
+	LIST("all_items.hide_providers", all_items.hide_providers, "", F_NONE,
+	     "Providers whose items are kept out of All items (\"flatpak\", \"jellyfin\", ...)."),
+	LIST("all_items.hide_tags", all_items.hide_tags, "", F_NONE,
+	     "Items with any of these tags are kept out of All items."),
+
 	SECTION("logging", "Diagnostics."),
 	ENUM("logging.level", logging.level, "warning", "error|warning|message|info|debug", F_NONE,
 	     "Least severe message printed."),

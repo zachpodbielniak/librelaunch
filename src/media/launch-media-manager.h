@@ -88,6 +88,42 @@ launch_media_manager_get_item_server(
 	LaunchItem         *item
 );
 
+/* -- libraries -- */
+
+GPtrArray *
+launch_media_manager_list_libraries(
+	LaunchMediaManager *self,
+	const gchar        *server
+);
+
+LaunchMediaLibrary *
+launch_media_manager_find_library(
+	LaunchMediaManager *self,
+	const gchar        *server,
+	const gchar        *library
+);
+
+gchar *
+launch_media_manager_get_item_library(
+	LaunchMediaManager *self,
+	LaunchItem         *item
+);
+
+gboolean
+launch_media_manager_set_library_in_all_items(
+	LaunchMediaManager  *self,
+	const gchar         *server,
+	const gchar         *library,
+	gboolean             in_all_items,
+	GError             **error
+);
+
+gboolean
+launch_media_manager_item_in_all_items(
+	LaunchMediaManager *self,
+	LaunchItem         *item
+);
+
 LaunchMediaServer *
 launch_media_manager_new_server(
 	LaunchMediaManager  *self,

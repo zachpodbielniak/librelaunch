@@ -1363,6 +1363,23 @@ server_subtitle(
 	                       server->verify_tls ? "" : " · TLS not verified");
 }
 
+/* a library's "show in All items" switch */
+static void
+on_library_switch(
+	GObject    *row,
+	GParamSpec *pspec,
+	gpointer    user_data
+){
+	ServersDialog *d = user_data;
+	g_autoptr(GError) error = NULL;
+
+	(void)pspec;
+	if (!launch_media_manager_set_library_in_all_items(d->media, g_object_get_data(row, "server-id"),
+	                                                   g_object_get_data(row, "library-id"),
+	                                                   adw_switch_row_get_active(ADW_SWITCH_ROW(row)), &error))
+		set_status(d, error->message, TRUE);
+}
+
 static void
 refresh_servers(
 	ServersDialog *d
@@ -1379,16 +1396,44 @@ refresh_servers(
 		g_autofree gchar *subtitle = server_subtitle(d->media, server);
 		g_autofree gchar *title = g_markup_escape_text(server->name, -1);
 		g_autofree gchar *escaped = g_markup_escape_text(subtitle, -1);
-		GtkWidget *row = adw_action_row_new();
+		g_autoptr(GPtrArray) libraries = launch_media_manager_list_libraries(d->media, server->id);
+		/* a server with libraries opens into one switch per library */
+		GtkWidget *row = libraries->len > 0 ? adw_expander_row_new() : adw_action_row_new();
 		GtkWidget *sync = gtk_button_new_from_icon_name("view-refresh-symbolic");
 		GtkWidget *remove = gtk_button_new_from_icon_name("user-trash-symbolic");
 		GtkWidget *enabled = gtk_switch_new();
+		GtkWidget *sign = gtk_image_new_from_icon_name(server->verify_tls ? "network-server-symbolic"
+		                                                                  : "dialog-warning-symbolic");
+		guint l;
 
 		adw_preferences_row_set_title(ADW_PREFERENCES_ROW(row), title);
-		adw_action_row_set_subtitle(ADW_ACTION_ROW(row), escaped);
-		adw_action_row_add_prefix(ADW_ACTION_ROW(row),
-		                          gtk_image_new_from_icon_name(server->verify_tls ? "network-server-symbolic"
-		                                                                         : "dialog-warning-symbolic"));
+		if (ADW_IS_EXPANDER_ROW(row))
+		{
+			adw_expander_row_set_subtitle(ADW_EXPANDER_ROW(row), escaped);
+			adw_expander_row_add_prefix(ADW_EXPANDER_ROW(row), sign);
+		}
+		else
+		{
+			adw_action_row_set_subtitle(ADW_ACTION_ROW(row), escaped);
+			adw_action_row_add_prefix(ADW_ACTION_ROW(row), sign);
+		}
+		for (l = 0; l < libraries->len; l++)
+		{
+			LaunchMediaLibrary *library = g_ptr_array_index(libraries, l);
+			g_autofree gchar *name = g_markup_escape_text(library->name, -1);
+			g_autofree gchar *about = g_strdup_printf("%s \xc2\xb7 %u items \xc2\xb7 show in All items",
+			                                          launch_enum_to_nick(LAUNCH_TYPE_MEDIA_LIBRARY_KIND, library->kind),
+			                                          library->items);
+			GtkWidget *library_row = adw_switch_row_new();
+
+			adw_preferences_row_set_title(ADW_PREFERENCES_ROW(library_row), name);
+			adw_action_row_set_subtitle(ADW_ACTION_ROW(library_row), about);
+			adw_switch_row_set_active(ADW_SWITCH_ROW(library_row), library->in_all_items);
+			g_object_set_data_full(G_OBJECT(library_row), "server-id", g_strdup(server->id), g_free);
+			g_object_set_data_full(G_OBJECT(library_row), "library-id", g_strdup(library->id), g_free);
+			g_signal_connect(library_row, "notify::active", G_CALLBACK(on_library_switch), d);
+			adw_expander_row_add_row(ADW_EXPANDER_ROW(row), library_row);
+		}
 		gtk_widget_set_tooltip_text(sync, "Sync now");
 		gtk_widget_set_tooltip_text(remove, "Remove");
 		gtk_widget_set_tooltip_text(enabled, "Sync this server");
@@ -1404,9 +1449,18 @@ refresh_servers(
 		g_signal_connect(sync, "clicked", G_CALLBACK(on_sync_one), d);
 		g_signal_connect(remove, "clicked", G_CALLBACK(on_remove), d);
 		g_signal_connect(enabled, "notify::active", G_CALLBACK(on_enabled), d);
-		adw_action_row_add_suffix(ADW_ACTION_ROW(row), enabled);
-		adw_action_row_add_suffix(ADW_ACTION_ROW(row), sync);
-		adw_action_row_add_suffix(ADW_ACTION_ROW(row), remove);
+		if (ADW_IS_EXPANDER_ROW(row))
+		{
+			adw_expander_row_add_suffix(ADW_EXPANDER_ROW(row), enabled);
+			adw_expander_row_add_suffix(ADW_EXPANDER_ROW(row), sync);
+			adw_expander_row_add_suffix(ADW_EXPANDER_ROW(row), remove);
+		}
+		else
+		{
+			adw_action_row_add_suffix(ADW_ACTION_ROW(row), enabled);
+			adw_action_row_add_suffix(ADW_ACTION_ROW(row), sync);
+			adw_action_row_add_suffix(ADW_ACTION_ROW(row), remove);
+		}
 		adw_preferences_group_add(ADW_PREFERENCES_GROUP(d->servers), row);
 		g_ptr_array_add(d->rows, row);
 	}

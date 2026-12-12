@@ -704,23 +704,117 @@ jellyfin_get_info(
 
 /* -- library ---------------------------------------------------------------------- */
 
-/* one listing pass (every item, or those changed after @since by @filter) */
-static gboolean
-scan_pass(
+/* a view's CollectionType as a library kind; -1 for views that only
+ * regroup items listed elsewhere (collections, playlists) or hold nothing
+ * librelaunch imports (books, photos, live TV) */
+static gint
+library_kind(
+	const gchar *collection_type
+){
+	if (collection_type == NULL || *collection_type == '\0' || g_strcmp0(collection_type, "mixed") == 0 ||
+	    g_strcmp0(collection_type, "homevideos") == 0)
+		return LAUNCH_MEDIA_LIBRARY_MIXED;
+	if (g_strcmp0(collection_type, "movies") == 0)
+		return LAUNCH_MEDIA_LIBRARY_MOVIES;
+	if (g_strcmp0(collection_type, "tvshows") == 0)
+		return LAUNCH_MEDIA_LIBRARY_SHOWS;
+	if (g_strcmp0(collection_type, "music") == 0)
+		return LAUNCH_MEDIA_LIBRARY_MUSIC;
+	return -1;
+}
+
+/* the user's views (/UserViews) that hold items: the server's libraries */
+static GPtrArray *
+jf_libraries(
 	SoupSession              *session,
 	const LaunchMediaServer  *server,
 	const gchar              *token,
-	const gchar              *filter,
-	gint64                    since,
-	GHashTable               *seen,
-	GPtrArray                *results,
 	GCancellable             *cancellable,
 	GError                  **error
 ){
+	g_autoptr(JsonNode) answer = NULL;
+	g_autofree gchar *path = NULL;
+	GPtrArray *libraries;
+	JsonArray *views;
+	guint i;
+
+	if (server->user_id != NULL && *server->user_id != '\0')
+	{
+		g_autofree gchar *escaped = g_uri_escape_string(server->user_id, NULL, FALSE);
+
+		path = g_strdup_printf("/UserViews?userId=%s", escaped);
+	}
+	else
+		path = g_strdup("/UserViews");
+	answer = jf_get(session, server, token, path, cancellable, error);
+	if (answer == NULL)
+		return NULL;
+	libraries = g_ptr_array_new_with_free_func((GDestroyNotify)launch_media_library_free);
+	views = items_of(answer);
+	for (i = 0; views != NULL && i < json_array_get_length(views); i++)
+	{
+		JsonNode *node = json_array_get_element(views, i);
+		JsonObject *view;
+		LaunchMediaLibrary *library;
+		const gchar *id;
+		gint kind;
+
+		if (!JSON_NODE_HOLDS_OBJECT(node))
+			continue;
+		view = json_node_get_object(node);
+		id = launch_media_json_string(view, "Id");
+		kind = library_kind(launch_media_json_string(view, "CollectionType"));
+		if (id == NULL || kind < 0)
+			continue;
+		library = launch_media_library_new(NULL, id, launch_media_json_string(view, "Name"),
+		                                   (LaunchMediaLibraryKind)kind);
+		library->position = (gint)libraries->len;
+		g_ptr_array_add(libraries, library);
+	}
+	return libraries;
+}
+
+static GPtrArray *
+jellyfin_list_libraries(
+	LaunchMediaBackend  *backend,
+	LaunchMediaServer   *server,
+	const gchar         *token,
+	GCancellable        *cancellable,
+	GError             **error
+){
+	g_autoptr(SoupSession) session = launch_media_http_session(server);
+
+	(void)backend;
+	return jf_libraries(session, server, token, cancellable, error);
+}
+
+/* one listing pass of one library (or of everything when @library is
+ * NULL): every item, or those changed after @since by @filter */
+static gboolean
+scan_pass(
+	SoupSession               *session,
+	const LaunchMediaServer   *server,
+	const gchar               *token,
+	const LaunchMediaLibrary  *library,
+	const gchar               *filter,
+	gint64                     since,
+	GHashTable                *seen,
+	GPtrArray                 *results,
+	GCancellable              *cancellable,
+	GError                   **error
+){
 	g_autofree gchar *user = user_param(server);
 	g_autofree gchar *since_param = NULL;
+	g_autofree gchar *parent_param = NULL;
 	gint64 start;
 	gint64 total;
+
+	if (library != NULL)
+	{
+		g_autofree gchar *escaped = g_uri_escape_string(library->id, NULL, FALSE);
+
+		parent_param = g_strdup_printf("&parentId=%s", escaped);
+	}
 
 	if (since > 0)
 	{
@@ -742,8 +836,8 @@ scan_pass(
 
 		path = g_strdup_printf("/Items?recursive=true&includeItemTypes=Movie,Series,MusicAlbum&fields=%s"
 		                       "&enableUserData=true&enableTotalRecordCount=true&sortBy=SortName"
-		                       "&startIndex=%" G_GINT64_FORMAT "&limit=%d%s%s", JF_LIST_FIELDS, start, JF_PAGE, user,
-		                       since_param != NULL ? since_param : "");
+		                       "&startIndex=%" G_GINT64_FORMAT "&limit=%d%s%s%s", JF_LIST_FIELDS, start, JF_PAGE, user,
+		                       since_param != NULL ? since_param : "", parent_param != NULL ? parent_param : "");
 		page = jf_get(session, server, token, path, cancellable, error);
 		if (page == NULL)
 			return FALSE;
@@ -766,6 +860,12 @@ scan_pass(
 				continue;
 			}
 			g_hash_table_add(seen, g_strdup(result->provider_ref));
+			/* the library it came from (the first, when two list it) */
+			if (library != NULL)
+			{
+				launch_scan_result_set_field(result, "media_library", library->id);
+				launch_scan_result_set_field(result, "media_library_name", library->name);
+			}
 			g_ptr_array_add(results, result);
 		}
 		if (n < JF_PAGE)
@@ -786,14 +886,29 @@ jellyfin_scan(
 	g_autoptr(SoupSession) session = launch_media_http_session(server);
 	g_autoptr(GHashTable) seen = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	g_autoptr(GPtrArray) results = g_ptr_array_new_with_free_func((GDestroyNotify)launch_scan_result_free);
+	g_autoptr(GPtrArray) libraries = NULL;
+	guint i;
 
 	(void)backend;
-	/* metadata changes and watched-state changes are separate filters */
-	if (!scan_pass(session, server, token, "minDateLastSaved", since, seen, results, cancellable, error))
+	/* library by library, so each item knows where it came from; a
+	 * server with no views (an old one, a user without libraries) is
+	 * listed whole */
+	libraries = jf_libraries(session, server, token, cancellable, error);
+	if (libraries == NULL)
 		return NULL;
-	if (since > 0 &&
-	    !scan_pass(session, server, token, "minDateLastSavedForUser", since, seen, results, cancellable, error))
-		return NULL;
+	if (libraries->len == 0)
+		g_ptr_array_add(libraries, NULL);
+	for (i = 0; i < libraries->len; i++)
+	{
+		const LaunchMediaLibrary *library = g_ptr_array_index(libraries, i);
+
+		/* metadata changes and watched-state changes are separate filters */
+		if (!scan_pass(session, server, token, library, "minDateLastSaved", since, seen, results, cancellable, error))
+			return NULL;
+		if (since > 0 && !scan_pass(session, server, token, library, "minDateLastSavedForUser", since, seen, results,
+		                            cancellable, error))
+			return NULL;
+	}
 	return g_steal_pointer(&results);
 }
 
@@ -1105,6 +1220,7 @@ launch_media_jellyfin_backend_init(
 	iface->get_stream = jellyfin_get_stream;
 	iface->report = jellyfin_report;
 	iface->set_played = jellyfin_set_played;
+	iface->list_libraries = jellyfin_list_libraries;
 }
 
 static void
