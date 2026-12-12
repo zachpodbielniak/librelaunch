@@ -32,6 +32,7 @@ struct _LaunchLibrary
 	gboolean     merge_duplicates; /* fold one title from several providers */
 	GHashTable  *aliases;          /* "provider\x1fref" -> item id */
 	GHashTable  *by_ref;           /* "provider\x1fref" (owned) -> LaunchItem, borrowed from @items */
+	gint64       records_stamp;    /* newest artwork/metadata updated_at seen at the last (re)load */
 };
 
 enum

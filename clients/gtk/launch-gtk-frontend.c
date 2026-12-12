@@ -292,7 +292,23 @@ typedef struct
 	gboolean   picker;
 	gboolean   primary;     /* this process serves the control socket */
 	gboolean   held;        /* ui.keep_running holds the application */
+	gboolean   scanned;     /* the start-up scan ran (library.scan_on_start) */
 } RunData;
+
+/* the start-up scan finished: new and changed items arrive through the
+ * library's own signals; only a failure is worth a line */
+static void
+on_start_scanned(
+	GObject      *source,
+	GAsyncResult *result,
+	gpointer      user_data
+){
+	g_autoptr(GError) error = NULL;
+
+	(void)user_data;
+	if (!launch_service_scan_finish(LAUNCH_SERVICE(source), result, NULL, NULL, &error))
+		g_message("start-up scan: %s", error->message);
+}
 
 static void
 on_activate(
@@ -328,6 +344,14 @@ on_activate(
 	}
 	launch_gtk_screenshot_arm(window);
 	gtk_window_present(window);
+	/* library.scan_on_start: once, in the primary instance (a second
+	 * window or the picker leaves it to the primary; screenshot runs are
+	 * never primary), in the background after the window is up */
+	if (data->primary && !data->picker && !data->scanned && launch_app_get_config(data->app)->library.scan_on_start)
+	{
+		data->scanned = TRUE;
+		launch_service_scan_async(launch_app_get_service(data->app), NULL, NULL, on_start_scanned, NULL);
+	}
 }
 
 /*

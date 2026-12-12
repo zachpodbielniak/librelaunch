@@ -354,6 +354,71 @@ test_outside_reload(
 	g_assert_cmpuint(n_changed, ==, 2);
 }
 
+/* one records-changed emission: "ITEM-ID what" */
+static void
+on_records_record(
+	LaunchLibrary *library,
+	const gchar   *item_id,
+	const gchar   *what,
+	gpointer       user_data
+){
+	(void)library;
+	g_ptr_array_add(user_data, g_strdup_printf("%s %s", item_id, what));
+}
+
+static gboolean
+has_line(
+	GPtrArray   *lines,
+	const gchar *line
+){
+	guint i;
+
+	for (i = 0; i < lines->len; i++)
+	{
+		if (g_strcmp0(g_ptr_array_index(lines, i), line) == 0)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* artwork and metadata another process wrote (a CLI scan attaching
+ * covers) arrive as records-changed after the reload, so views redraw */
+static void
+test_outside_records(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LaunchLibrary) other = NULL;
+	g_autoptr(GPtrArray) lines = g_ptr_array_new_with_free_func(g_free);
+	g_autofree gchar *artwork_line = NULL;
+	g_autofree gchar *metadata_line = NULL;
+	LaunchItem *alpha;
+	LaunchItem *bravo;
+
+	(void)data;
+	alpha = add(f->library, "Alpha", "/games/alpha");
+	bravo = add(f->library, "Bravo", "/games/bravo");
+	other = launch_library_open(f->path, &error);
+	g_assert_no_error(error);
+	g_signal_connect(f->library, "records-changed", G_CALLBACK(on_records_record), lines);
+
+	g_assert_true(launch_library_set_artwork(other, launch_item_get_id(alpha), LAUNCH_ARTWORK_COVER, "/tmp/cover.jpg",
+	                                         NULL, "steam", &error));
+	g_assert_true(launch_library_set_metadata(other, launch_item_get_id(bravo), "year", "1998", "steam", &error));
+	g_assert_true(launch_library_reload_if_changed(f->library, &error));
+	g_assert_no_error(error);
+	artwork_line = g_strdup_printf("%s artwork", launch_item_get_id(alpha));
+	metadata_line = g_strdup_printf("%s metadata", launch_item_get_id(bravo));
+	g_assert_true(has_line(lines, artwork_line));
+	g_assert_true(has_line(lines, metadata_line));
+
+	/* nothing written since: nothing announced */
+	g_ptr_array_set_size(lines, 0);
+	g_assert_true(launch_library_reload_if_changed(f->library, &error));
+	g_assert_cmpuint(lines->len, ==, 0);
+}
+
 /* a copy can be edited and saved without touching the shared object */
 static void
 test_copy_edit(
@@ -743,6 +808,7 @@ main(
 	ADD("/library/save-and-reopen", test_save_and_reopen);
 	ADD("/library/optimistic-conflict", test_optimistic_conflict);
 	ADD("/library/outside-reload", test_outside_reload);
+	ADD("/library/outside-records", test_outside_records);
 	ADD("/library/copy-edit", test_copy_edit);
 	ADD("/library/tags", test_tags);
 	ADD("/library/search", test_search);
