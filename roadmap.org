@@ -1,0 +1,37 @@
+#+title: librelaunch roadmap
+#+description: Milestones, each landing as a tagged minor release
+
+Each milestone lands with tests and docs as a minor release (see [[file:docs/development/versioning.org][versioning]]).
+
+* DONE M0 Scaffold (v0.0.1)
+Build system, dependency submodules, =AGENTS.md=, README and docs, error domain, version, =LaunchFrontend= and its registry, =main.c= with =--help=, =--version=, =--license=, hermetic tests.
+
+* TODO M1 Configuration
+=LaunchConfig= public struct, schema field table, YAML load and comment-preserving save, crispy =config.c=, =--generate-yaml-config= / =--generate-c-config=, generated options reference with a drift test.
+
+* TODO M2 Store and model
+orm-glib migrations; items, profiles, tags, collections, notes, links, metadata, artwork; =LaunchLibrary= (=GListModel=), =LaunchService=, FTS search.
+
+* TODO M3 Launch pipeline
+=LaunchCommand=, wrappers (gamescope, mangohud, gamemode, sandboxes, generic chain), runner in systemd user scopes, tracker and sessions; system, path, appimage and flatpak providers.
+
+* TODO M4 CLI and LQL
+CLI verbs and formats, =pick= with fzf, LQL sources, smart collections, export/import.
+
+* TODO M5 Control, librelaunchctl, MCP
+JSON-RPC control socket, events, =librelaunchctl=, =librelaunchctl mcp=, =--daemon=, primary-instance logic.
+
+* TODO M6 GTK client
+Grid, list and detail pages, sidebar, themes, doom/emacs/vim keymaps with minibuffer, preferences writing YAML, sessions bar, picker mode; screenshots rendered under =xvfb-run=.
+
+* TODO M7 Library importers
+Steam, Lutris, emulator folders with presets, Wine/Proton/umu runners, source builds.
+
+* TODO M8 Metadata
+SteamGridDB, Steam store, IGDB, ScreenScraper, libretro-thumbnails, AppStream, Wikipedia; art cache; secrets; dynamic accent colour.
+
+* TODO M9 Plugins
+Plugin manager with consent; Lua (LuaJIT), Tallow (suet) and crispy (.c and .so) runtimes; script-backed providers; examples.
+
+* TODO M10 and later
+Gamepad couch mode (libmanette), =librelaunch.el= for Emacs, Heroic / itch.io / Bottles providers, a terminal UI.

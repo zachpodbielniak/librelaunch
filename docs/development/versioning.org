@@ -1,0 +1,20 @@
+#+title: Versioning and releases
+#+description: When to bump micro or minor, tags, the release gate
+
+The version lives in =config.mk= (=VERSION_MAJOR=, =VERSION_MINOR=, =VERSION_MICRO=); =launch-version-generated.h= is generated from it. Every release on master carries an annotated tag =v<MAJOR>.<MINOR>.<MICRO>= on the commit that sets it. =v0.0.1= is the scaffold.
+
+* Which number
+- *Micro* (+1): any landing on master that changes what is built: fixes, patches, small features, new options or tools, polish (=fix=, =perf=, small =feat=, =refactor=). Changes touching only docs, tests or tooling (=docs=, =test=, =ci=, =chore=) do not bump; they ride with the next release.
+- *Minor* (+1, micro to 0): a major feature (a new subsystem, provider family, frontend or plugin runtime) or any compatibility break: a control-protocol method or member, a config key, the C API/ABI, the GIR API, CLI verbs or output, the plugin API or manifest.
+- *Major*: only after asking the maintainer.
+- The soname and the GIR namespace =Launch-1.0= change only with an incompatible API generation.
+
+One bump per landing, the highest kind it contains.
+
+* Procedure
+1. Merge with =git merge --no-ff --no-commit <branch>= (or commit directly on master).
+2. Bump =config.mk= in that same commit.
+3. Run =make release-check=: =make clean=, =make all=, =make tests=, =make DEBUG=1 ASAN=1 clean all tests=, =make GTK=0 lib=, =make layering-check=, =make docs-check=; zero warnings.
+4. Commit (the message names the version), =git tag -a vX.Y.Z -m 'vX.Y.Z'=, push the commit with its tag.
+
+Never move or delete a pushed tag; a broken release is fixed by the next micro. Dependencies are pinned to upstream tags and bumped one per commit (=build(deps): NAME vX.Y.Z -- why=); fixes land upstream first.

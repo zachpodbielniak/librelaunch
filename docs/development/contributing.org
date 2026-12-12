@@ -1,0 +1,19 @@
+#+title: Contributing
+#+description: Workflow, style and commit conventions
+
+* Workflow
+- Read =AGENTS.md= first; it holds the hard rules (library first, zero warnings, xvfb-run only for GUI runs, versioning).
+- Work in a worktree: =git worktree add trees/<topic> -b <type>/<topic>=. =trees/= is git-ignored.
+- Land a feature in the library with a headless test first, then give it a frontend.
+- Update =docs/= in the same change, in org-mode, one paragraph per line.
+- Commit with Conventional Commits and a scope: =feat(provider): add the lutris importer=, =fix(gtk): keep selection across refresh=, =build(deps): orm-glib v0.3.1 -- why=.
+- Merge with =git merge --no-ff --no-commit=, bump the version in the merge commit, run =make release-check=, tag, push with the tag. See [[file:versioning.org][versioning]].
+
+* Style
+gnu89, GCC only, TAB indentation shown four wide, =/* */= comments, =launch_= / =Launch= / =LAUNCH_= prefixes, return type on its own line and one parameter per line closing with =){=. Every public symbol carries full GObject-Introspection annotations; =g-ir-scanner= runs with =--warn-error=. =AGENTS.md= has the full list.
+
+* Adding a public header
+1. Create it under =src/<area>/= with the =LAUNCH_INSIDE= / =LAUNCH_COMPILATION= guard.
+2. Include it from =src/librelaunch.h=.
+3. Add it to =PUBLIC_HEADERS= (and its source to =LIB_SOURCES=) in the =Makefile=.
+4. Mention it in the docs (=make docs-check=); the API tables in =docs/architecture/= are the usual place.

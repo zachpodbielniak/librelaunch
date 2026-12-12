@@ -1,0 +1,34 @@
+/* launch-app.h - the composition root of librelaunch
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+#ifndef LAUNCH_APP_H
+#define LAUNCH_APP_H
+
+#if !defined(LAUNCH_INSIDE) && !defined(LAUNCH_COMPILATION)
+#error "Only <librelaunch.h> can be included directly."
+#endif
+
+#include <gio/gio.h>
+#include "core/launch-types.h"
+
+G_BEGIN_DECLS
+
+#define LAUNCH_TYPE_APP (launch_app_get_type ())
+G_DECLARE_FINAL_TYPE(LaunchApp, launch_app, LAUNCH, APP, GObject)
+
+LaunchApp *
+launch_app_new(
+	void
+);
+
+LaunchFrontendRegistry *
+launch_app_get_frontends(
+	LaunchApp *self
+);
+
+G_END_DECLS
+
+#endif /* LAUNCH_APP_H */

@@ -1,0 +1,26 @@
+/* librelaunch.h - umbrella header for librelaunch-1.0
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * The only header consumers include.  Every other public header refuses
+ * direct inclusion unless LAUNCH_INSIDE (set here) or LAUNCH_COMPILATION
+ * (set by the library build) is defined.
+ */
+
+#ifndef LIBRELAUNCH_H
+#define LIBRELAUNCH_H
+
+#define LAUNCH_INSIDE
+
+#include "core/launch-types.h"
+#include "core/launch-version.h"
+#include "core/launch-error.h"
+#include "core/launch-enums.h"
+#include "core/launch-app.h"
+#include "frontend/launch-frontend.h"
+#include "frontend/launch-frontend-registry.h"
+
+#undef LAUNCH_INSIDE
+
+#endif /* LIBRELAUNCH_H */

@@ -1,0 +1,46 @@
+#+title: librelaunch documentation
+#+description: Map of the librelaunch documentation, by topic
+
+librelaunch is a library-first app and game launcher written in gnu89 C on GLib/GObject. This is the map of its documentation; every page is org-mode, one paragraph per line. Pages marked /(planned)/ describe a milestone that has not landed yet; see [[file:../roadmap.org][roadmap.org]].
+
+* Getting started
+- [[file:getting-started/building.org][Building]]: Fedora packages, submodules, make targets, feature switches.
+- [[file:getting-started/install.org][Installing]]: what =make install= puts where.
+- [[file:getting-started/first-run.org][First run]]: frontends, the default config, scanning a library.
+
+* Architecture
+- [[file:architecture/overview.org][Overview]]: library first, one composition root, how a launch flows.
+- [[file:architecture/frontends.org][Frontends]]: =LaunchFrontend=, the registry and the selection rule.
+- [[file:architecture/layering.org][Layering]]: what may include what, static linking, =make layering-check=.
+- [[file:architecture/process-model.org][Process model]]: primary instance, daemon, CLI forwarding. /(planned)/
+- [[file:architecture/launch-pipeline.org][Launch pipeline]]: provider, via-chain, wrappers, hooks, runner. /(planned)/
+
+* Configuration
+- [[file:configuration/index.org][Configuration]]: YAML, =config.c=, precedence, write-back. /(planned)/
+- [[file:configuration/options.org][Options reference]]: generated from the schema. /(planned)/
+- [[file:configuration/c-config.org][C configuration]]: =config.c= compiled with crispy. /(planned)/
+- [[file:configuration/themes.org][Themes]] and [[file:configuration/keybindings.org][keybindings]]. /(planned)/
+
+* Library
+- [[file:library/items-and-profiles.org][Items and profiles]], [[file:library/organization.org][organization]] (tags, collections, smart collections), [[file:library/lql.org][LQL]], [[file:library/metadata.org][metadata]], [[file:library/artwork.org][artwork]], [[file:library/storage.org][storage]]. /(planned)/
+
+* Providers
+- [[file:providers/index.org][Providers]]: system, path, appimage, flatpak, source, steam, lutris, emulator, wine, and writing your own. /(planned)/
+
+* Launching
+- [[file:launching/profiles.org][Profiles]], [[file:launching/wrappers.org][wrappers]] (gamescope, mangohud, gamemode, sandboxes), [[file:launching/runners.org][runners]] (wine, proton, umu), [[file:launching/sessions-and-tracking.org][sessions and tracking]]. /(planned)/
+
+* Clients
+- [[file:clients/gtk.org][GTK]], [[file:clients/cli.org][CLI and fzf]], [[file:clients/picker.org][picker]], [[file:clients/daemon.org][daemon]]. /(planned)/
+
+* Control
+- [[file:control/protocol.org][Control protocol]], [[file:control/librelaunchctl.org][librelaunchctl]], [[file:control/mcp.org][MCP]]. /(planned)/
+
+* Plugins
+- [[file:plugins/index.org][Plugins]]: manifest, hooks, Lua, Tallow, crispy, security. /(planned)/
+
+* Development
+- [[file:development/contributing.org][Contributing]]: workflow, style, commits.
+- [[file:development/testing.org][Testing]]: the hermetic suite, xvfb-run GUI runs, screenshots.
+- [[file:development/versioning.org][Versioning]]: micro/minor rules, tags, the release gate.
+- [[file:development/gtk-pitfalls.org][GTK pitfalls]]: why =AGENTS.md= says what it says.

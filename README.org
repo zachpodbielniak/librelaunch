@@ -1,0 +1,62 @@
+#+title: librelaunch
+#+description: A library-first app and game launcher for GLib/GObject
+
+librelaunch launches your apps and games, whatever they are and wherever they came from: system binaries, local scripts, AppImages, flatpaks (user and system), programs built from source, Steam and Lutris libraries, ROMs through emulators, Windows games through Wine/Proton. Each item can carry several launch profiles (different command lines, wrappers such as gamescope or mangohud, a sandbox, a runner), plus notes, tags, links and metadata pulled from online sources. One binary gives you a GTK4 client, a CLI built for fzf, and a headless daemon; =librelaunchctl= drives a running instance and serves MCP so AI agents can use it too.
+
+It is written in gnu89 C on GLib/GObject, library first: everything is in =librelaunch-1.0= (GIR namespace =Launch-1.0=), so any program, in C or any GI language, can embed it.
+
+#+begin_quote
+*Status:* early development. The scaffold (v0.0.1) is in place; the milestones below land one tagged minor release at a time. See [[file:roadmap.org][roadmap.org]].
+#+end_quote
+
+* Features (planned and landing)
+- *Many providers*: system and =$PATH= binaries, local binaries, AppImages (icons read without executing them), flatpak user/system, source builds with per-profile build options, Steam, Lutris, emulator folders, Wine/Proton/umu runners, and "launch through another item" chains. Plugins can add more.
+- *Auto-detection*: scan Steam and Lutris libraries and ROM folders; rescans merge without losing your edits.
+- *Profiles*: several command lines per item, environment presets, ordered wrappers (sandbox, gamemode, mangohud, gamescope, any prefix command), GPU selection, pre/post scripts.
+- *Tracking*: every launch runs in its own systemd user scope; playtime, history, exit codes, logs, stop and kill.
+- *Organization*: tags, collections, favourites, ratings, status, notes, related links, and *smart collections* that are saved LQL (libre query language) queries. Metadata and artwork from SteamGridDB, Steam, IGDB, ScreenScraper, libretro-thumbnails, AppStream and Wikipedia.
+- *GTK4 client*: cover-art grid, hero detail pages, themes (Catppuccin, Gruvbox, Nord, Dracula, Tokyo Night, your own CSS), doom (default), emacs and vim keybindings with a minibuffer and which-key, fully usable with the mouse, and a small quick-launch picker.
+- *CLI*: =librelaunch list --format=fzf=, =librelaunch pick=, =librelaunch launch=, =librelaunch query=, JSON/YAML/TSV output.
+- *Control*: a local JSON-RPC socket, =librelaunchctl= with an event stream, and =librelaunchctl mcp=.
+- *Plugins*, opt-in: Lua (LuaJIT, sandboxed), Tallow (suet VM, sandboxed) and crispy (=.c= or =.so=, trusted native).
+- *Configuration* in YAML or C: =--generate-yaml-config= prints the embedded defaults; an optional =config.c= is compiled with crispy and edits the same config struct; the preferences UI writes back to your YAML file.
+
+* Quick start
+#+begin_src bash
+git clone --recurse-submodules <url> librelaunch
+cd librelaunch
+make
+make tests
+build/release/librelaunch --help
+#+end_src
+
+Fedora packages for building are listed in [[file:docs/getting-started/building.org][docs/getting-started/building.org]]; on Immutablue put them in the image build.
+
+* Using it
+#+begin_src bash
+librelaunch                                   # the GTK client
+librelaunch --picker                          # quick-launch window
+librelaunch pick                              # choose with fzf, launch
+librelaunch launch 'Half-Life 2' -p gamescope # a named profile
+librelaunch --daemon                          # headless; owns the control socket
+librelaunchctl watch session                  # follow launches from another terminal
+#+end_src
+
+* Building blocks
+| Path | What |
+|------+------|
+| =src/= | =librelaunch-1.0=: the whole launcher as a library |
+| =clients/= | the GTK, CLI and daemon frontends (presentation only) |
+| =tools/librelaunchctl/= | the control-socket client and MCP server |
+| =deps/= | yaml-glib, orm-glib, liblql, crispy, tallow, mcp-glib (submodules pinned to tags) |
+| =docs/= | org-mode documentation; start at [[file:docs/index.org][docs/index.org]] |
+
+* Documentation
+- [[file:docs/index.org][Documentation index]]
+- [[file:docs/getting-started/building.org][Building]]
+- [[file:docs/architecture/overview.org][Architecture overview]]
+- [[file:docs/development/contributing.org][Contributing]] and [[file:AGENTS.md][AGENTS.md]]
+- [[file:docs/development/versioning.org][Versioning]]
+
+* License
+Copyright (C) 2026 Zach Podbielniak. librelaunch is free software under the GNU Affero General Public License, version 3 or (at your option) any later version; see [[file:LICENSE][LICENSE]] or run =librelaunch --license=.

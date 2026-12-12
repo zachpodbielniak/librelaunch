@@ -1,0 +1,15 @@
+#+title: Layering
+#+description: What may include what, and how it is checked
+
+* Rules
+- =src/= is the library. It never includes GTK or libadwaita.
+- =clients/= includes only =<librelaunch.h>= and its toolkit. It never includes or calls a vendored dependency (liblql, orm-glib, yaml-glib, crispy, tallow); if a frontend needs something from one, the library grows an API for it.
+- Public headers never include a vendored dependency, so consumers of =librelaunch-1.0= need none of their headers.
+- =LAUNCH_COMPILATION= is defined only for library objects; client objects get =LAUNCH_INSIDE= through the umbrella header.
+- =tools/librelaunchctl/= links no librelaunch code; it speaks the control protocol over the socket.
+
+* Checks
+=make layering-check= greps for violations of each rule and fails with a message naming the rule. =make GTK=0 lib= proves the library builds without a toolkit and is part of =make release-check=.
+
+* Static binary, shared library
+The =librelaunch= binary links =librelaunch-1.0.a= and every =deps/= archive statically (no rpath); =tests/test-main.c= runs =ldd= on it and fails if any librelaunch or dependency library is loaded dynamically. =librelaunch-1.0.so= is still built and installed for GI, the test suites (which link it like any consumer) and other programs.

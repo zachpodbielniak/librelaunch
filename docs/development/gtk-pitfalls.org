@@ -1,0 +1,15 @@
+#+title: GTK pitfalls
+#+description: Why the GTK rules in AGENTS.md exist
+
+The GTK4/libadwaita rules in =AGENTS.md= come from the sibling GTK clients (lattice, clawtilla) and cost real debugging time there. In short:
+
+- Create each CSS provider once and reload it in place; =gtk_style_context_add_provider_for_display()= adds rather than replaces, and the oldest provider wins ties.
+- Write structural CSS in named colours only, so any palette (built-in or user) styles librelaunch's own widgets.
+- =AdwActionRow= is not activatable by default; =AdwEntryRow= is not an =AdwActionRow=.
+- A =GtkListBox= in a popover selects a row as soon as the popover opens.
+- Popovers parented to leaf widgets become their children: unparent in dispose.
+- Wrapping labels report their unwrapped width; use =GTK_POLICY_NEVER= horizontally.
+- =GtkPicture= sizes itself from its paintable; decode cover art at card size.
+- Async completions check the item id and a view generation before touching widgets.
+- Empty appearance options emit no CSS at all.
+- Untrusted text never reaches Pango markup unescaped.

@@ -1,0 +1,51 @@
+#+title: Building librelaunch
+#+description: Packages, submodules, make targets and feature switches
+
+* Packages (Fedora)
+The library and both binaries need these =-devel= packages. On Immutablue / Hyacinth Macaw add them to the image build (=packages.yaml=) rather than installing on the host.
+
+| Package | Why |
+|---------+-----|
+| =gcc make pkgconf-pkg-config= | toolchain |
+| =glib2-devel= | GLib, GObject, GIO, GModule |
+| =json-glib-devel= | control protocol, metadata providers |
+| =libsoup3-devel= | metadata and artwork downloads |
+| =sqlite-devel= | the library database (through orm-glib) |
+| =libyaml-devel= | yaml-glib's parser |
+| =gobject-introspection-devel= | =Launch-1.0.gir= / =.typelib= |
+| =gtk4-devel libadwaita-devel= | the GTK frontend (=GTK=0= builds without) |
+| =luajit-devel= | Lua plugins (=LUA=0= builds without) |
+| =libffi-devel= | Tallow plugins on the suet VM (=SUET=0= builds without) |
+| =flatpak-devel= | optional: libflatpak for the flatpak provider |
+| =libsecret-devel= | optional: API keys for metadata sources in the keyring |
+
+Runtime tools used when present: =fzf= (=librelaunch pick=), =systemd-run= (session tracking), =gamescope=, =mangohud=, =gamemode=, =bwrap=, =firejail=, =unsquashfs= (=squashfs-tools=, AppImage icons), =wrestool= (=icoutils=, Windows exe icons), =xvfb-run= (=xorg-x11-server-Xvfb=, headless GUI tests).
+
+* Submodules
+Dependencies are git submodules under =deps/=, each pinned to a tag: =yaml-glib=, =orm-glib=, =libre-query-language= (liblql), =crispy=, =tallow=, =mcp-glib=. After cloning:
+
+#+begin_src bash
+git submodule update --init
+#+end_src
+
+=make check-deps= names a missing package or submodule instead of failing obscurely; =make check-submodules= warns when a checkout is not at its recorded commit. Each dependency is built by its own sub-make (release, sanitizers off) every time; up-to-date dependencies are a no-op.
+
+* Targets
+| Target | Does |
+|--------+------|
+| =make= / =make all= | deps, =librelaunch-1.0.{a,so}=, =.pc=, =librelaunch=, =librelaunchctl=, GIR |
+| =make lib= | the library only |
+| =make ctl= | =librelaunchctl= only (no GTK, SQLite or LQL needed) |
+| =make tests= | build and run the hermetic GTest suite |
+| =make gir gi-check= | introspection data, exercised from python3-gobject |
+| =make layering-check= | include rules (see [[file:../architecture/layering.org][layering]]) |
+| =make docs-check= | every public header is documented |
+| =make release-check= | the full release gate, in order |
+| =make install= | under =PREFIX= (default =/usr/local=) |
+| =make help= | every target with its description |
+
+* Options
+=DEBUG=1= builds =-O0 -g3= into =build/debug/=; =ASAN=1= and =UBSAN=1= add sanitizers (GIR is skipped under sanitizers). Feature switches are auto-detected with pkg-config and can be forced off: =GTK=0=, =LUA=0=, =SUET=0=, =FLATPAK=0=, =SECRET=0=. =librelaunch --version= prints which features a binary carries.
+
+* What gets linked how
+The =librelaunch= binary is linked from static archives only: =librelaunch-1.0.a= plus every =deps/= archive inside one =--start-group= / =--end-group=, with =--export-dynamic= so a crispy =config.c= or crispy plugin resolves the librelaunch API from the binary itself. Copy =build/release/librelaunch= anywhere and it runs. =librelaunch-1.0.so= exists for GI, the tests and other programs; it carries the dependency archives privately (=--exclude-libs=). Link against it with =pkg-config --libs librelaunch-1.0= (which expands to =-lrelaunch-1.0=, i.e. =librelaunch-1.0.so=).

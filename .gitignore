@@ -1,0 +1,15 @@
+# build output
+/build/
+# worktrees live inside the repo but are never committed
+/trees/
+# editor and tool droppings
+*.o
+*.d
+*.swp
+*~
+\#*\#
+.#*
+/compile_commands.json
+/.cache/
+# g-ir-scanner scratch output after an interrupted run
+/tmp-introspect*/

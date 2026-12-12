@@ -1,0 +1,29 @@
+#+title: Frontends
+#+description: LaunchFrontend, the registry, and how `librelaunch` picks one
+
+* One binary, several frontends
+=librelaunch= can run as the GTK client, as a CLI, or headless as a daemon. Each is a subclass of the abstract =LaunchFrontend= (=launch-frontend.h=); =clients/main.c= registers the ones compiled in with the =LaunchFrontendRegistry= owned by =LaunchApp=, then runs exactly one.
+
+* The LaunchFrontend contract
+| vfunc | Required | Default |
+|-------+----------+---------|
+| =get_name= | yes | (critical) |
+| =run= | yes | critical, exit status 1 |
+| =get_aliases= | no | none |
+| =get_description= | no | empty string |
+| =is_available= | no | available |
+| =get_explicit_only= | no | =FALSE= |
+| =handles_verb= | no | =FALSE= |
+
+A frontend is presentation only. =run= receives the =LaunchApp= and the arguments left after global option parsing. =is_available= reports with a =GError= why it cannot run (the GTK frontend without a display). =handles_verb= lets a bare first argument select a frontend: =librelaunch list= runs the CLI without =--frontend=cli=. Explicit-only frontends (the daemon) never start as a fallback.
+
+* Selection rule
+=launch_frontend_registry_select()= applies, in order:
+1. An explicit name (=--frontend=NAME= or =--daemon=) must exist and be available; otherwise it is an error. No silent fallback for an explicit choice.
+2. Otherwise =$LAUNCH_FRONTEND=, then the configured =ui.frontend=, then =LAUNCH_FRONTEND_DEFAULT= (=gtk=).
+3. If that implicit choice cannot run here, the first available frontend that is not explicit-only is used, with a notice on stderr.
+
+Before step 1, =main.c= checks the first non-option argument: a verb claimed by a frontend selects it; an unknown word is a usage error (exit status 2), never a silent GUI start.
+
+* Global options
+Parsed with =GOptionContext= in strict-POSIX mode, so parsing stops at the first non-option and a verb's own options (=launch X -p Y=) reach its frontend untouched: =--frontend/-f=, =--daemon/-d=, =--list-frontends=, =--version/-V=, =--license=, =--help= (with examples). Configuration options arrive with the config milestone.

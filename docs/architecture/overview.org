@@ -1,0 +1,36 @@
+#+title: Architecture overview
+#+description: Library first, one composition root, one operation layer
+
+* Library first
+Almost all of librelaunch is the library =librelaunch-1.0= (GIR namespace =Launch-1.0=, symbol prefix =launch_=, umbrella header =librelaunch.h=). The executables are thin: =clients/main.c= parses global options and hands control to a =LaunchFrontend=; =librelaunchctl= speaks the control protocol over a socket. Another program can embed the same library (from C or any GI language) and get the same library, launching and organization features without the frontends.
+
+* Composition root
+=LaunchApp= (=src/core/launch-app.h=) owns every long-lived service of a process: the configuration, the library store, the launch service, the command registry, the plugin manager, the control server and the frontend registry. Nothing is a hidden process-wide singleton, so tests build an isolated =LaunchApp= per case.
+
+* One operation layer
+=LaunchService= is the single place where operations happen: launch, stop, scan, fetch metadata, edit an item, tag, add a note or a link. Each operation defines its input, result, errors, cancellation, durable effects and emitted events once. The GTK client, the CLI verbs, control-socket methods, MCP tools, keymap commands and plugin hooks all translate into these calls, so they cannot disagree about validation or bypass events.
+
+* Contracts
+| Kind | Used for |
+|------+----------|
+| Final GObject | concrete leaves: =LaunchApp=, =LaunchItem=, =LaunchProfile=, =LaunchSession=, =LaunchService= |
+| Abstract/derivable GObject | real specialization points: =LaunchFrontend=, =LaunchProvider= |
+| GInterface | behaviour shared by unrelated types: =LaunchImporter=, =LaunchInfoProvider=, =LaunchPluginRuntime=, =LaunchControlProvider= |
+| Boxed | values crossing signals, collections and GI: =LaunchCommand=, =LaunchScanResult=, =LaunchMetadataRecord= |
+| Signals | observable events: item added/changed/removed, session started/exited, config =changed::KEY= |
+
+* Public headers
+| Header | Contents |
+|--------+----------|
+| =librelaunch.h= | umbrella; the only header consumers include |
+| =launch-types.h= | forward typedefs |
+| =launch-version.h= | =LAUNCH_CHECK_VERSION=, runtime version and feature string |
+| =launch-error.h= | the =LAUNCH_ERROR= domain and =LaunchError= codes (append-only) |
+| =launch-enums.h= | enum GTypes and nick helpers (=launch_enum_to_nick= / =launch_enum_from_nick=) |
+| =launch-app.h= | =LaunchApp=, the composition root |
+| =launch-frontend.h= | =LaunchFrontend=, see [[file:frontends.org][frontends]] |
+| =launch-frontend-registry.h= | =LaunchFrontendRegistry= and the selection rule |
+
+* Where to go next
+- [[file:frontends.org][Frontends]] for how a frontend is chosen.
+- [[file:layering.org][Layering]] for what may include what.

@@ -1,0 +1,35 @@
+#+title: Testing
+#+description: The hermetic suite, GUI runs under xvfb-run, screenshots
+
+* The hermetic suite
+=make tests= builds every =tests/test-*.c= as a GTest binary linked against =librelaunch-1.0.so= (like any consumer), then runs each one in a fresh sandbox: =env -i= with a private =HOME=, =XDG_CONFIG_HOME=, =XDG_DATA_HOME=, =XDG_CACHE_HOME=, =XDG_STATE_HOME=, =XDG_RUNTIME_DIR= and =TMPDIR=, =G_DEBUG=fatal-criticals=, and an address-space cap (=TEST_MEMORY_LIMIT=, KiB). It then checks that every binary ran; a suite that silently did not run fails the target.
+
+Tests never touch the network, a display, the session bus, or real Steam / Lutris / flatpak installations; providers are tested against files in =tests/fixtures/=.
+
+| Variable | Set by =make tests= to |
+|----------+------------------------|
+| =LAUNCH_TEST_SRCDIR= | the source tree |
+| =LAUNCH_TEST_BIN= | =build/<type>/librelaunch= |
+| =LAUNCH_TEST_CTL= | =build/<type>/librelaunchctl= |
+| =LAUNCH_TEST_FIXTURES= (compile time) | =tests/fixtures= |
+
+=tests/launch-test-util.h= has the shared helpers: scratch directories under =$TMPDIR= (removal refuses anything else) and running a child process with captured output.
+
+* Suites
+| Suite | Covers |
+|-------+--------|
+| =test-core= | version numbers, the error domain, enum nick helpers |
+| =test-frontend= | the =LaunchFrontend= defaults, registry uniqueness, the selection rule, verbs |
+| =test-main= | the real binary: =--help= examples, =--license=, =--version=, unknown verbs, static linking |
+
+* GUI runs: xvfb-run only
+Every graphical run while developing goes through =xvfb-run=; nothing opens a window on the developer's display:
+
+#+begin_src bash
+xvfb-run -a -s '-screen 0 1920x1080x24' build/release/librelaunch
+#+end_src
+
+=make gui-smoke= and =make screenshots= wrap this with a fixture library in a scratch HOME. =LAUNCH_SCREENSHOT=/path.png= renders the window to a PNG and quits; =LAUNCH_SCREENSHOT_PAGE= selects the page and =LAUNCH_SCREENSHOT_SIZE=WxH= the size. Committed screenshots live in =docs/images/=.
+
+* Sanitizers
+=make DEBUG=1 ASAN=1 clean all tests= is part of the release gate. ASan runs uncapped (it reserves terabytes of address space).

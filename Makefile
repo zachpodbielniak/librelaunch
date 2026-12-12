@@ -1,0 +1,296 @@
+# Makefile - librelaunch: an app and game launcher (librelaunch-1.0 + binaries)
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# `make` builds deps, librelaunch-1.0, `librelaunch` and `librelaunchctl`;
+# `make tests` builds and runs the hermetic suite; `make help` lists every
+# target.
+
+include config.mk
+
+GIT_SHA := $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)$(shell \
+             git diff --quiet HEAD 2>/dev/null || echo -dirty)
+
+# -- librelaunch-1.0 sources (all logic lives here) -------------------------
+LIB_SOURCES = \
+	src/core/launch-error.c \
+	src/core/launch-version.c \
+	src/core/launch-enums.c \
+	src/core/launch-app.c \
+	src/frontend/launch-frontend.c \
+	src/frontend/launch-frontend-registry.c
+
+PUBLIC_HEADERS = \
+	src/librelaunch.h \
+	src/core/launch-types.h \
+	src/core/launch-version.h \
+	src/core/launch-error.h \
+	src/core/launch-enums.h \
+	src/core/launch-app.h \
+	src/frontend/launch-frontend.h \
+	src/frontend/launch-frontend-registry.h
+
+GENERATED_HEADERS = $(OUTDIR)/launch-version-generated.h
+
+# -- frontends (presentation only) ------------------------------------------
+CLIENT_SOURCES = clients/main.c \
+	$(wildcard clients/cli/*.c) \
+	$(wildcard clients/daemon/*.c) \
+	$(if $(filter 1,$(GTK)),$(wildcard clients/gtk/*.c))
+
+# -- librelaunchctl (control-socket client; no librelaunch library) ---------
+CTL_SOURCES  = $(wildcard tools/librelaunchctl/*.c)
+CTL_CFLAGS   = $(CFLAGS_BASE) $(CFLAGS_OPT) $(CFLAGS_SAN) $(LIB_PKG_CFLAGS) \
+               -isystem $(MCP_GLIB_DIR)/src -isystem $(MCP_GLIB_DIR)/build \
+               -DG_LOG_DOMAIN=\"LaunchCtl\" -DGLIB_VERSION_MIN_REQUIRED=GLIB_VERSION_2_80 -I$(OUTDIR)
+
+LIB_OBJECTS    = $(patsubst src/%.c,$(OBJDIR)/lib/%.o,$(LIB_SOURCES))
+CLIENT_OBJECTS = $(patsubst clients/%.c,$(OBJDIR)/clients/%.o,$(CLIENT_SOURCES))
+
+# main.c registers only the frontends whose sources are built
+CLIENT_ALL_CFLAGS += $(if $(wildcard clients/cli/*.c),-DLAUNCH_HAVE_CLI_FRONTEND=1) \
+                     $(if $(wildcard clients/daemon/*.c),-DLAUNCH_HAVE_DAEMON_FRONTEND=1) \
+                     $(if $(and $(filter 1,$(GTK)),$(wildcard clients/gtk/*.c)),-DLAUNCH_HAVE_GTK_FRONTEND=1)
+CTL_OBJECTS    = $(patsubst tools/librelaunchctl/%.c,$(OBJDIR)/ctl/%.o,$(CTL_SOURCES))
+TEST_SOURCES   = $(wildcard tests/test-*.c)
+TEST_BINS      = $(patsubst tests/%.c,$(OUTDIR)/tests/%,$(TEST_SOURCES))
+
+DEP_LIBS = $(YAML_GLIB_LIB) $(ORM_GLIB_LIB) $(LQL_LIB) $(CRISPY_LIB) \
+           $(if $(filter 1,$(SUET)),$(TALLOW_SUET_LIB) $(TALLOW_RT_LIB))
+
+.DEFAULT_GOAL := all
+
+ifneq ($(filter clean clean-all,$(MAKECMDGOALS)),)
+ifneq ($(filter-out clean clean-all clean-deps,$(MAKECMDGOALS)),)
+.NOTPARALLEL:
+endif
+endif
+
+.PHONY: all  ## Build deps, librelaunch-1.0 (static, shared, .pc, GIR), librelaunch and librelaunchctl
+all: check-deps $(LIB_STATIC) $(LIB_SHARED) $(PC_FILE) $(BIN_TARGET) $(if $(CTL_SOURCES),$(CTL_TARGET)) \
+     $(if $(filter 1,$(GIR)),$(TYPELIB_FILE))
+
+.PHONY: lib  ## Build librelaunch-1.0 only (static, shared, .pc)
+lib: check-deps $(LIB_STATIC) $(LIB_SHARED) $(PC_FILE)
+
+# -- generated headers ------------------------------------------------------
+$(OUTDIR)/launch-version-generated.h: config.mk $(BUILD_FLAGS_STAMP) | $(OBJ_DIRS_STAMP)
+	@printf '%s\n' '/* Generated from config.mk -- do not edit. */' \
+		'#define LAUNCH_MAJOR_VERSION ($(VERSION_MAJOR))' \
+		'#define LAUNCH_MINOR_VERSION ($(VERSION_MINOR))' \
+		'#define LAUNCH_MICRO_VERSION ($(VERSION_MICRO))' \
+		'#define LAUNCH_VERSION_STRING "$(VERSION)"' \
+		'#define LAUNCH_API_VERSION_STRING "$(API_VERSION)"' \
+		'#define LAUNCH_GIT_SHA "$(GIT_SHA)"' > $@.tmp
+	@if cmp -s $@.tmp $@; then rm -f $@.tmp; else mv -f $@.tmp $@; fi
+
+# -- dependencies -----------------------------------------------------------
+.PHONY: check-deps  ## Name any missing package or submodule instead of failing obscurely
+check-deps:
+	@missing=""; for p in $(LIB_PKG_DEPS); do pkg-config --exists $$p || missing="$$missing $$p"; done; \
+	if [ -n "$$missing" ]; then echo "librelaunch: missing pkg-config packages:$$missing" >&2; \
+		echo "librelaunch: docs/getting-started/building.org lists the Fedora package names" >&2; exit 1; fi
+	@for d in $(YAML_GLIB_DIR) $(ORM_GLIB_DIR) $(LQL_DIR) $(CRISPY_DIR) $(MCP_GLIB_DIR) $(TALLOW_DIR); do \
+		test -f $$d/Makefile || { echo "librelaunch: $$d missing; run: git submodule update --init" >&2; exit 1; }; done
+
+# The dependency sub-makes always run (FORCE): they are incremental, so an
+# up-to-date dependency is a no-op and a submodule bump is rebuilt instead
+# of linking a stale archive.
+$(YAML_GLIB_LIB): FORCE
+	$(MAKE) --no-print-directory -C $(YAML_GLIB_DIR) $(DEP_MAKEFLAGS) lib
+
+$(ORM_GLIB_LIB): FORCE
+	$(MAKE) --no-print-directory -C $(ORM_GLIB_DIR) $(ORM_GLIB_MAKEFLAGS) lib
+
+# liblql builds against our yaml-glib, so that sub-make goes first: two
+# sub-makes in one yaml-glib tree at once would race.
+$(LQL_LIB): FORCE | $(YAML_GLIB_LIB)
+	$(MAKE) --no-print-directory -C $(LQL_DIR) $(LQL_MAKEFLAGS) static
+
+$(CRISPY_LIB): FORCE
+	$(MAKE) --no-print-directory -C $(CRISPY_DIR) DEBUG=0 lib
+
+$(MCP_GLIB_LIB): FORCE
+	$(MAKE) --no-print-directory -C $(MCP_GLIB_DIR) DEBUG=0 all
+
+$(TALLOW_SUET_LIB) $(TALLOW_RT_LIB) &: FORCE
+	$(MAKE) --no-print-directory -C $(TALLOW_DIR) $(DEP_MAKEFLAGS) $(TALLOW_SUBMAKE) runtime suet
+
+.PHONY: deps  ## Build the vendored dependencies
+deps: $(DEP_LIBS) $(MCP_GLIB_LIB)
+
+# -- librelaunch-1.0 --------------------------------------------------------
+$(LIB_STATIC): $(LIB_OBJECTS)
+	@rm -f $@
+	$(AR) rcs $@ $^
+
+# The dependency archives are linked in privately (--exclude-libs) so they
+# never clash with a consumer's own copy.  The Tallow runtime is the
+# exception: suet looks its symbols up at run time, so they stay exported.
+$(LIB_SHARED): $(LIB_OBJECTS) $(DEP_LIBS)
+	$(CC) -shared -Wl,-soname,$(LIB_SONAME) \
+		-Wl,--exclude-libs,libyaml-glib-1.0.a:liblql-1.0.a:liborm-glib-$(ORM_GLIB_API).a:libcrispy.a \
+		-o $@ $(LIB_OBJECTS) -Wl,--start-group $(YAML_GLIB_LIB) $(LQL_LIB) $(ORM_GLIB_LIB) $(CRISPY_LIB) \
+		$(TALLOW_LINK) -Wl,--end-group $(LIB_LDFLAGS)
+	@ln -sf $(notdir $@) $(OUTDIR)/$(LIB_SONAME)
+	@ln -sf $(LIB_SONAME) $(OUTDIR)/$(LIB_BASENAME).so
+
+$(PC_FILE): librelaunch.pc.in config.mk | $(OBJ_DIRS_STAMP)
+	sed -e 's|@PREFIX@|$(PREFIX)|' -e 's|@LIBDIR@|$(LIBDIR)|' -e 's|@INCLUDEDIR@|$(INCLUDEDIR)|' \
+	    -e 's|@VERSION@|$(VERSION)|' -e 's|@API_VERSION@|$(API_VERSION)|' $< > $@
+
+# -- the binaries -----------------------------------------------------------
+#
+# Self-contained: librelaunch and deps/ from their static archives, only
+# system libraries shared (config.mk, "The binary is self-contained").
+$(BIN_TARGET): $(CLIENT_OBJECTS) $(LIB_STATIC) $(DEP_LIBS)
+	$(CC) -o $@ $(CLIENT_OBJECTS) $(LDFLAGS_SAN) $(HARDEN_LDFLAGS) -pie \
+		$(BIN_STATIC_LIBS) $(LIB_PKG_LIBS) $(OPT_LIBS) $(CLIENT_LIBS) -ldl -lm
+
+$(CTL_TARGET): $(CTL_OBJECTS) $(MCP_GLIB_LIB)
+	$(CC) -o $@ $(CTL_OBJECTS) $(LDFLAGS_SAN) $(HARDEN_LDFLAGS) -pie $(MCP_GLIB_LIB) \
+		$(shell pkg-config --libs glib-2.0 gobject-2.0 gio-2.0 gio-unix-2.0 json-glib-1.0 libsoup-3.0 2>/dev/null) -lm
+
+.PHONY: ctl  ## Build librelaunchctl only (no GTK, SQLite or LQL needed)
+ctl: $(CTL_TARGET)
+
+# -- introspection ----------------------------------------------------------
+$(GIR_FILE): $(LIB_SHARED) $(PUBLIC_HEADERS) $(LIB_SOURCES)
+	LD_LIBRARY_PATH=$(OUTDIR) $(GIR_SCANNER) --quiet --warn-all --warn-error \
+		--namespace=$(GIR_NAMESPACE) --nsversion=$(API_VERSION) \
+		--identifier-prefix=Launch --symbol-prefix=launch \
+		--library=relaunch-$(API_VERSION) --library-path=$(OUTDIR) \
+		--include=GLib-2.0 --include=GObject-2.0 --include=Gio-2.0 \
+		--pkg=glib-2.0 --pkg=gobject-2.0 --pkg=gio-2.0 --pkg=gio-unix-2.0 \
+		--c-include=librelaunch.h -DLAUNCH_COMPILATION \
+		-Isrc -I$(OUTDIR) $(subst -isystem ,-I,$(DEP_INCLUDES)) \
+		--output=$@ $(PUBLIC_HEADERS) $(LIB_SOURCES)
+
+$(TYPELIB_FILE): $(GIR_FILE)
+	$(GIR_COMPILER) --output=$@ $<
+
+.PHONY: gir  ## Build Launch-1.0.gir and .typelib
+gir: $(TYPELIB_FILE)
+
+GI_HOME = $(OUTDIR)/gi-home
+.PHONY: gi-check  ## Exercise Launch-1.0.typelib from python3-gobject (no display)
+gi-check: $(TYPELIB_FILE)
+	@test -n "$(OUTDIR)" && rm -rf "$(GI_HOME)" && mkdir -p "$(GI_HOME)/config"
+	env -u DISPLAY -u WAYLAND_DISPLAY HOME=$(abspath $(GI_HOME)) XDG_CONFIG_HOME=$(abspath $(GI_HOME))/config \
+		XDG_DATA_HOME=$(abspath $(GI_HOME))/data XDG_CACHE_HOME=$(abspath $(GI_HOME))/cache \
+		GI_TYPELIB_PATH=$(CURDIR)/$(OUTDIR) LD_LIBRARY_PATH=$(CURDIR)/$(OUTDIR) \
+		python3 -I tests/gi/gi-smoke.py
+
+# -- tests ------------------------------------------------------------------
+#
+# Builds AND runs every tests/test-*.c in a private HOME/XDG/TMPDIR (no
+# display, no session bus, no network), then checks every binary ran.
+# Each binary runs under an address-space cap (TEST_MEMORY_LIMIT, KiB;
+# 0 = none); ASan reserves terabytes of address space, so it runs uncapped.
+ifeq ($(ASAN),1)
+TEST_MEMORY_LIMIT ?= 0
+else
+TEST_MEMORY_LIMIT ?= 4194304
+endif
+
+.PHONY: tests test  ## Build and run the hermetic test suite (test is an alias)
+tests test: $(TEST_BINS)
+	@ran=0; failed=0; \
+	for t in $(TEST_BINS); do \
+		sandbox=$$(mktemp -d "$${TMPDIR:-/tmp}/librelaunch-test.XXXXXX"); \
+		mkdir -p "$$sandbox/home" "$$sandbox/tmp" "$$sandbox/run"; chmod 700 "$$sandbox/run"; \
+		if ( if [ "$(TEST_MEMORY_LIMIT)" != 0 ]; then ulimit -v $(TEST_MEMORY_LIMIT); fi; \
+		     exec env -i PATH="$$PATH" HOME="$$sandbox/home" TMPDIR="$$sandbox/tmp" \
+			XDG_CONFIG_HOME="$$sandbox/home/.config" XDG_DATA_HOME="$$sandbox/home/.local/share" \
+			XDG_CACHE_HOME="$$sandbox/home/.cache" XDG_STATE_HOME="$$sandbox/home/.local/state" \
+			XDG_CONFIG_DIRS="$$sandbox/etc-xdg" XDG_DATA_DIRS="$$sandbox/usr-share" \
+			XDG_RUNTIME_DIR="$$sandbox/run" G_DEBUG=fatal-criticals \
+			LAUNCH_TEST_SRCDIR="$(CURDIR)" LAUNCH_TEST_BIN="$(CURDIR)/$(BIN_TARGET)" \
+			LAUNCH_TEST_CTL="$(CURDIR)/$(CTL_TARGET)" $$t ); then :; else failed=$$((failed + 1)); echo "FAIL: $$t"; fi; \
+		ran=$$((ran + 1)); rm -rf "$$sandbox"; \
+	done; \
+	expected=$(words $(TEST_BINS)); \
+	if [ $$ran -ne $$expected ]; then echo "tests: only $$ran of $$expected binaries ran" >&2; exit 1; fi; \
+	if [ $$failed -ne 0 ]; then echo "tests: $$failed of $$ran binaries failed" >&2; exit 1; fi; \
+	echo "tests: all $$ran binaries passed"
+
+# Tests that drive the real binaries need them built first.
+$(OUTDIR)/tests/test-main: $(BIN_TARGET)
+
+# -- checks -----------------------------------------------------------------
+.PHONY: layering-check  ## Fail if clients/ reaches past <librelaunch.h> or src/ uses a toolkit
+layering-check:
+	@bad=0; \
+	if grep -rnE '#include *[<"](lql|orm|yaml-glib|crispy|tallow|mcp)' clients/ $(PUBLIC_HEADERS); then \
+		echo "layering-check: clients/ and public headers must not include a vendored dependency" >&2; bad=1; fi; \
+	if grep -rnE '\b(lql|orm|yaml|crispy|tallow_suet)_[a-z_]+ *\(' clients/; then \
+		echo "layering-check: clients/ must not call a vendored dependency; add it to librelaunch" >&2; bad=1; fi; \
+	if grep -rnE '#include *<(gtk|adwaita)' src/; then \
+		echo "layering-check: src/ (librelaunch) must not include a toolkit header" >&2; bad=1; fi; \
+	if grep -rn 'LAUNCH_COMPILATION' clients/ tools/librelaunchctl/; then \
+		echo "layering-check: clients/ must not define LAUNCH_COMPILATION" >&2; bad=1; fi; \
+	if grep -rnE '#include *[<"](librelaunch|core/launch|gtk|adwaita|lql|orm)' tools/librelaunchctl/; then \
+		echo "layering-check: librelaunchctl talks to the socket only; it links no librelaunch" >&2; bad=1; fi; \
+	if [ $$bad -eq 0 ]; then echo "layering-check: ok"; fi; exit $$bad
+
+.PHONY: docs-check  ## Fail if a public header is not mentioned anywhere in docs/
+docs-check:
+	@bad=0; for h in $(PUBLIC_HEADERS); do b=$$(basename $$h); \
+		grep -rqF "$$b" docs || { echo "docs-check: $$b is not documented in docs/" >&2; bad=1; }; done; \
+	exit $$bad
+
+.PHONY: check-submodules  ## Warn when a submodule is not at the recorded commit
+check-submodules:
+	@git submodule status | awk '/^[+-]/ { print "warning: submodule " $$2 " is not at the recorded commit" }'
+
+# The release gate from AGENTS.md (Versioning), in order; never `-j clean all`.
+.PHONY: release-check  ## Run the full release gate (clean build, tests, ASan, layering, docs)
+release-check:
+	$(MAKE) clean
+	$(MAKE) all
+	$(MAKE) tests
+	$(MAKE) DEBUG=1 ASAN=1 clean
+	$(MAKE) DEBUG=1 ASAN=1 all
+	$(MAKE) DEBUG=1 ASAN=1 tests
+	$(MAKE) GTK=0 lib
+	$(MAKE) layering-check
+	$(MAKE) docs-check
+
+.PHONY: version  ## Print the version from config.mk
+version:
+	@echo $(VERSION)
+
+.PHONY: run  ## Build and run librelaunch (ARGS="list") -- GUI runs only under xvfb-run when testing
+run: all
+	$(BIN_TARGET) $(ARGS)
+
+# -- install ----------------------------------------------------------------
+.PHONY: install  ## Install binaries, librelaunch-1.0, headers, .pc, GIR and data under PREFIX
+install: all
+	install -d $(DESTDIR)$(BINDIR) $(DESTDIR)$(LIBDIR) $(DESTDIR)$(PKGCONFIGDIR) \
+		$(DESTDIR)$(INCLUDEDIR)/librelaunch-$(API_VERSION) $(DESTDIR)$(DATADIR)/librelaunch
+	install -m 0755 $(BIN_TARGET) $(DESTDIR)$(BINDIR)/
+	$(if $(CTL_SOURCES),install -m 0755 $(CTL_TARGET) $(DESTDIR)$(BINDIR)/)
+	install -m 0644 $(LIB_STATIC) $(DESTDIR)$(LIBDIR)/
+	install -m 0755 $(LIB_SHARED) $(DESTDIR)$(LIBDIR)/
+	ln -sf $(notdir $(LIB_SHARED)) $(DESTDIR)$(LIBDIR)/$(LIB_SONAME)
+	ln -sf $(LIB_SONAME) $(DESTDIR)$(LIBDIR)/$(LIB_BASENAME).so
+	install -m 0644 $(PC_FILE) $(DESTDIR)$(PKGCONFIGDIR)/
+	for h in $(PUBLIC_HEADERS); do d=$$(dirname $${h#src/}); \
+		install -d $(DESTDIR)$(INCLUDEDIR)/librelaunch-$(API_VERSION)/$$d; \
+		install -m 0644 $$h $(DESTDIR)$(INCLUDEDIR)/librelaunch-$(API_VERSION)/$$d/; done
+	install -m 0644 $(OUTDIR)/launch-version-generated.h $(DESTDIR)$(INCLUDEDIR)/librelaunch-$(API_VERSION)/
+	if [ -d data/themes ]; then install -d $(DESTDIR)$(DATADIR)/librelaunch/themes; \
+		install -m 0644 data/themes/*.css $(DESTDIR)$(DATADIR)/librelaunch/themes/; fi
+	if [ -f $(TYPELIB_FILE) ]; then install -d $(DESTDIR)$(GIRDIR) $(DESTDIR)$(TYPELIBDIR); \
+		install -m 0644 $(GIR_FILE) $(DESTDIR)$(GIRDIR)/; install -m 0644 $(TYPELIB_FILE) $(DESTDIR)$(TYPELIBDIR)/; fi
+
+.PHONY: uninstall  ## Remove what install put under PREFIX
+uninstall:
+	rm -f $(DESTDIR)$(BINDIR)/librelaunch $(DESTDIR)$(BINDIR)/librelaunchctl
+	rm -f $(DESTDIR)$(LIBDIR)/$(LIB_BASENAME).* $(DESTDIR)$(PKGCONFIGDIR)/librelaunch-$(API_VERSION).pc
+	rm -rf $(DESTDIR)$(INCLUDEDIR)/librelaunch-$(API_VERSION) $(DESTDIR)$(DATADIR)/librelaunch
+	rm -f $(DESTDIR)$(GIRDIR)/$(GIR_NAMESPACE)-$(API_VERSION).gir $(DESTDIR)$(TYPELIBDIR)/$(GIR_NAMESPACE)-$(API_VERSION).typelib
+
+include rules.mk
