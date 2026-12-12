@@ -36,6 +36,7 @@ Add =-i NAME= or =-S PATH= before =mcp= for another instance.
 | =list_collections= | =collections.list= | |
 | =collection_items= | =collections.items= | =collection= |
 | =profile_command= | =profiles.command= | =item=, [=profile=] |
+| =fetch_metadata= | =metadata.fetch= | =item=, [=force=] |
 | =get_config= | =config.get= | [=key=] |
 
 Results are the method's JSON, indented, as text content; errors come back as tool results with =isError= set and the instance's message. There is deliberately no tool to set options: changing configuration (including what plugins may do) stays with you.

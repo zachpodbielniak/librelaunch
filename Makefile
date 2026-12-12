@@ -49,6 +49,18 @@ LIB_SOURCES = \
 	src/keys/launch-keymap.c \
 	src/keys/launch-commands.c \
 	src/theme/launch-theme.c \
+	src/info/launch-secrets.c \
+	src/info/launch-http.c \
+	src/info/launch-art-cache.c \
+	src/info/launch-info-provider.c \
+	src/info/launch-info-steam.c \
+	src/info/launch-info-steamgriddb.c \
+	src/info/launch-info-igdb.c \
+	src/info/launch-info-screenscraper.c \
+	src/info/launch-info-libretro.c \
+	src/info/launch-info-appstream.c \
+	src/info/launch-info-wikipedia.c \
+	src/info/launch-metadata.c \
 	src/control/launch-json.c \
 	src/control/launch-control-server.c \
 	src/control/launch-control-methods.c \
@@ -84,6 +96,10 @@ PUBLIC_HEADERS = \
 	src/keys/launch-keymap.h \
 	src/keys/launch-commands.h \
 	src/theme/launch-theme.h \
+	src/info/launch-secrets.h \
+	src/info/launch-art-cache.h \
+	src/info/launch-info-provider.h \
+	src/info/launch-metadata.h \
 	src/control/launch-json.h \
 	src/control/launch-control-server.h \
 	src/control/launch-control-client.h \

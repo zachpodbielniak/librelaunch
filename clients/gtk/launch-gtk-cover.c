@@ -38,6 +38,96 @@ static const gchar *pairs[][2] = {
 	{ "#ff9966", "#ff5e62" }, { "#5433ff", "#20bdff" }, { "#16222a", "#3a6073" }, { "#7f00ff", "#e100ff" },
 };
 
+/*
+ * The accent of a cover image: the average of its pixels, weighted
+ * towards saturated ones (a grey background should not win over the
+ * art), then lifted so it reads as an accent on dark and light themes.
+ */
+static gchar *
+image_accent(
+	const gchar *path
+){
+	g_autoptr(GdkPixbuf) pixbuf = gdk_pixbuf_new_from_file_at_scale(path, 32, 48, FALSE, NULL);
+	const guchar *pixels;
+	gdouble r, g, b, weight;
+	gint x, y, stride, channels;
+
+	if (pixbuf == NULL)
+		return NULL;
+	pixels = gdk_pixbuf_read_pixels(pixbuf);
+	stride = gdk_pixbuf_get_rowstride(pixbuf);
+	channels = gdk_pixbuf_get_n_channels(pixbuf);
+	r = g = b = weight = 0;
+	for (y = 0; y < gdk_pixbuf_get_height(pixbuf); y++)
+	{
+		for (x = 0; x < gdk_pixbuf_get_width(pixbuf); x++)
+		{
+			const guchar *p = pixels + y * stride + x * channels;
+			gdouble pr = p[0] / 255.0, pg = p[1] / 255.0, pb = p[2] / 255.0;
+			gdouble max = MAX(pr, MAX(pg, pb)), min = MIN(pr, MIN(pg, pb));
+			gdouble w = 0.05 + (max > 0 ? (max - min) / max : 0) * max;
+
+			r += pr * w;
+			g += pg * w;
+			b += pb * w;
+			weight += w;
+		}
+	}
+	if (weight <= 0)
+		return NULL;
+	{
+		gfloat fh, fs, fv;
+		gfloat fr, fg, fb;
+
+		gtk_rgb_to_hsv((gfloat)(r / weight), (gfloat)(g / weight), (gfloat)(b / weight), &fh, &fs, &fv);
+		/* saturated enough to read as a colour, bright enough to see */
+		gtk_hsv_to_rgb(fh, MAX(fs, 0.45f), CLAMP(fv, 0.65f, 0.95f), &fr, &fg, &fb);
+		return g_strdup_printf("#%02x%02x%02x", (guint)(fr * 255), (guint)(fg * 255), (guint)(fb * 255));
+	}
+}
+
+/**
+ * launch_gtk_item_accent:
+ * @library: the library
+ * @item: an item
+ *
+ * The accent for @item: from its cover art when it has some (cached per
+ * file), else the first colour of its generated art.
+ *
+ * Returns: (transfer full): "#rrggbb"
+ */
+gchar *
+launch_gtk_item_accent(
+	LaunchLibrary *library,
+	LaunchItem    *item
+){
+	static GHashTable *cache = NULL;
+	g_autoptr(LaunchArtwork) art = NULL;
+	g_autofree gchar *top = NULL;
+	g_autofree gchar *bottom = NULL;
+
+	art = library != NULL ? launch_library_get_artwork(library, launch_item_get_id(item), LAUNCH_ARTWORK_COVER) : NULL;
+	if (art != NULL && *art->path != '\0' && g_file_test(art->path, G_FILE_TEST_IS_REGULAR))
+	{
+		const gchar *cached;
+		gchar *accent;
+
+		if (cache == NULL)
+			cache = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+		cached = g_hash_table_lookup(cache, art->path);
+		if (cached != NULL)
+			return g_strdup(cached);
+		accent = image_accent(art->path);
+		if (accent != NULL)
+		{
+			g_hash_table_replace(cache, g_strdup(art->path), g_strdup(accent));
+			return accent;
+		}
+	}
+	launch_gtk_item_colors(item, &top, &bottom);
+	return g_steal_pointer(&top);
+}
+
 /**
  * launch_gtk_item_colors:
  *

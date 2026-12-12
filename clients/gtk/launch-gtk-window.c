@@ -228,11 +228,9 @@ select_position(
 	item = launch_gtk_window_get_selected(self);
 	if (item != NULL && self->config->ui.dynamic_accent)
 	{
-		g_autofree gchar *top = NULL;
-		g_autofree gchar *bottom = NULL;
+		g_autofree gchar *accent = launch_gtk_item_accent(self->library, item);
 
-		launch_gtk_item_colors(item, &top, &bottom);
-		launch_gtk_style_set_accent(top);
+		launch_gtk_style_set_accent(accent);
 	}
 }
 
@@ -763,11 +761,9 @@ launch_gtk_window_show_detail(
 	/* the page wears the item's colour */
 	if (self->config->ui.dynamic_accent)
 	{
-		g_autofree gchar *top = NULL;
-		g_autofree gchar *bottom = NULL;
+		g_autofree gchar *accent = launch_gtk_item_accent(self->library, item);
 
-		launch_gtk_item_colors(item, &top, &bottom);
-		launch_gtk_style_set_accent(top);
+		launch_gtk_style_set_accent(accent);
 	}
 	page = adw_navigation_page_new(launch_gtk_detail_new(self, item), launch_item_get_title(item));
 	adw_navigation_page_set_tag(page, "detail");
@@ -1009,11 +1005,42 @@ COMMAND(cmd_scan_library)
 	return TRUE;
 }
 
+/* the fetch for the selected item finished: say what happened */
+static void
+on_metadata_fetched(
+	GObject      *source,
+	GAsyncResult *result,
+	gpointer      user_data
+){
+	g_autoptr(LaunchGtkWindow) self = user_data;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *text = NULL;
+	guint changes = 0;
+
+	if (!launch_service_fetch_metadata_finish(LAUNCH_SERVICE(source), result, &changes, NULL, &error))
+		text = g_strdup_printf("Metadata: %s", error->message);
+	else if (changes == 0)
+		text = g_strdup("No new metadata found");
+	else
+		text = g_strdup_printf("Fetched %u new detail%s", changes, changes == 1 ? "" : "s");
+	launch_gtk_window_toast(self, text);
+}
+
 COMMAND(cmd_fetch_metadata)
 {
-	(void)argument; (void)user_data;
-	g_set_error(error, LAUNCH_ERROR, LAUNCH_ERROR_NOT_SUPPORTED, "metadata sources arrive in a later release");
-	return FALSE;
+	LaunchGtkWindow *self = WINDOW(user_data);
+	LaunchItem *item;
+
+	(void)argument;
+	item = launch_gtk_window_get_selected(self);
+	if (item == NULL)
+	{
+		g_set_error_literal(error, LAUNCH_ERROR, LAUNCH_ERROR_NOT_FOUND, "no item selected");
+		return FALSE;
+	}
+	launch_gtk_window_toast(self, "Fetching metadata…");
+	launch_service_fetch_metadata_async(self->service, item, NULL, FALSE, NULL, on_metadata_fetched, g_object_ref(self));
+	return TRUE;
 }
 
 COMMAND(cmd_refresh)
@@ -1433,11 +1460,9 @@ on_selection_changed(
 	item = launch_gtk_window_get_selected(self);
 	if (item != NULL && self->config->ui.dynamic_accent)
 	{
-		g_autofree gchar *top = NULL;
-		g_autofree gchar *bottom = NULL;
+		g_autofree gchar *accent = launch_gtk_item_accent(self->library, item);
 
-		launch_gtk_item_colors(item, &top, &bottom);
-		launch_gtk_style_set_accent(top);
+		launch_gtk_style_set_accent(accent);
 	}
 }
 

@@ -6,7 +6,7 @@ librelaunch launches your apps and games, whatever they are and wherever they ca
 It is written in gnu89 C on GLib/GObject, library first: everything is in =librelaunch-1.0= (GIR namespace =Launch-1.0=), so any program, in C or any GI language, can embed it.
 
 #+begin_quote
-*Status:* early development. The library, the CLI, the GTK client, the daemon, =librelaunchctl= and MCP work today (every provider: system, path, flatpak, AppImage, Steam, Lutris, emulators, Wine/Proton/umu, source builds; sessions, LQL, the control socket); metadata, artwork fetching and plugins land one tagged minor release at a time. See [[file:roadmap.org][roadmap.org]].
+*Status:* early development. The library, the CLI, the GTK client, the daemon, =librelaunchctl= and MCP work today (every provider: system, path, flatpak, AppImage, Steam, Lutris, emulators, Wine/Proton/umu, source builds; sessions, LQL, the control socket); metadata and artwork from seven sources; plugins land next. See [[file:roadmap.org][roadmap.org]].
 #+end_quote
 
 [[file:docs/images/grid.png]]

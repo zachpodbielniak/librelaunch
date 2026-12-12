@@ -50,6 +50,11 @@ struct _LaunchService
 	LaunchProviderRegistry *providers;
 	GListStore             *sessions;      /* running LaunchSession */
 	gboolean                uses_scopes;
+	LaunchMetadataFetcher  *metadata;
+	GQueue                  auto_fetch;    /* item ids waiting for metadata.auto_fetch */
+	gboolean                auto_fetching;
+	gulong                  item_added_id;
+	GCancellable           *cancellable;   /* cancelled on dispose */
 };
 
 G_DEFINE_FINAL_TYPE(LaunchService, launch_service, G_TYPE_OBJECT)
@@ -58,6 +63,7 @@ enum
 {
 	SIGNAL_SESSION_STARTED,
 	SIGNAL_SESSION_ENDED,
+	SIGNAL_METADATA_FETCHED,
 	N_SIGNALS
 };
 
@@ -74,6 +80,14 @@ launch_service_dispose(
 
 	self = LAUNCH_SERVICE(object);
 	/* running sessions keep running: closing a window never kills a game */
+	if (self->cancellable != NULL)
+		g_cancellable_cancel(self->cancellable);
+	g_clear_object(&self->cancellable);
+	if (self->item_added_id != 0 && self->library != NULL)
+		g_signal_handler_disconnect(self->library, self->item_added_id);
+	self->item_added_id = 0;
+	g_queue_clear_full(&self->auto_fetch, g_free);
+	g_clear_object(&self->metadata);
 	g_clear_object(&self->sessions);
 	g_clear_object(&self->providers);
 	g_clear_object(&self->library);
@@ -106,6 +120,17 @@ launch_service_class_init(
 	 */
 	signals[SIGNAL_SESSION_ENDED] = g_signal_new("session-ended", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST,
 	                                             0, NULL, NULL, NULL, G_TYPE_NONE, 1, LAUNCH_TYPE_SESSION);
+	/**
+	 * LaunchService::metadata-fetched:
+	 * @self: the service
+	 * @item: the item
+	 * @changes: how many things changed in the library
+	 *
+	 * Emitted after launch_service_fetch_metadata_async() applied what the
+	 * sources found (also for automatic fetches).
+	 */
+	signals[SIGNAL_METADATA_FETCHED] = g_signal_new("metadata-fetched", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST,
+	                                                0, NULL, NULL, NULL, G_TYPE_NONE, 2, LAUNCH_TYPE_ITEM, G_TYPE_UINT);
 }
 
 static void
@@ -133,6 +158,189 @@ detect_scopes(
 	return g_getenv("DBUS_SESSION_BUS_ADDRESS") != NULL || g_file_test(bus, G_FILE_TEST_EXISTS);
 }
 
+/* -- metadata ---------------------------------------------------------------- */
+
+typedef struct
+{
+	gchar    *item_id;
+	gboolean  force;
+	guint     changes;
+	gchar   **warnings;
+} MetadataCall;
+
+static void
+metadata_call_free(
+	gpointer data
+){
+	MetadataCall *call = data;
+
+	g_free(call->item_id);
+	g_strfreev(call->warnings);
+	g_free(call);
+}
+
+static void
+on_metadata_fetched(
+	GObject      *source,
+	GAsyncResult *result,
+	gpointer      user_data
+){
+	g_autoptr(GTask) task = user_data;
+	g_autoptr(LaunchMetadataRecord) record = NULL;
+	g_autoptr(GError) error = NULL;
+	LaunchService *self = g_task_get_source_object(task);
+	MetadataCall *call = g_task_get_task_data(task);
+	LaunchItem *item;
+
+	record = launch_metadata_fetcher_fetch_finish(LAUNCH_METADATA_FETCHER(source), result, &call->warnings, &error);
+	if (record == NULL)
+	{
+		g_task_return_error(task, g_steal_pointer(&error));
+		return;
+	}
+	/* the item may have gone while the sources were asked */
+	item = launch_library_get_item_by_id(self->library, call->item_id);
+	if (item == NULL)
+	{
+		g_task_return_new_error(task, LAUNCH_ERROR, LAUNCH_ERROR_NOT_FOUND, "the item was removed");
+		return;
+	}
+	call->changes = launch_metadata_apply(self->library, item, record, call->force, &error);
+	if (error != NULL)
+	{
+		g_task_return_error(task, g_steal_pointer(&error));
+		return;
+	}
+	g_signal_emit(self, signals[SIGNAL_METADATA_FETCHED], 0, item, call->changes);
+	g_task_return_boolean(task, TRUE);
+}
+
+/**
+ * launch_service_fetch_metadata_async:
+ * @self: a #LaunchService
+ * @item: the item
+ * @sources: (nullable) (array zero-terminated=1): the sources to ask, in
+ *   order; %NULL for `metadata.sources`
+ * @force: replace what sources set before (never what you set)
+ * @cancellable: (nullable): a #GCancellable
+ * @callback: called when done
+ * @user_data: data for @callback
+ *
+ * Asks the metadata sources about @item (on a worker thread), downloads
+ * the artwork and applies the result to the library (see
+ * launch_metadata_apply()).
+ */
+void
+launch_service_fetch_metadata_async(
+	LaunchService        *self,
+	LaunchItem           *item,
+	const gchar * const  *sources,
+	gboolean              force,
+	GCancellable         *cancellable,
+	GAsyncReadyCallback   callback,
+	gpointer              user_data
+){
+	GTask *task;
+	MetadataCall *call;
+
+	g_return_if_fail(LAUNCH_IS_SERVICE(self));
+	g_return_if_fail(LAUNCH_IS_ITEM(item));
+	task = g_task_new(self, cancellable, callback, user_data);
+	g_task_set_source_tag(task, launch_service_fetch_metadata_async);
+	call = g_new0(MetadataCall, 1);
+	call->item_id = g_strdup(launch_item_get_id(item));
+	call->force = force;
+	g_task_set_task_data(task, call, metadata_call_free);
+	launch_metadata_fetcher_fetch_async(self->metadata, item, sources, cancellable, on_metadata_fetched, task);
+}
+
+/**
+ * launch_service_fetch_metadata_finish:
+ * @self: a #LaunchService
+ * @result: the result
+ * @changes: (out) (optional): how many things changed
+ * @warnings: (out) (optional) (transfer full) (array zero-terminated=1):
+ *   problems with single sources
+ * @error: return location for a #GError
+ *
+ * Returns: %TRUE when the sources were asked and the result applied
+ */
+gboolean
+launch_service_fetch_metadata_finish(
+	LaunchService   *self,
+	GAsyncResult    *result,
+	guint           *changes,
+	gchar         ***warnings,
+	GError         **error
+){
+	MetadataCall *call;
+
+	g_return_val_if_fail(g_task_is_valid(result, self), FALSE);
+	call = g_task_get_task_data(G_TASK(result));
+	if (changes != NULL)
+		*changes = call->changes;
+	if (warnings != NULL)
+		*warnings = call->warnings != NULL ? g_strdupv(call->warnings) : g_new0(gchar *, 1);
+	return g_task_propagate_boolean(G_TASK(result), error);
+}
+
+static void auto_fetch_next(LaunchService *self);
+
+static void
+on_auto_fetched(
+	GObject      *source,
+	GAsyncResult *result,
+	gpointer      user_data
+){
+	g_autoptr(GError) error = NULL;
+	LaunchService *self = LAUNCH_SERVICE(source);
+
+	(void)user_data;
+	if (!launch_service_fetch_metadata_finish(self, result, NULL, NULL, &error) &&
+	    !g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
+		g_debug("automatic metadata fetch: %s", error->message);
+	self->auto_fetching = FALSE;
+	if (!g_cancellable_is_cancelled(self->cancellable))
+		auto_fetch_next(self);
+	g_object_unref(self);
+}
+
+/* one automatic fetch at a time, so a big scan does not flood the sources */
+static void
+auto_fetch_next(
+	LaunchService *self
+){
+	g_autofree gchar *id = NULL;
+	LaunchItem *item;
+
+	while (!self->auto_fetching && (id = g_queue_pop_head(&self->auto_fetch)) != NULL)
+	{
+		item = launch_library_get_item_by_id(self->library, id);
+		g_clear_pointer(&id, g_free);
+		if (item == NULL)
+			continue;
+		self->auto_fetching = TRUE;
+		launch_service_fetch_metadata_async(self, item, NULL, FALSE, self->cancellable, on_auto_fetched,
+		                                    g_object_ref(self));
+	}
+}
+
+/* metadata.auto_fetch: newly added items get their metadata */
+static void
+on_item_added(
+	LaunchLibrary *library,
+	LaunchItem    *item,
+	gpointer       user_data
+){
+	LaunchService *self = user_data;
+
+	(void)library;
+	if (!self->config->metadata.enabled || !self->config->metadata.auto_fetch)
+		return;
+	g_queue_push_tail(&self->auto_fetch, g_strdup(launch_item_get_id(item)));
+	auto_fetch_next(self);
+}
+
 /**
  * launch_service_new:
  * @config: the configuration
@@ -157,7 +365,25 @@ launch_service_new(
 	self->library = g_object_ref(library);
 	self->uses_scopes = detect_scopes(config);
 	launch_provider_registry_add_builtins(self->providers, config);
+	self->metadata = launch_metadata_fetcher_new(config);
+	self->cancellable = g_cancellable_new();
+	g_queue_init(&self->auto_fetch);
+	self->item_added_id = g_signal_connect(library, "item-added", G_CALLBACK(on_item_added), self);
 	return self;
+}
+
+/**
+ * launch_service_get_metadata:
+ * @self: a #LaunchService
+ *
+ * Returns: (transfer none): the metadata fetcher (plugins add sources)
+ */
+LaunchMetadataFetcher *
+launch_service_get_metadata(
+	LaunchService *self
+){
+	g_return_val_if_fail(LAUNCH_IS_SERVICE(self), NULL);
+	return self->metadata;
 }
 
 /**

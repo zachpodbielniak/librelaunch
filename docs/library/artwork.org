@@ -1,0 +1,21 @@
+#+title: Artwork
+#+description: Covers, heroes, logos and icons: where they come from and the art cache
+
+An item has at most one artwork of each kind: =cover= (2:3 box art, the grid cards), =hero= (a wide banner, the detail page), =logo=, =icon=, =background=. Screenshots are kept as links.
+
+* Where artwork comes from
+| From | How | Recorded source |
+|------+-----+-----------------|
+| a provider's scan | local files the provider already has: Steam's library cache, Lutris's cover art, a cover next to a ROM | the provider |
+| a metadata fetch | downloaded from a [[file:metadata.org][source]] into the art cache | the source (=steamgriddb=, =steam=, ...) |
+| you | the library API: =launch_library_set_artwork()= with no source (the GTK client and plugins use it) | =user= |
+
+Your choice is never replaced by a scan or a fetch, forced or not. A fetch fills kinds the item lacks; =--force= replaces artwork other sources set.
+
+* The art cache
+Downloads go to =$XDG_CACHE_HOME/librelaunch/art/SHA256(URL).EXT=: one file per URL, downloaded once, written atomically, kept until you delete it (deleting the directory only means downloading again). Only http(s) URLs are downloaded, only image responses are kept, and nothing larger than 25 MiB is read. The library records the local path and the URL it came from.
+
+=src/info/launch-art-cache.h=: =launch_art_cache_get_dir()=, =launch_art_cache_get_path()= (the cached file of a URL, if any) and =launch_art_cache_fetch()= (thread-safe; a local path is returned as it is).
+
+* In the GTK client
+Covers draw the artwork, centre-cropped; without one a generated cover is drawn from the title. With =ui.dynamic_accent= the accent colour follows the selected item: the average of its cover art (weighted towards saturated pixels, then brightened to read as an accent), or the generated cover's colour.

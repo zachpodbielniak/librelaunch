@@ -72,6 +72,9 @@ static const CtlTool tools[] = {
 	  "{\"type\":\"object\",\"properties\":{\"collection\":{\"type\":\"string\"}},\"required\":[\"collection\"]}" },
 	{ "profile_command", "profiles.command", "The exact command a launch would run, without running it.",
 	  "{\"type\":\"object\",\"properties\":{" ITEM_PROP ",\"profile\":{\"type\":\"string\"}},\"required\":[\"item\"]}" },
+	{ "fetch_metadata", "metadata.fetch",
+	  "Fetch a description, facts, artwork and links for an item from the metadata sources and store them.",
+	  "{\"type\":\"object\",\"properties\":{" ITEM_PROP ",\"force\":{\"type\":\"boolean\"}},\"required\":[\"item\"]}" },
 	{ "get_config", "config.get", "Read an option, or every option when no key is given.",
 	  "{\"type\":\"object\",\"properties\":{\"key\":{\"type\":\"string\"}}}" },
 };

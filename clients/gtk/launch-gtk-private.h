@@ -45,6 +45,13 @@ launch_gtk_cover_has_artwork(
 	LaunchGtkCover *self
 );
 
+/* the accent for an item: from its cover art, else its generated colours */
+gchar *
+launch_gtk_item_accent(
+	LaunchLibrary *library,
+	LaunchItem    *item
+);
+
 /* the two colours of an item's generated art, "#rrggbb" */
 void
 launch_gtk_item_colors(

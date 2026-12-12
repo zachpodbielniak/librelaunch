@@ -27,8 +27,8 @@ JSON-RPC control socket with events, =librelaunchctl= (man page, bash completion
 * DONE M7 Library importers (v0.7.0)
 Steam (KeyValues parser, every library, local art) and Lutris importers with external session tracking, emulator folders with RetroArch and standalone presets, Wine/Proton/umu runners with per-item prefixes, source builds (make, cmake, meson, cargo, custom) with per-profile options; =librelaunch runners=, =systems=, =build=.
 
-* TODO M8 Metadata
-SteamGridDB, Steam store, IGDB, ScreenScraper, libretro-thumbnails, AppStream, Wikipedia; art cache; secrets; dynamic accent colour.
+* DONE M8 Metadata (v0.8.0)
+Seven sources (SteamGridDB, Steam store, IGDB, ScreenScraper, libretro-thumbnails, AppStream, Wikipedia) behind =LaunchInfoProvider=, merged by priority on a worker thread; an art cache; merge rules that never overwrite your edits; secrets from the environment, the keyring or a 0600 file; automatic fetches; the accent colour from cover art; =librelaunch fetch=, =sources=, =secret=; =metadata.fetch= and the =fetch_metadata= MCP tool.
 
 * TODO M9 Plugins
 Plugin manager with consent; Lua (LuaJIT), Tallow (suet) and crispy (.c and .so) runtimes; script-backed providers; examples.

@@ -49,6 +49,7 @@ static const gchar *commands_text =
 	"  query LQL                run an LQL query over the library\n"
 	"  tag ITEM TAG / untag ITEM TAG\n"
 	"  note ITEM TEXT           add a note\n"
+	"  fetch ITEM [--force]     fetch metadata and artwork\n"
 	"  config get [KEY] / config set KEY VALUE [--confirm]\n"
 	"  ui show                  raise (or, under --daemon, start) a window\n"
 	"  run COMMAND [ARG]        run a GTK command (commands.list lists them)\n"
@@ -541,6 +542,14 @@ run_command(
 		json_object_set_string_member(params, "item", argv[0]);
 		json_object_set_string_member(params, "tag", argv[1]);
 		return call_and_print(client, command, g_strcmp0(command, "tag") == 0 ? "tags.add" : "tags.remove", params);
+	}
+	if (g_strcmp0(command, "fetch") == 0)
+	{
+		json_object_set_boolean_member(params, "force", take_flag(&argc, argv, "--force"));
+		if (argc != 1)
+			return usage("fetch ITEM [--force]");
+		json_object_set_string_member(params, "item", argv[0]);
+		return call_and_print(client, command, "metadata.fetch", params);
 	}
 	if (g_strcmp0(command, "note") == 0)
 	{
