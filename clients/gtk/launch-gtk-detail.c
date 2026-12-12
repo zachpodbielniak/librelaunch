@@ -82,6 +82,104 @@ chip(
 	return label;
 }
 
+/* the order device verdicts are shown in; newer devices after */
+static gint
+device_rank(
+	const gchar *key
+){
+	static const gchar * const order[] = { "deck_compat", "steamos_compat", "machine_compat", "frame_compat", NULL };
+	guint i;
+
+	for (i = 0; order[i] != NULL; i++)
+	{
+		if (g_strcmp0(key, order[i]) == 0)
+			return (gint)i;
+	}
+	return 100;
+}
+
+static gint
+compare_device(
+	gconstpointer a,
+	gconstpointer b
+){
+	const LaunchMetadataEntry *x = *(const LaunchMetadataEntry * const *)a;
+	const LaunchMetadataEntry *y = *(const LaunchMetadataEntry * const *)b;
+	gint rx = device_rank(x->key);
+	gint ry = device_rank(y->key);
+
+	return rx != ry ? rx - ry : g_strcmp0(x->key, y->key);
+}
+
+/*
+ * compat_chips:
+ *
+ * "ProtonDB platinum", then one chip per Steam device verdict ("✓ Steam
+ * Deck", "◐ SteamOS", "✓ Steam Frame"), the checks behind each as its
+ * tooltip.  NULL when the item has none (only Steam items do, after a
+ * metadata fetch).
+ */
+static GtkWidget *
+compat_chips(
+	DetailPage *page
+){
+	g_autoptr(GPtrArray) meta = launch_library_list_metadata(page->library, launch_item_get_id(page->item));
+	g_autoptr(GPtrArray) devices = g_ptr_array_new();
+	GtkWidget *box = NULL;
+	guint i;
+
+	for (i = 0; i < meta->len; i++)
+	{
+		LaunchMetadataEntry *entry = g_ptr_array_index(meta, i);
+
+		if (g_strcmp0(entry->key, "protondb_tier") == 0)
+		{
+			g_autofree gchar *text = g_strdup_printf("ProtonDB %s", entry->value);
+			GtkWidget *c = chip(text, FALSE);
+
+			gtk_widget_add_css_class(c, "launch-tier");
+			gtk_widget_add_css_class(c, entry->value);
+			if (box == NULL)
+				box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+			gtk_box_prepend(GTK_BOX(box), c);
+		}
+		else if (g_str_has_suffix(entry->key, "_compat"))
+			g_ptr_array_add(devices, entry);
+	}
+	g_ptr_array_sort(devices, compare_device);
+	for (i = 0; i < devices->len; i++)
+	{
+		LaunchMetadataEntry *entry = g_ptr_array_index(devices, i);
+		g_autofree gchar *device = g_strndup(entry->key, strlen(entry->key) - strlen("_compat"));
+		g_autofree gchar *name = launch_compat_device_name(device);
+		g_autofree gchar *notes_key = g_strdup_printf("%s_notes", entry->key);
+		const gchar *mark = g_strcmp0(entry->value, "verified") == 0 ? "✓"
+		                    : g_strcmp0(entry->value, "playable") == 0 ? "◐"
+		                    : g_strcmp0(entry->value, "unsupported") == 0 ? "✗" : "?";
+		g_autofree gchar *text = g_strdup_printf("%s %s", mark, name);
+		GtkWidget *c = chip(text, FALSE);
+		guint n;
+
+		gtk_widget_add_css_class(c, "launch-compat");
+		gtk_widget_add_css_class(c, entry->value);
+		for (n = 0; n < meta->len; n++)
+		{
+			LaunchMetadataEntry *notes = g_ptr_array_index(meta, n);
+
+			if (g_strcmp0(notes->key, notes_key) == 0)
+			{
+				g_autofree gchar *tip = g_strdup_printf("%s: %s\n%s", name, entry->value, notes->value);
+
+				gtk_widget_set_tooltip_text(c, tip);
+			}
+		}
+		if (box == NULL)
+			box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+		gtk_box_append(GTK_BOX(box), c);
+	}
+	return box;
+}
+
 /* -- actions ---------------------------------------------------------------- */
 
 static void
@@ -391,6 +489,17 @@ build_hero_info(
 	gtk_widget_set_margin_top(stats, 6);
 	gtk_box_append(GTK_BOX(page->hero_info), stats);
 
+	/* compatibility: ProtonDB, then each Steam device's verdict */
+	{
+		GtkWidget *compat = compat_chips(page);
+
+		if (compat != NULL)
+		{
+			gtk_widget_set_margin_top(compat, 6);
+			gtk_box_append(GTK_BOX(page->hero_info), compat);
+		}
+	}
+
 	/* Play (other profiles in its menu), favourite, stop */
 	buttons = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
 	gtk_widget_set_margin_top(buttons, 14);
@@ -618,28 +727,46 @@ build_body(
 		gtk_box_append(GTK_BOX(right), list);
 	}
 
-	/* metadata */
-	meta = launch_library_list_metadata(page->library, launch_item_get_id(page->item));
-	if (meta->len > 0)
-	{
-		gtk_box_append(GTK_BOX(right), section("Details"));
-		list = boxed_list();
-		for (i = 0; i < meta->len; i++)
-		{
-			LaunchMetadataEntry *entry = g_ptr_array_index(meta, i);
-			g_autofree gchar *value = g_markup_escape_text(entry->value, -1);
-			g_autofree gchar *key = g_strdelimit(g_strdup(entry->key), "_.", ' ');
-			GtkWidget *row = adw_action_row_new();
-			GtkWidget *label = gtk_label_new(entry->value);
+	/* save games: where they are and their backups */
+	if (page->window != NULL)
+		gtk_box_append(GTK_BOX(right), launch_gtk_saves_section(page->window, page->item));
 
-			adw_preferences_row_set_title(ADW_PREFERENCES_ROW(row), key);
-			gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_END);
-			gtk_widget_add_css_class(label, "dim-label");
-			adw_action_row_add_suffix(ADW_ACTION_ROW(row), label);
-			(void)value;
-			gtk_list_box_append(GTK_LIST_BOX(list), row);
+	/* where its windows go, when gowl is running */
+	if (page->window != NULL)
+	{
+		GtkWidget *placement = launch_gtk_gowl_section(page->window, page->item);
+
+		if (placement != NULL)
+			gtk_box_append(GTK_BOX(right), placement);
+	}
+
+	/* metadata (compatibility is in the hero's chips, save paths in Save games) */
+	meta = launch_library_list_metadata(page->library, launch_item_get_id(page->item));
+	list = NULL;
+	for (i = 0; i < meta->len; i++)
+	{
+		LaunchMetadataEntry *entry = g_ptr_array_index(meta, i);
+		g_autofree gchar *key = NULL;
+		GtkWidget *row;
+		GtkWidget *label;
+
+		if (g_str_has_prefix(entry->key, "protondb_") || g_str_has_suffix(entry->key, "_compat") ||
+		    g_str_has_suffix(entry->key, "_compat_notes") || g_strcmp0(entry->key, "save_paths") == 0)
+			continue;
+		if (list == NULL)
+		{
+			gtk_box_append(GTK_BOX(right), section("Details"));
+			list = boxed_list();
+			gtk_box_append(GTK_BOX(right), list);
 		}
-		gtk_box_append(GTK_BOX(right), list);
+		key = g_strdelimit(g_strdup(entry->key), "_.", ' ');
+		row = adw_action_row_new();
+		label = gtk_label_new(entry->value);
+		adw_preferences_row_set_title(ADW_PREFERENCES_ROW(row), key);
+		gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_END);
+		gtk_widget_add_css_class(label, "dim-label");
+		adw_action_row_add_suffix(ADW_ACTION_ROW(row), label);
+		gtk_list_box_append(GTK_LIST_BOX(list), row);
 	}
 
 	/* recent sessions */

@@ -225,6 +225,8 @@ metadata:
     - libretro-thumbnails
     - appstream
     - wikipedia
+    - protondb
+    - steam-compat
 
   # Preferred language for descriptions.
   language: en
@@ -306,6 +308,71 @@ gamepad:
 
   # Start the window in couch mode: full screen, large covers, a button legend.
   couch_mode: false
+
+# Save-game backups: where games keep their saves comes from the Ludusavi manifest.
+saves:
+  # Back up and restore save games.
+  enabled: true
+
+  # Where backups are kept; empty uses $XDG_DATA_HOME/librelaunch/saves.
+  dir: ""
+
+  # Archive format of new backups (restoring reads any of them).
+  # one of: tar.zst|tar.gz|tar.xz|tar.bz2|tar|zip
+  format: tar.zst
+
+  # Compression level (0 is the format's default; zstd goes to 22, gzip/xz/bzip2/zip to 9).
+  compression_level: 0
+
+  # Backups kept per item; older ones are deleted.  0 keeps every backup.
+  keep: 10
+
+  # Back up an item's saves automatically when it exits, before it starts, or both.
+  # one of: off|after-exit|before-launch|both
+  auto_backup: after-exit
+
+  # The routine: every this many hours the running instance (GTK or --daemon) backs up
+  # every item whose saves changed.  0 turns it off.
+  interval_hours: 24
+
+  # Skip automatic and scheduled backups when the save files are the same as in the last one.
+  only_changed: true
+
+  # Also back up files the manifest marks as configuration, not only saves.
+  include_config: false
+
+  # A local Ludusavi manifest to use; empty downloads saves.manifest_url and keeps it cached.
+  manifest: ""
+
+  # Where the Ludusavi manifest is downloaded from.
+  manifest_url: "https://raw.githubusercontent.com/mtkennerly/ludusavi-manifest/master/data/manifest.yaml"
+
+  # Download the manifest again when the cached copy is older than this (0: never refresh).
+  manifest_max_age_days: 7
+
+# The gowl compositor (standalone or cmacs --gowl): where game windows go.
+gowl:
+  # Talk to gowl when its socket is there: place launched windows, follow them, float the picker.
+  enabled: true
+
+  # gowl's socket; empty uses $GOWL_SOCKET, then $XDG_RUNTIME_DIR/gowl.sock.
+  socket: ""
+
+  # Put game and ROM windows on this tag (1-31); 0 leaves them where they open.
+  # An item's own rule (`librelaunch gowl rule`) wins.
+  games_tag: 0
+
+  # Make game and ROM windows full screen when they open.
+  fullscreen_games: false
+
+  # View the tag a launched window was put on (focus it).
+  follow: true
+
+  # When a followed game exits, view again the tags you were on before it started.
+  return_on_exit: true
+
+  # Float and centre the quick-launch picker (`librelaunch --picker`) instead of tiling it.
+  float_picker: true
 
 # Diagnostics.
 logging:

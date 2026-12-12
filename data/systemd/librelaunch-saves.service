@@ -1,0 +1,13 @@
+# The save-game backup routine without a running instance: every game whose
+# saves changed since its last backup (librelaunch-saves.timer runs it).
+# With librelaunch --daemon or the GTK window open, saves.interval_hours does
+# the same and this timer is not needed.
+#   systemctl --user enable --now librelaunch-saves.timer
+[Unit]
+Description=librelaunch: back up changed save games
+
+[Service]
+Type=oneshot
+ExecStart=@BINDIR@/librelaunch saves routine
+Nice=10
+IOSchedulingClass=idle

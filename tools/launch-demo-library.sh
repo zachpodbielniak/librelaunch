@@ -128,6 +128,25 @@ demo () {
 	"${bin}" collection create "Unplayed" --query 'items | filter launch_count == 0 and kind == "game"' >/dev/null
 	"${bin}" collection create "Top rated" --query 'items | filter rating >= 8 | sort rating DESC' >/dev/null
 
+	# compatibility verdicts, as the protondb and steam-compat sources store them
+	"${bin}" meta "Starfall Odyssey" protondb_tier "platinum" >/dev/null
+	"${bin}" meta "Starfall Odyssey" deck_compat "verified" >/dev/null
+	"${bin}" meta "Starfall Odyssey" steamos_compat "playable" >/dev/null
+	"${bin}" meta "Starfall Odyssey" machine_compat "verified" >/dev/null
+	"${bin}" meta "Starfall Odyssey" frame_compat "verified" >/dev/null
+
+	# save games: folders added by hand, and two backups in different formats
+	mkdir -p "${scratch}/saves/starfall/slots" "${scratch}/saves/lanterns"
+	printf 'slot one\n' > "${scratch}/saves/starfall/slots/slot1.sav"
+	printf 'slot two\n' > "${scratch}/saves/starfall/slots/slot2.sav"
+	printf 'map=vesper\n' > "${scratch}/saves/starfall/progress.ini"
+	printf 'lanterns\n' > "${scratch}/saves/lanterns/save.dat"
+	"${bin}" saves path "Starfall Odyssey" add "${scratch}/saves/starfall" >/dev/null
+	"${bin}" saves path "Hollow Lanterns" add "${scratch}/saves/lanterns" >/dev/null
+	"${bin}" saves backup "Starfall Odyssey" "Hollow Lanterns" --format=zip >/dev/null
+	printf 'slot one, later\n' > "${scratch}/saves/starfall/slots/slot1.sav"
+	"${bin}" saves backup "Starfall Odyssey" --format=tar.zst >/dev/null
+
 	# history: a few launches, then realistic playtimes (demo data only)
 	for title in "Starfall Odyssey" "Hollow Lanterns" "Deepwell" "Neon Courier" "Moonlit Arcade"
 	do

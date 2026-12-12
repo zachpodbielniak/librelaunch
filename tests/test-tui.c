@@ -277,6 +277,31 @@ test_emacs_profile(void)
 	g_assert_true(has_line(mx, "M-x find█"));
 }
 
+/* m marks rows (for backup-saves / restore-saves); the detail shows compatibility */
+static void
+test_marks_and_compat(void)
+{
+	g_autofree gchar *marked = NULL;
+	g_autofree gchar *compat = NULL;
+	g_autofree gchar *row = NULL;
+	g_autofree gchar *a = NULL;
+	g_autofree gchar *b = NULL;
+
+	if (!setup())
+		return;
+	/* m marks Echo Tool and moves on to Quiet Hills */
+	marked = tui("m", NULL);
+	row = line_with(marked, "Echo Tool");
+	g_assert_nonnull(row);
+	g_assert_true(g_str_has_prefix(row, "+"));
+	g_assert_true(selected(marked, "Quiet Hills"));
+
+	a = cli("meta", "Quiet Hills", "protondb_tier", "platinum", NULL);
+	b = cli("meta", "Quiet Hills", "frame_compat", "verified", NULL);
+	compat = tui("j", NULL);
+	g_assert_true(has_line(compat, "ProtonDB platinum · Frame ✓"));
+}
+
 /* without a terminal and a snapshot it refuses */
 static void
 test_needs_terminal(void)
@@ -323,6 +348,7 @@ main(
 	g_test_add_func("/tui/which-key", test_which_key);
 	g_test_add_func("/tui/mouse-and-page", test_mouse_and_page);
 	g_test_add_func("/tui/emacs-profile", test_emacs_profile);
+	g_test_add_func("/tui/marks-and-compat", test_marks_and_compat);
 	g_test_add_func("/tui/needs-terminal", test_needs_terminal);
 	status = g_test_run();
 	if (test_dir != NULL)

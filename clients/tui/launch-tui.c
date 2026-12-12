@@ -122,6 +122,11 @@ typedef struct
 	guint             last_click_row;
 
 	/* scripted runs */
+	GHashTable       *marks;         /* item ids marked for many-at-once commands */
+	gchar            *saves_for;     /* the item whose save paths are below */
+	GPtrArray        *save_paths;    /* found in the background, or NULL */
+	GCancellable     *cancellable;   /* background work that touches this struct */
+
 	gchar            *snapshot;
 	gint              status;
 } Tui;
@@ -615,7 +620,7 @@ item_line(
 	title_width = MAX(12, tui->width - 2 - 2 - 7 - 11 - 9 - 2 - MIN(28, tui->width / 4));
 
 	style(tui, out, is_selected ? STYLE_SELECTED : STYLE_RUNNING, ansi);
-	g_string_append(out, is_selected ? "▸" : " ");
+	g_string_append(out, is_selected ? "▸" : (g_hash_table_contains(tui->marks, launch_item_get_id(item)) ? "+" : " "));
 	g_string_append(out, item_running(tui, item) ? "●" : " ");
 	style(tui, out, is_selected ? STYLE_SELECTED : STYLE_STAR, ansi);
 	g_string_append(out, launch_item_get_favorite(item) ? "★ " : "  ");
@@ -634,6 +639,101 @@ item_line(
 	}
 	fit(out, tags, tui->width - 2 - 2 - title_width - 1 - 6 - 1 - 10 - 9);
 	g_string_append(out, ansi ? "\033[0m\r\n" : "\n");
+}
+
+/* "ProtonDB platinum · Deck ✓ · SteamOS ◐ · Frame ✓", or NULL */
+static gchar *
+compat_summary(
+	Tui        *tui,
+	LaunchItem *item
+){
+	static const struct { const gchar *key; const gchar *name; } devices[] = {
+		{ "deck_compat", "Deck" }, { "steamos_compat", "SteamOS" }, { "machine_compat", "Machine" },
+		{ "frame_compat", "Frame" },
+	};
+	g_autofree gchar *tier = launch_library_get_metadata(tui->library, launch_item_get_id(item), "protondb_tier");
+	GString *out = g_string_new(NULL);
+	guint i;
+
+	if (tier != NULL)
+		g_string_append_printf(out, "ProtonDB %s", tier);
+	for (i = 0; i < G_N_ELEMENTS(devices); i++)
+	{
+		g_autofree gchar *value = launch_library_get_metadata(tui->library, launch_item_get_id(item), devices[i].key);
+
+		if (value == NULL)
+			continue;
+		g_string_append_printf(out, "%s%s %s", out->len > 0 ? " · " : "", devices[i].name,
+		                       g_strcmp0(value, "verified") == 0 ? "✓" : g_strcmp0(value, "playable") == 0 ? "◐"
+		                       : g_strcmp0(value, "unsupported") == 0 ? "✗" : "?");
+	}
+	if (out->len == 0)
+	{
+		g_string_free(out, TRUE);
+		return NULL;
+	}
+	return g_string_free(out, FALSE);
+}
+
+static void
+on_save_paths(
+	GObject      *source,
+	GAsyncResult *result,
+	gpointer      user_data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GPtrArray) found = launch_saves_locate_items_finish(LAUNCH_SAVES(source), result, &error);
+	Tui *tui = user_data;
+
+	/* the TUI is gone: nothing to update */
+	if (g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
+		return;
+	g_clear_pointer(&tui->save_paths, g_ptr_array_unref);
+	tui->save_paths = found != NULL && found->len > 0 ? g_ptr_array_ref(g_ptr_array_index(found, 0))
+	                                                  : g_ptr_array_new_with_free_func(g_free);
+	tui_queue_redraw(tui);
+}
+
+/* the expanded page's Save games lines: where (found in the background) and the backups */
+static void
+saves_lines(
+	Tui        *tui,
+	LaunchItem *item,
+	GPtrArray  *text
+){
+	g_autoptr(GPtrArray) backups = launch_library_list_save_backups(tui->library, launch_item_get_id(item));
+	guint i;
+
+	if (g_strcmp0(tui->saves_for, launch_item_get_id(item)) != 0)
+	{
+		g_autoptr(GPtrArray) one = g_ptr_array_new();
+
+		g_free(tui->saves_for);
+		tui->saves_for = g_strdup(launch_item_get_id(item));
+		g_clear_pointer(&tui->save_paths, g_ptr_array_unref);
+		g_ptr_array_add(one, item);
+		launch_saves_locate_items_async(launch_app_get_saves(tui->app), one, tui->cancellable, on_save_paths, tui);
+	}
+	if (tui->save_paths == NULL)
+		g_ptr_array_add(text, g_strdup("  looking…"));
+	else if (tui->save_paths->len == 0)
+		g_ptr_array_add(text, g_strdup("  no save location known (librelaunch saves path ITEM add PATH)"));
+	for (i = 0; tui->save_paths != NULL && i < tui->save_paths->len; i++)
+	{
+		g_autofree gchar *shown = abbreviate_home(g_ptr_array_index(tui->save_paths, i));
+
+		g_ptr_array_add(text, g_strdup_printf("  %s", shown));
+	}
+	for (i = 0; i < backups->len; i++)
+	{
+		LaunchSaveBackup *b = g_ptr_array_index(backups, i);
+		g_autoptr(GDateTime) when = g_date_time_new_from_unix_local(b->created);
+		g_autofree gchar *stamp = g_date_time_format(when, "%a %b %e %H:%M");
+		g_autofree gchar *size = g_format_size_full((guint64)MAX(b->size, 0), G_FORMAT_SIZE_IEC_UNITS);
+
+		g_ptr_array_add(text, g_strdup_printf("  backup #%" G_GINT64_FORMAT "  %s  %s  %d file%s  %s  %s", b->id, stamp,
+		                                      size, b->files, b->files == 1 ? "" : "s", b->format, b->reason));
+	}
 }
 
 /* the selected item's summary, @lines lines */
@@ -667,7 +767,13 @@ detail_lines(
 		                                      launch_enum_to_nick(LAUNCH_TYPE_ITEM_KIND, launch_item_get_kind(item)),
 		                                      launch_item_get_provider(item), *played != '\0' ? played : "never",
 		                                      launch_item_get_launch_count(item), launch_item_get_rating(item)));
-		/* the expanded page: profiles, notes and recent sessions too */
+		{
+			g_autofree gchar *compat = compat_summary(tui, item);
+
+			if (compat != NULL)
+				g_ptr_array_add(text, g_steal_pointer(&compat));
+		}
+		/* the expanded page: profiles, notes, save games and recent sessions too */
 		if (tui->expanded)
 		{
 			g_autoptr(GListModel) profiles = launch_library_list_profiles(tui->library, launch_item_get_id(item));
@@ -695,6 +801,9 @@ detail_lines(
 					g_ptr_array_add(text, g_strdup_printf("  • %s", ((LaunchNote *)g_ptr_array_index(notes, j))->text));
 			}
 			g_ptr_array_add(text, g_strdup(""));
+			g_ptr_array_add(text, g_strdup("Save games"));
+			saves_lines(tui, item, text);
+			g_ptr_array_add(text, g_strdup(""));
 			g_ptr_array_add(text, g_strdup("Recent sessions"));
 			for (j = 0; j < sessions->len; j++)
 			{
@@ -718,7 +827,7 @@ detail_lines(
 		g_autofree gchar *padded = g_strdup_printf(" %s", t);
 
 		if (tui->expanded && (g_strcmp0(t, "Profiles") == 0 || g_strcmp0(t, "Notes") == 0 ||
-		                      g_strcmp0(t, "Recent sessions") == 0))
+		                      g_strcmp0(t, "Save games") == 0 || g_strcmp0(t, "Recent sessions") == 0))
 			s = STYLE_TITLE;
 		line(tui, out, s, padded, ansi);
 	}
@@ -1998,6 +2107,126 @@ COMMAND(cmd_not_here)
 	return TRUE;
 }
 
+/* the marked items, or the selected one when none is marked */
+static GPtrArray *
+target_items(
+	Tui *tui
+){
+	GPtrArray *items = g_ptr_array_new_with_free_func(g_object_unref);
+	GListModel *model = G_LIST_MODEL(tui->library);
+	guint i;
+
+	for (i = 0; i < g_list_model_get_n_items(model) && g_hash_table_size(tui->marks) > 0; i++)
+	{
+		g_autoptr(LaunchItem) item = g_list_model_get_item(model, i);
+
+		if (g_hash_table_contains(tui->marks, launch_item_get_id(item)))
+			g_ptr_array_add(items, g_object_ref(item));
+	}
+	if (items->len == 0 && selected_item(tui) != NULL)
+		g_ptr_array_add(items, g_object_ref(selected_item(tui)));
+	return items;
+}
+
+COMMAND(cmd_toggle_mark)
+{
+	Tui *tui = TUI(user_data);
+	LaunchItem *item = selected_item(tui);
+
+	(void)argument; (void)error;
+	if (item == NULL)
+		return TRUE;
+	if (!g_hash_table_remove(tui->marks, launch_item_get_id(item)))
+		g_hash_table_add(tui->marks, g_strdup(launch_item_get_id(item)));
+	move(tui, 1);
+	return TRUE;
+}
+
+COMMAND(cmd_clear_marks)
+{
+	(void)argument; (void)error;
+	g_hash_table_remove_all(TUI(user_data)->marks);
+	return TRUE;
+}
+
+static void
+on_tui_backed_up(
+	GObject      *source,
+	GAsyncResult *result,
+	gpointer      user_data
+){
+	Tui *tui = user_data;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GPtrArray) results = launch_saves_backup_finish(LAUNCH_SAVES(source), result, &error);
+	guint made = 0;
+	guint none = 0;
+	guint i;
+
+	if (results == NULL)
+	{
+		echo(tui, error->message);
+		return;
+	}
+	for (i = 0; i < results->len; i++)
+	{
+		LaunchSaveResult *r = g_ptr_array_index(results, i);
+
+		made += r->status == LAUNCH_SAVE_CREATED;
+		none += r->status == LAUNCH_SAVE_NO_SAVES;
+		if (r->status == LAUNCH_SAVE_FAILED)
+		{
+			g_autofree gchar *text = g_strdup_printf("%s: %s", r->title, r->message);
+
+			echo(tui, text);
+			return;
+		}
+	}
+	{
+		g_autofree gchar *text = g_strdup_printf("Backed up %u game%s%s", made, made == 1 ? "" : "s",
+		                                         none > 0 ? " (some had no saves)" : "");
+
+		echo(tui, text);
+	}
+	/* the page lists backups: show the new one */
+	g_clear_pointer(&tui->saves_for, g_free);
+	tui_queue_redraw(tui);
+}
+
+COMMAND(cmd_backup_saves)
+{
+	Tui *tui = TUI(user_data);
+	g_autoptr(GPtrArray) items = target_items(tui);
+
+	(void)argument; (void)error;
+	if (items->len == 0)
+		return TRUE;
+	echo(tui, "Backing up saves…");
+	launch_saves_backup_async(launch_app_get_saves(tui->app), items, "manual", LAUNCH_SAVES_NONE, NULL,
+	                          on_tui_backed_up, tui);
+	g_hash_table_remove_all(tui->marks);
+	return TRUE;
+}
+
+COMMAND(cmd_restore_saves)
+{
+	Tui *tui = TUI(user_data);
+	g_autoptr(GPtrArray) items = target_items(tui);
+	g_autoptr(GPtrArray) answers = new_candidates();
+	g_autofree gchar *prompt = NULL;
+
+	(void)argument; (void)error;
+	if (items->len == 0)
+		return TRUE;
+	prompt = items->len == 1
+	         ? g_strdup_printf("Restore the newest backup of %s (current saves are backed up first)? ",
+	                           launch_item_get_title(g_ptr_array_index(items, 0)))
+	         : g_strdup_printf("Restore the newest backups of %u games (current saves are backed up first)? ", items->len);
+	g_ptr_array_add(answers, launch_candidate_new("no", "no", NULL));
+	g_ptr_array_add(answers, launch_candidate_new("yes", "yes", NULL));
+	read_minibuffer(tui, "restore-saves", prompt, g_steal_pointer(&answers), TRUE);
+	return TRUE;
+}
+
 COMMAND(cmd_quit)
 {
 	(void)argument; (void)error;
@@ -2051,6 +2280,11 @@ register_commands(
 		{ "zoom-in", "Only in the GTK client", cmd_not_here },
 		{ "zoom-out", "Only in the GTK client", cmd_not_here },
 		{ "preferences", "Only in the GTK client (edit config.yaml)", cmd_not_here },
+		{ "toggle-mark", "Mark or unmark the selected item (for backup-saves, restore-saves)", cmd_toggle_mark },
+		{ "clear-marks", "Unmark every item", cmd_clear_marks },
+		{ "backup-saves", "Back up the saves of the marked items (or the selected one)", cmd_backup_saves },
+		{ "restore-saves", "Restore the newest save backup of the marked items (or the selected one)",
+		  cmd_restore_saves },
 		{ "quit", "Quit", cmd_quit }
 	};
 	guint i;
@@ -2063,6 +2297,10 @@ register_commands(
 	launch_keymap_bind(tui->keymap, LAUNCH_KEYMAP_NORMAL, "<home>", "first-item");
 	launch_keymap_bind(tui->keymap, LAUNCH_KEYMAP_NORMAL, "<end>", "last-item");
 	launch_keymap_bind(tui->keymap, LAUNCH_KEYMAP_NORMAL, "?", "describe-bindings");
+	launch_keymap_bind(tui->keymap, LAUNCH_KEYMAP_NORMAL,
+	                   launch_keymap_get_profile(tui->keymap) == LAUNCH_KEYMAP_EMACS ? "M-m" : "m", "toggle-mark");
+	launch_keymap_bind(tui->keymap, LAUNCH_KEYMAP_NORMAL,
+	                   launch_keymap_get_profile(tui->keymap) == LAUNCH_KEYMAP_EMACS ? "M-M" : "M", "clear-marks");
 	if (launch_keymap_get_profile(tui->keymap) != LAUNCH_KEYMAP_EMACS)
 	{
 		launch_keymap_bind(tui->keymap, LAUNCH_KEYMAP_NORMAL, "C-d", "page-down");
@@ -2144,6 +2382,36 @@ on_accepted(
 		g_autoptr(LaunchCollection) c = launch_collection_new(value, NULL);
 
 		ok = launch_library_save_collection(tui->library, c, &error);
+	}
+	else if (g_strcmp0(purpose, "restore-saves") == 0 && g_strcmp0(value, "yes") == 0)
+	{
+		g_autoptr(GPtrArray) items = target_items(tui);
+		guint restored = 0;
+		guint n;
+
+		for (n = 0; n < items->len; n++)
+		{
+			g_autoptr(GError) local = NULL;
+
+			if (launch_saves_restore(launch_app_get_saves(tui->app), g_ptr_array_index(items, n), 0, TRUE, NULL, &local))
+				restored++;
+			else
+			{
+				g_autofree gchar *text = g_strdup_printf("%s: %s",
+				                                         launch_item_get_title(g_ptr_array_index(items, n)), local->message);
+
+				echo(tui, text);
+			}
+		}
+		if (restored == items->len)
+		{
+			g_autofree gchar *text = g_strdup_printf("Restored %u game%s (the previous saves were backed up)", restored,
+			                                         restored == 1 ? "" : "s");
+
+			echo(tui, text);
+		}
+		g_hash_table_remove_all(tui->marks);
+		g_clear_pointer(&tui->saves_for, g_free);
 	}
 	else if (g_strcmp0(purpose, "add-to-collection") == 0 && item != NULL)
 		ok = launch_library_add_to_collection(tui->library, value, launch_item_get_id(item), &error);
@@ -2345,6 +2613,11 @@ tui_free(
 	g_free(tui->search_error);
 	g_free(tui->echo);
 	g_free(tui->snapshot);
+	g_hash_table_unref(tui->marks);
+	g_cancellable_cancel(tui->cancellable);
+	g_object_unref(tui->cancellable);
+	g_free(tui->saves_for);
+	g_clear_pointer(&tui->save_paths, g_ptr_array_unref);
 	g_free(tui);
 }
 
@@ -2380,6 +2653,8 @@ tui_run(
 	tui->interactive = isatty(STDIN_FILENO) && isatty(STDOUT_FILENO);
 	tui->snapshot = g_strdup(g_getenv("LAUNCH_TUI_SNAPSHOT"));
 	tui->rows = g_ptr_array_new_with_free_func(g_object_unref);
+	tui->marks = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	tui->cancellable = g_cancellable_new();
 	tui->input = g_string_new(NULL);
 	tui->search = g_strdup("");
 	tui->view_title = g_strdup("Library");

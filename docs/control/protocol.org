@@ -119,6 +119,12 @@ A session object: =id=, =item_id=, =title=, =profile_id=, =pid=, =scope= (the sy
 | =config.set= | =key=, =value=, [=confirm=] | =true=; validated, applied and saved to your YAML file. Options that widen what plugins may do need =confirm: true= (else =denied=) |
 | =library.export= | | the whole library as YAML text (=librelaunch import= reads it) |
 | =metadata.fetch= | =item=, [=force=, =sources=] | ={changes, warnings}= when applied |
+| =saves.locate= | =item= | the paths its saves are at now |
+| =saves.list= | [=item=] | backups, newest first: ={id, item_id, path, created, size, files, format, reason}= |
+| =saves.backup= | =items= (ids or titles) or =item= or =all=; [=changed=, =reason=] | one result per item: ={item_id, title, status, message?, backup?}=, =status= =created=, =unchanged=, =no-saves= or =failed=; answers when done |
+| =saves.restore= | =items= or =item=; [=backup= (one item), =safety= (default =true=)] | ={item_id, files}= or ={item_id, error}= per item |
+| =saves.delete= | =backup= | =true= |
+| =saves.paths= | =item=, [=add=, =remove=] | the item's hand-added save paths |
 | =metadata.sources= | | =[{id, name, enabled, configured}]= (never secret values) |
 | =plugins.list= | | =[{id, name, version, runtime, description, enabled, loaded, error, hooks, granted, commands}]= |
 | =plugins.run= | =plugin=, =command=, [=argument=] | the command's output |
@@ -160,6 +166,7 @@ After =events.subscribe= the connection also receives notifications:
 | =config= | =changed= | ={key, value}= |
 | =build= | =started= (data: the item), =finished= | ={item_id, ok, log}= |
 | =metadata= | =fetched= | ={item_id, changes}= |
+| =saves= | =backed-up=, =restored= | the backup: ={id, item_id, path, created, size, files, format, reason}= |
 
 Events reach each connection in the order they happened. Changes another process made to the database (the CLI writes directly) are picked up within two seconds, or at once before the next request, and announced as =added= / =removed= item events.
 

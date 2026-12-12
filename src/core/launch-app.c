@@ -25,6 +25,8 @@ struct _LaunchApp
 	LaunchFrontendRegistry *frontends;
 	LaunchControlServer    *control;
 	LaunchPluginManager    *plugins;
+	LaunchSaves            *saves;
+	LaunchGowl             *gowl;
 };
 
 G_DEFINE_FINAL_TYPE(LaunchApp, launch_app, G_TYPE_OBJECT)
@@ -40,6 +42,8 @@ launch_app_dispose(
 		launch_control_server_stop(self->control);
 	g_clear_object(&self->control);
 	g_clear_object(&self->plugins);
+	g_clear_object(&self->saves);
+	g_clear_object(&self->gowl);
 	g_clear_object(&self->frontends);
 	g_clear_object(&self->service);
 	g_clear_object(&self->library);
@@ -164,6 +168,11 @@ launch_app_startup(
 	g_signal_connect_object(self->config, "changed::launch.default_wrappers", G_CALLBACK(on_default_wrappers_changed),
 	                        self->library, 0);
 
+	/* save-game backups (and their automatic runs around sessions) */
+	self->saves = launch_saves_new(self->config, self->library, self->service);
+	/* the gowl compositor places what this process launches (while it runs) */
+	self->gowl = launch_gowl_new(self->config, self->library, self->service);
+
 	/* plugins are opt-in: with none enabled nothing is loaded or run */
 	self->plugins = launch_plugin_manager_new(self);
 	if (self->config->plugins.enabled && self->config->plugins.enable != NULL && self->config->plugins.enable[0] != NULL)
@@ -246,6 +255,8 @@ launch_app_start_control(
 	/* the primary instance follows the library's folders (library.watch) */
 	launch_service_set_watching(self->service, self->config->library.watch);
 	g_signal_connect_object(self->config, "changed", G_CALLBACK(on_watch_changed), self->service, 0);
+	/* and runs the save-backup routine (saves.interval_hours) */
+	launch_saves_set_scheduled(self->saves, TRUE);
 	return TRUE;
 }
 
@@ -276,4 +287,34 @@ launch_app_get_plugins(
 ){
 	g_return_val_if_fail(LAUNCH_IS_APP(self), NULL);
 	return self->plugins;
+}
+
+/**
+ * launch_app_get_saves:
+ * @self: a started #LaunchApp
+ *
+ * Returns: (transfer none) (nullable): the save-game backups, %NULL before
+ *   launch_app_startup()
+ */
+LaunchSaves *
+launch_app_get_saves(
+	LaunchApp *self
+){
+	g_return_val_if_fail(LAUNCH_IS_APP(self), NULL);
+	return self->saves;
+}
+
+/**
+ * launch_app_get_gowl:
+ * @self: a started #LaunchApp
+ *
+ * Returns: (transfer none) (nullable): the gowl integration, %NULL before
+ *   launch_app_startup()
+ */
+LaunchGowl *
+launch_app_get_gowl(
+	LaunchApp *self
+){
+	g_return_val_if_fail(LAUNCH_IS_APP(self), NULL);
+	return self->gowl;
 }

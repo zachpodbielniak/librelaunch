@@ -66,6 +66,16 @@ launch_app_get_plugins(
 	LaunchApp *self
 );
 
+LaunchSaves *
+launch_app_get_saves(
+	LaunchApp *self
+);
+
+LaunchGowl *
+launch_app_get_gowl(
+	LaunchApp *self
+);
+
 G_END_DECLS
 
 #endif /* LAUNCH_APP_H */

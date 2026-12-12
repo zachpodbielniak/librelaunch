@@ -162,6 +162,13 @@ launch_service_add_launch_hook(
 );
 
 void
+launch_service_remove_launch_hook(
+	LaunchService           *self,
+	LaunchServiceLaunchHook  func,
+	gpointer                 user_data
+);
+
+void
 launch_service_set_watching(
 	LaunchService *self,
 	gboolean       watching

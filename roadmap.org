@@ -45,5 +45,8 @@ A profile editor (every field, the live command, delete, make default), session 
 * DONE M12 Terminal UI (v0.13.0)
 =librelaunch --frontend tui=: the library in a terminal with the shared keymaps, commands, minibuffer and which-key, fuzzy and LQL search, the item page, the mouse and game controllers, themed in 24-bit colour; scripted snapshots for tests.
 
+* DONE M13 Save games, compatibility, gowl (v0.14.0)
+Save-game backup and restore (=LaunchSaves=: the Ludusavi manifest streamed, per-provider prefixes and install folders, hand-added folders; zip, tar and tar.zst/gz/xz/bz2 through libarchive; several games at once in every client; after-exit and before-launch backups, the scheduled routine and a systemd timer; change fingerprints, retention, safety backups, hostile-archive checks; schema migration 3); the =protondb= and =steam-compat= metadata sources (Steam Deck, SteamOS, Steam Machine, Steam Frame and future devices); =LaunchGowl= places launched windows under gowl (rules per item, game defaults, follow and return, the floating picker).
+
 * TODO Later
-Save-game backup locations, achievements, a web client.
+Achievements, a web client, the htmx-glib web client for a phone, playtime reports into org.

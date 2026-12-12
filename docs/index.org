@@ -27,7 +27,8 @@ librelaunch is a library-first app and game launcher written in gnu89 C on GLib/
 - [[file:library/organization.org][Organization]]: tags, collections, notes, links, metadata, artwork, search.
 - [[file:library/storage.org][Storage]]: the SQLite database, migrations, sharing it between processes.
 - [[file:library/lql.org][LQL]]: query sources and smart collections.
-- [[file:library/metadata.org][Metadata sources]]: SteamGridDB, Steam, IGDB, ScreenScraper, libretro-thumbnails, AppStream, Wikipedia; secrets.
+- [[file:library/metadata.org][Metadata sources]]: SteamGridDB, Steam, IGDB, ScreenScraper, libretro-thumbnails, AppStream, Wikipedia; ProtonDB and Steam's Deck / SteamOS / Machine / Frame verdicts; secrets.
+- [[file:library/saves.org][Save-game backups]]: the Ludusavi manifest, backing up and restoring many games, formats, automatic backups and the routine.
 - [[file:library/artwork.org][Artwork]]: kinds, where they come from, the art cache.
 
 * Providers
@@ -40,6 +41,7 @@ librelaunch is a library-first app and game launcher written in gnu89 C on GLib/
 - [[file:clients/cli.org][CLI and fzf]]: every verb, formats, exit status, fzf recipes.
 - [[file:clients/gtk.org][GTK]]: the window, detail pages, LQL search, the profile editor, commands, preferences.
 - [[file:clients/couch.org][Couch mode]]: game controllers and the full-screen television layout.
+- [[file:clients/gowl.org][gowl]]: where launched windows go under the gowl compositor; following games; the floating picker.
 - [[file:clients/tui.org][Terminal UI]]: =librelaunch --frontend tui=: keys, mouse, minibuffer, gamepad in a terminal.
 - [[file:clients/emacs.org][Emacs]]: =librelaunch.el=: completion, the library table, LQL, org links.
 - [[file:clients/picker.org][Picker]]: =librelaunch --picker= quick launch.

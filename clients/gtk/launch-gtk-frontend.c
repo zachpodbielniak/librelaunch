@@ -8,7 +8,7 @@
  *
  *   LAUNCH_SCREENSHOT=/path.png       render the window to a PNG and quit
  *   LAUNCH_SCREENSHOT_PAGE=PAGE       grid, list, detail, profile-editor,
- *                                     couch, lql, minibuffer,
+ *                                     couch, lql, saves, minibuffer,
  *                                     whichkey, prefs (the picker window
  *                                     is shot with --picker)
  *   LAUNCH_SCREENSHOT_SIZE=WxH        window size (default 1600x1000)
@@ -156,6 +156,8 @@ shot_prepare(
 			launch_gtk_window_show_detail(window, best);
 			launch_gtk_window_run_command(window, "edit-profile");
 		}
+		else if (g_strcmp0(shot->page, "saves") == 0)
+			launch_gtk_window_run_command(window, "save-backups");
 		else if (g_strcmp0(shot->page, "couch") == 0)
 			launch_gtk_window_run_command(window, "toggle-couch-mode");
 		else if (g_strcmp0(shot->page, "lql") == 0)

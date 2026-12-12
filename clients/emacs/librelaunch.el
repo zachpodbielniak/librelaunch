@@ -6,7 +6,6 @@
 ;; Version: 0.12.0
 ;; Package-Requires: ((emacs "28.1"))
 ;; Keywords: games, tools, processes
-;; URL: https://gitlab.com/zachpodbielniak/librelaunch
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 
 ;; This program is free software: you can redistribute it and/or modify

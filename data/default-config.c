@@ -168,7 +168,7 @@ launch_config_init(
 	/* Fetch metadata and artwork for newly found items automatically. */
 	/* config->metadata.auto_fetch = FALSE; */
 	/* Sources to ask, in priority order. */
-	/* LAUNCH_CONFIG_SET_STRV(config->metadata.sources, "steamgriddb", "steam", "igdb", "screenscraper", "libretro-thumbnails", "appstream", "wikipedia", NULL); */
+	/* LAUNCH_CONFIG_SET_STRV(config->metadata.sources, "steamgriddb", "steam", "igdb", "screenscraper", "libretro-thumbnails", "appstream", "wikipedia", "protondb", "steam-compat", NULL); */
 	/* Preferred language for descriptions. */
 	/* LAUNCH_CONFIG_SET_STRING(config->metadata.language, "en"); */
 
@@ -225,6 +225,50 @@ launch_config_init(
 	/* config->gamepad.deadzone = 50; */
 	/* Start the window in couch mode: full screen, large covers, a button legend. */
 	/* config->gamepad.couch_mode = FALSE; */
+
+	/* == saves: Save-game backups: where games keep their saves comes from the Ludusavi manifest. */
+	/* Back up and restore save games. */
+	/* config->saves.enabled = TRUE; */
+	/* Where backups are kept; empty uses $XDG_DATA_HOME/librelaunch/saves. */
+	/* LAUNCH_CONFIG_SET_STRING(config->saves.dir, ""); */
+	/* Archive format of new backups (restoring reads any of them). */
+	/* LAUNCH_CONFIG_SET_STRING(config->saves.format, "tar.zst"); */
+	/* Compression level (0 is the format's default; zstd goes to 22, gzip/xz/bzip2/zip to 9). */
+	/* config->saves.compression_level = 0; */
+	/* Backups kept per item; older ones are deleted.  0 keeps every backup. */
+	/* config->saves.keep = 10; */
+	/* Back up an item's saves automatically when it exits, before it starts, or both. */
+	/* LAUNCH_CONFIG_SET_STRING(config->saves.auto_backup, "after-exit"); */
+	/* The routine: every this many hours the running instance (GTK or --daemon) backs up
+	 * every item whose saves changed.  0 turns it off. */
+	/* config->saves.interval_hours = 24; */
+	/* Skip automatic and scheduled backups when the save files are the same as in the last one. */
+	/* config->saves.only_changed = TRUE; */
+	/* Also back up files the manifest marks as configuration, not only saves. */
+	/* config->saves.include_config = FALSE; */
+	/* A local Ludusavi manifest to use; empty downloads saves.manifest_url and keeps it cached. */
+	/* LAUNCH_CONFIG_SET_STRING(config->saves.manifest, ""); */
+	/* Where the Ludusavi manifest is downloaded from. */
+	/* LAUNCH_CONFIG_SET_STRING(config->saves.manifest_url, "https://raw.githubusercontent.com/mtkennerly/ludusavi-manifest/master/data/manifest.yaml"); */
+	/* Download the manifest again when the cached copy is older than this (0: never refresh). */
+	/* config->saves.manifest_max_age_days = 7; */
+
+	/* == gowl: The gowl compositor (standalone or cmacs --gowl): where game windows go. */
+	/* Talk to gowl when its socket is there: place launched windows, follow them, float the picker. */
+	/* config->gowl.enabled = TRUE; */
+	/* gowl's socket; empty uses $GOWL_SOCKET, then $XDG_RUNTIME_DIR/gowl.sock. */
+	/* LAUNCH_CONFIG_SET_STRING(config->gowl.socket, ""); */
+	/* Put game and ROM windows on this tag (1-31); 0 leaves them where they open.
+	 * An item's own rule (`librelaunch gowl rule`) wins. */
+	/* config->gowl.games_tag = 0; */
+	/* Make game and ROM windows full screen when they open. */
+	/* config->gowl.fullscreen_games = FALSE; */
+	/* View the tag a launched window was put on (focus it). */
+	/* config->gowl.follow = TRUE; */
+	/* When a followed game exits, view again the tags you were on before it started. */
+	/* config->gowl.return_on_exit = TRUE; */
+	/* Float and centre the quick-launch picker (`librelaunch --picker`) instead of tiling it. */
+	/* config->gowl.float_picker = TRUE; */
 
 	/* == logging: Diagnostics. */
 	/* Least severe message printed. */

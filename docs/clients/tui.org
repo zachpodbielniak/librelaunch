@@ -54,8 +54,14 @@ The keymap is the GTK window's ([[file:../configuration/keybindings.org][keybind
 | =C-d= / =C-u= (doom, vim) | =page-down= / =page-up= |
 | =Z Z= (doom, vim) | =quit= |
 | =C-v= / =M-v= (emacs) | =page-down= / =page-up= |
+| =m= / =M= (=M-m= / =M-M= in emacs) | =toggle-mark= / =clear-marks= |
 
 =/= (=focus-search=) opens the search line: words filter as in the GTK window, and a leading =|= makes it an LQL pipeline over =items=, shown in the query's order (=| filter playtime_h > 10 | sort rating DESC=); =RET= keeps the search, =ESC= clears it. In the emacs profile typing a letter starts a search.
+
+* Several items at once: marks
+=m= marks the selected row (shown as =+=) and moves to the next; =M= clears every mark. =backup-saves= backs up the saves of the marked items, or of the selection when nothing is marked, in the background; =restore-saves= asks (=yes= / =no= in the minibuffer), then restores each one's newest backup after a safety backup. Run them with =M-x= (=:= in doom and vim) or bind them in =keys.bindings=. See [[file:../library/saves.org][save-game backups]].
+
+The detail pane's last line shows compatibility when it is known: =ProtonDB platinum · Deck ✓ · SteamOS ◐ · Frame ✓=; the expanded page lists the item's save locations (found in the background) and its backups.
 
 Commands that only make sense in a window (=toggle-view=, =toggle-sidebar=, =zoom-in=, =zoom-out=, =preferences=) say so.
 

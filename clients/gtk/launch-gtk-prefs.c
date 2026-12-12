@@ -305,8 +305,12 @@ page_of(
 ){
 	if (g_str_has_prefix(key, "ui"))
 		return "appearance";
-	if (g_str_has_prefix(key, "keys"))
+	if (g_str_has_prefix(key, "keys") || g_str_has_prefix(key, "gamepad"))
 		return "keyboard";
+	if (g_str_has_prefix(key, "saves"))
+		return "saves";
+	if (g_str_has_prefix(key, "gowl"))
+		return "desktop";
 	if (g_str_has_prefix(key, "library") || g_str_has_prefix(key, "providers"))
 		return "library";
 	if (g_str_has_prefix(key, "launch"))
@@ -322,9 +326,11 @@ launch_gtk_prefs_present(
 ){
 	static const struct { const gchar *id; const gchar *title; const gchar *icon; } pages[] = {
 		{ "appearance", "Appearance", "applications-graphics-symbolic" },
-		{ "keyboard", "Keyboard", "input-keyboard-symbolic" },
+		{ "keyboard", "Keys and controllers", "input-keyboard-symbolic" },
 		{ "library", "Library", "view-grid-symbolic" },
 		{ "launching", "Launching", "media-playback-start-symbolic" },
+		{ "saves", "Save games", "document-save-symbolic" },
+		{ "desktop", "Desktop", "video-display-symbolic" },
 		{ "plugins", "Plugins", "application-x-addon-symbolic" },
 		{ "advanced", "Advanced", "preferences-other-symbolic" },
 	};

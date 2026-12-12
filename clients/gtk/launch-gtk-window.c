@@ -1349,6 +1349,33 @@ COMMAND(cmd_edit_profile)
 	return TRUE;
 }
 
+COMMAND(cmd_save_backups)
+{
+	(void)argument; (void)error;
+	launch_gtk_saves_present(WINDOW(user_data));
+	return TRUE;
+}
+
+COMMAND(cmd_backup_saves)
+{
+	LaunchItem *item = launch_gtk_window_get_selected(WINDOW(user_data));
+
+	(void)argument; (void)error;
+	if (item != NULL)
+		launch_gtk_saves_backup_item(WINDOW(user_data), item);
+	return TRUE;
+}
+
+COMMAND(cmd_restore_saves)
+{
+	LaunchItem *item = launch_gtk_window_get_selected(WINDOW(user_data));
+
+	(void)argument; (void)error;
+	if (item != NULL)
+		launch_gtk_saves_restore_item(WINDOW(user_data), item);
+	return TRUE;
+}
+
 COMMAND(cmd_new_profile)
 {
 	LaunchGtkWindow *self = WINDOW(user_data);
@@ -1408,6 +1435,9 @@ register_commands(
 		{ "previous-view", "Show the previous view, collection or tag", cmd_previous_view },
 		{ "edit-profile", "Edit the selected item's default (or named) profile", cmd_edit_profile },
 		{ "new-profile", "Add a launch profile to the selected item", cmd_new_profile },
+		{ "save-backups", "Save games: back up or restore several games at once", cmd_save_backups },
+		{ "backup-saves", "Back up the selected item's saves", cmd_backup_saves },
+		{ "restore-saves", "Restore the selected item's newest save backup", cmd_restore_saves },
 	};
 	guint i;
 
@@ -2241,6 +2271,15 @@ on_prefs_clicked(
 }
 
 static void
+on_saves_clicked(
+	GtkButton *button,
+	gpointer   user_data
+){
+	(void)button;
+	launch_gtk_window_run_command(user_data, "save-backups");
+}
+
+static void
 on_sidebar_toggle(
 	GtkButton *button,
 	gpointer   user_data
@@ -2435,6 +2474,13 @@ build_library_page(
 	gtk_widget_set_tooltip_text(GTK_WIDGET(self->view_button), "Grid or list");
 	g_signal_connect(self->view_button, "clicked", G_CALLBACK(on_view_clicked), self);
 	adw_header_bar_pack_end(ADW_HEADER_BAR(header), prefs);
+	{
+		GtkWidget *saves = gtk_button_new_from_icon_name("document-save-symbolic");
+
+		gtk_widget_set_tooltip_text(saves, "Save games");
+		g_signal_connect(saves, "clicked", G_CALLBACK(on_saves_clicked), self);
+		adw_header_bar_pack_end(ADW_HEADER_BAR(header), saves);
+	}
 	adw_header_bar_pack_end(ADW_HEADER_BAR(header), scan);
 	adw_header_bar_pack_end(ADW_HEADER_BAR(header), GTK_WIDGET(self->view_button));
 

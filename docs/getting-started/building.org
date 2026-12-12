@@ -11,14 +11,15 @@ The library and both binaries need these =-devel= packages. On Immutablue / Hyac
 | =json-glib-devel= | control protocol, metadata providers |
 | =libsoup3-devel= | metadata and artwork downloads |
 | =sqlite-devel= | the library database (through orm-glib) |
-| =libyaml-devel= | yaml-glib's parser |
+| =libyaml-devel= | yaml-glib's parser, and the save manifest's streaming reader |
+| =libarchive-devel= | save-game backups (zip, tar.zst, tar.gz, tar.xz, tar.bz2) |
 | =gobject-introspection-devel= | =Launch-1.0.gir= / =.typelib= |
 | =gtk4-devel libadwaita-devel= | the GTK frontend (=GTK=0= builds without) |
 | =luajit-devel= | Lua plugins (=LUA=0= builds without) |
 | =libffi-devel= | Tallow plugins on the suet VM (=SUET=0= builds without) |
 | =libsecret-devel= | optional: API keys for metadata sources in the keyring |
 
-Runtime tools used when present: =fzf= (=librelaunch pick=), =systemd-run= (session tracking), =gamescope=, =mangohud=, =gamemode=, =bwrap=, =firejail=, =unsquashfs= (=squashfs-tools=, AppImage icons), =wrestool= (=icoutils=, Windows exe icons), =xvfb-run= (=xorg-x11-server-Xvfb=, headless GUI tests).
+Runtime tools used when present: =fzf= (=librelaunch pick=), =systemd-run= (session tracking), =gamescope=, =mangohud=, =gamemode=, =bwrap=, =firejail=, =unsquashfs= (=squashfs-tools=, AppImage icons), =wrestool= (=icoutils=, Windows exe icons), =bottles-cli=, =heroic=, =java= and =love= (itch.io jar and LÖVE games), =emacs= (=make emacs-check=), =xvfb-run= (=xorg-x11-server-Xvfb=, headless GUI tests).
 
 * Submodules
 Dependencies are git submodules under =deps/=, each pinned to a tag: =yaml-glib=, =orm-glib=, =libre-query-language= (liblql), =crispy=, =tallow=, =mcp-glib=. After cloning:

@@ -117,7 +117,18 @@ static const gchar structure_css[] =
 	".launch-legend-glyph.south { color: #6cc644; }\n"
 	".launch-legend-glyph.east { color: #e5534b; }\n"
 	".launch-legend-glyph.north { color: #e3b341; }\n"
-	".launch-legend-glyph.west { color: #4493f8; }\n";
+	".launch-legend-glyph.west { color: #4493f8; }\n"
+	/* compatibility chips: ProtonDB tiers and Steam device verdicts */
+	".launch-chip.launch-tier.platinum { background: alpha(#b4c7dc, 0.85); color: #1b1f24; }\n"
+	".launch-chip.launch-tier.gold { background: alpha(#cfb53b, 0.85); color: #1b1f24; }\n"
+	".launch-chip.launch-tier.silver { background: alpha(#a6a6a6, 0.85); color: #1b1f24; }\n"
+	".launch-chip.launch-tier.bronze { background: alpha(#cd7f32, 0.85); color: #1b1f24; }\n"
+	".launch-chip.launch-tier.borked { background: alpha(#ff3333, 0.85); color: white; }\n"
+	".launch-chip.launch-tier.native { background: alpha(#26a269, 0.85); color: white; }\n"
+	".launch-chip.launch-compat.verified { background: alpha(@success_color, 0.75); color: white; }\n"
+	".launch-chip.launch-compat.playable { background: alpha(@warning_color, 0.75); color: #1b1f24; }\n"
+	".launch-chip.launch-compat.unsupported { background: alpha(@error_color, 0.75); color: white; }\n"
+	".launch-save-path { font-family: monospace; font-size: 0.9em; }\n";
 
 /**
  * launch_gtk_style_init:

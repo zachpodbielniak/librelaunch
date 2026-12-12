@@ -1,0 +1,153 @@
+#+title: Save-game backups
+#+description: Where saves are found, backing up and restoring many games at once, formats, automatic backups and the routine
+
+* Overview
+librelaunch backs up the save games of the items in your library and puts them back. It finds where a game keeps its saves from the [[https://github.com/mtkennerly/ludusavi-manifest][Ludusavi manifest]] (the community list Ludusavi uses, tens of thousands of games), from save folders you add to an item yourself, and from the item's provider, which says where the game is installed and which Wine or Proton prefix it runs in.
+
+Every backup is one archive per game, in the format you choose (=tar.zst= by default; =zip=, =tar.gz=, =tar.xz=, =tar.bz2= and plain =tar= too), indexed in the library database. Backups happen when you ask (one game or many at once), automatically after a game exits or before it starts, and on a schedule (the routine). Restoring puts a backup's files back where they came from, after a safety backup of the current files.
+
+The library part is =LaunchSaves= (=launch-saves.h=); =launch_app_get_saves()= returns the application's.
+
+* Where saves are found
+** The manifest
+Each manifest entry lists path patterns for a game with tags (=save=, =config=) and conditions (an operating system, a store):
+
+#+begin_src yaml
+"Frostpunk 2":
+  files:
+    "<winLocalAppData>/11bitstudios/Frostpunk2/Steam/Saved/SaveGames":
+      tags: [save]
+      when: [{os: windows}]
+  steam:
+    id: 1601580
+#+end_src
+
+An item is matched by its Steam app id when it is a Steam item, otherwise by its title, normalised the same way as duplicate merging (case and punctuation ignored: "Tide Runner: Deluxe!" matches "tide runner deluxe"). Only =save= paths are used unless =saves.include_config= is on.
+
+The manifest is about 18 MB. It is read as a stream (libyaml events, one game at a time), so only the games asked about stay in memory; all of a library is looked up in one pass (about half a second).
+
+** Placeholders
+| Placeholder | Resolves to |
+|-------------+-------------|
+| =<home>= | your home folder; in a Windows path, the prefix's user folder (=drive_c/users/steamuser=) |
+| =<xdgData>=, =<xdgConfig>= | =~/.local/share=, =~/.config=; for a flatpak item =~/.var/app/ID/data= and =~/.var/app/ID/config= |
+| =<root>=, =<game>=, =<base>= | the store's library folder, the install folder's name, and the full install folder |
+| =<winAppData>=, =<winLocalAppData>=, =<winLocalAppDataLow>= | =AppData/Roaming=, =AppData/Local=, =AppData/LocalLow= inside the prefix |
+| =<winDocuments>=, =<winPublic>=, =<winProgramData>=, =<winDir>= | =Documents=, =users/Public=, =ProgramData=, =windows= inside the prefix |
+| =<osUserName>= | your user name (inside a prefix, its user) |
+| =<storeUserId>= | any account folder (=*=) |
+
+Patterns may use =*= (any name), =?= (any character) and =**= (any depth of folders). A Windows path matches names without regard to case, as on Windows, since games rarely spell their folders the way the manifest does. A pattern that needs something the item does not have (a Windows path without a prefix, =<base>= without an install folder) is skipped. Registry entries are not backed up.
+
+** Where each provider's games live
+| Provider | Install folder (=<base>=) | Wine/Proton prefix |
+|----------+---------------------------+--------------------|
+| =steam= | =LIBRARY/steamapps/common/INSTALLDIR= from the app manifest | =LIBRARY/steamapps/compatdata/APPID/pfx= |
+| =wine= | the =.exe='s folder | the item's prefix (=providers.wine.prefixes=) |
+| =heroic= | the install path | =winePrefix= from Heroic's =GamesConfig/APP.json= |
+| =lutris= | the game's directory | =game.prefix= from the game's Lutris YAML |
+| =bottles= | the program's folder | the bottle |
+| =itch= and the rest | where the launch runs | a profile's runner prefix, if it has one |
+| =flatpak= | | none; =<xdgData>= and =<xdgConfig>= point into =~/.var/app/ID= |
+
+** Save folders you add
+For games the manifest does not know (homebrew, ROM hacks, new releases), add the folders yourself; placeholders and globs work there too:
+
+#+begin_src bash
+librelaunch saves path 'Old Game' add '~/.local/share/oldgame/save'
+librelaunch saves path 'Old Game' add '<winDocuments>/My Games/Old Game'
+librelaunch saves path 'Old Game'                   # list them
+librelaunch saves path 'Old Game' remove '~/.local/share/oldgame/save'
+#+end_src
+
+They are stored as the item's =save_paths= metadata, one per line, and merged with the manifest's. In the window, "Add a save folder…" on the item's page does the same.
+
+* Backing up
+#+begin_src bash
+librelaunch saves backup 'Hollow Knight'                 # one
+librelaunch saves backup 'Hollow Knight' Celeste Hades   # several at once
+librelaunch saves backup --all --changed                 # every game whose saves changed
+librelaunch saves backup Celeste --format=zip            # this time as zip (and from now on)
+librelaunch saves locate --all                           # where the saves are, without backing up
+#+end_src
+
+Each item gets its own archive, =saves.dir/TITLE-ID/YYYYmmdd-HHMMSS-MICROSECONDS-REASON.EXT= (default =saves.dir= is =$XDG_DATA_HOME/librelaunch/saves=). The archive holds:
+
+| Entry | Holds |
+|-------+-------|
+| =librelaunch-backup.yaml= | the item, and for each save location (a /root/) its absolute path and, under your home, its =~/...= form |
+| =saves/N/...= | root N's files (a folder's contents, or the file itself) |
+
+The =~/...= form makes backups portable: restored on another machine or user, files go under that home. Symbolic links are not followed or stored. Archives are written to a =.part= file and renamed when complete.
+
+A /fingerprint/ (SHA-256 of every file's path, size, and modification and change times in nanoseconds) is stored with each backup; with =--changed= (and for every automatic backup when =saves.only_changed= is on) a game whose fingerprint matches its last backup is skipped as /unchanged/.
+
+After each backup the oldest beyond =saves.keep= (default 10) are deleted for that game; =librelaunch saves prune= does it for all, =librelaunch saves delete ID= deletes one.
+
+** Formats
+| =saves.format= | Notes |
+|----------------+-------|
+| =tar.zst= | the default: fast, small (zstd levels 1-22 with =saves.compression_level=) |
+| =tar.gz= | everywhere (levels 1-9) |
+| =tar.xz= | smallest, slowest (levels 1-9) |
+| =tar.bz2= | (levels 1-9) |
+| =tar= | no compression |
+| =zip= | opens anywhere, including Windows (levels 1-9) |
+
+=saves.compression_level= 0 uses each format's default. Restoring reads any of them, whatever the current setting.
+
+* Restoring
+#+begin_src bash
+librelaunch saves list                                  # id, date, size, files, reason, title, path
+librelaunch saves restore 'Hollow Knight'               # its newest backup
+librelaunch saves restore 'Hollow Knight' --backup 42   # that one
+librelaunch saves restore Celeste Hades                 # several, each its newest
+librelaunch saves restore Celeste --dry-run             # which backup it would use
+#+end_src
+
+Before writing anything the archive is read through once, so a damaged backup changes nothing. Then the current saves are backed up (reason =before-restore=; =--no-safety= skips it), and the backup's files are written to their roots. Files that exist now but are not in the backup are left alone.
+
+Restoring refuses what could write elsewhere: entry names that are absolute, climb with =..=, or name a root the backup does not have; links are not extracted. Such entries are skipped with a warning.
+
+* Automatic backups and the routine
+| Option | Default | Meaning |
+|--------+---------+---------|
+| =saves.auto_backup= | =after-exit= | =off=, =after-exit= (when a game's session ends), =before-launch= (before it starts, so a broken save can be rolled back), or =both= |
+| =saves.only_changed= | =true= | automatic and scheduled backups skip unchanged saves |
+| =saves.interval_hours= | =24= | the routine: the running instance (the GTK window or =librelaunch --daemon=) backs up every game whose saves changed; =0= turns it off |
+
+The routine checks every quarter of an hour whether it is due (its last run is in =$XDG_STATE_HOME/librelaunch/saves-routine=), so it keeps its rhythm across restarts; its first run is one interval after it is first scheduled. Without a running instance, the systemd user timer does the same:
+
+#+begin_src bash
+systemctl --user enable --now librelaunch-saves.timer   # runs `librelaunch saves routine` daily
+#+end_src
+
+Automatic backups never wait on the network: they use the manifest already downloaded. A before-launch backup happens before the game starts (a failure is logged and never stops the game); after-exit backups run on a worker thread.
+
+* The manifest download
+With =saves.manifest= empty, the manifest is downloaded from =saves.manifest_url= into =$XDG_CACHE_HOME/librelaunch/ludusavi-manifest.yaml= the first time a manual backup, the routine, or =librelaunch saves update-manifest= needs it, and again when it is older than =saves.manifest_max_age_days= (7). The download is conditional (=If-None-Match= with the stored ETag), so an unchanged manifest costs one small request. Offline, the cached copy is used. Set =saves.manifest= to a local file to use your own; a file holding only ={}= means no manifest, so only the save folders you add are used.
+
+* In the window, the TUI, Emacs and over the socket
+- *GTK:* the Save games button in the header (or =save-backups=) opens a dialog listing every game with saves or backups, each with a check box (All / None): back up the ticked games, or restore their newest backups after a confirmation. It also sets the format, how many to keep and the automatic backups. An item's page has a Save games section: its save folders (open them in the file manager), its backups with Restore and Delete, Back up now, and Add a save folder. =backup-saves= and =restore-saves= act on the selected item. See [[file:../clients/gtk.org][GTK]].
+- *TUI:* =m= marks rows (=M-m= in the emacs profile), =M= clears the marks; =backup-saves= and =restore-saves= act on the marked items, or the selection; the expanded page lists save locations and backups. See [[file:../clients/tui.org][TUI]].
+- *Control socket / MCP:* =saves.locate=, =saves.list=, =saves.backup= (={items, all, changed, reason}=), =saves.restore= (={items, backup, safety}=), =saves.delete=, =saves.paths=; events on the =saves= topic (=backed-up=, =restored=); MCP tools =locate_saves=, =list_save_backups=, =backup_saves=, =restore_saves=. See [[file:../control/protocol.org][protocol]].
+- *LQL:* the =backups= source, and the =backups= and =last_backup= columns of =items=: =items | filter backups == 0 and kind == "game"= finds games never backed up. See [[file:lql.org][LQL]].
+
+* Options
+| Option | Default |
+|--------+---------|
+| =saves.enabled= | =true= |
+| =saves.dir= | =$XDG_DATA_HOME/librelaunch/saves= |
+| =saves.format= | =tar.zst= |
+| =saves.compression_level= | =0= (the format's default) |
+| =saves.keep= | =10= (=0= keeps every backup) |
+| =saves.auto_backup= | =after-exit= |
+| =saves.interval_hours= | =24= |
+| =saves.only_changed= | =true= |
+| =saves.include_config= | =false= |
+| =saves.manifest= | empty (download) |
+| =saves.manifest_url= | the Ludusavi manifest on GitHub |
+| =saves.manifest_max_age_days= | =7= |
+
+* Storage
+Backups are rows of the =save_backups= table (schema migration 3: id, item, path, time, size, files, format, reason, fingerprint); deleting an item removes its rows but not its archives. See [[file:storage.org][storage]].

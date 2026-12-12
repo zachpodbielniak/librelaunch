@@ -106,6 +106,8 @@ LaunchInfoProvider *launch_info_screenscraper_new(void);
 LaunchInfoProvider *launch_info_libretro_new(void);
 LaunchInfoProvider *launch_info_appstream_new(void);
 LaunchInfoProvider *launch_info_wikipedia_new(void);
+LaunchInfoProvider *launch_info_protondb_new(void);
+LaunchInfoProvider *launch_info_steam_compat_new(void);
 
 G_END_DECLS
 

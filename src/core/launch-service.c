@@ -675,6 +675,34 @@ launch_service_add_launch_hook(
 }
 
 /**
+ * launch_service_remove_launch_hook:
+ * @self: a #LaunchService
+ * @func: (scope forever): a hook added with launch_service_add_launch_hook()
+ * @user_data: the data it was added with
+ *
+ * Removes the hook (its destroy notify runs), so its owner can go away.
+ */
+void
+launch_service_remove_launch_hook(
+	LaunchService           *self,
+	LaunchServiceLaunchHook  func,
+	gpointer                 user_data
+){
+	guint i;
+
+	g_return_if_fail(LAUNCH_IS_SERVICE(self));
+	for (i = 0; self->launch_hooks != NULL && i < self->launch_hooks->len;)
+	{
+		LaunchHook *hook = g_ptr_array_index(self->launch_hooks, i);
+
+		if (hook->func == func && hook->user_data == user_data)
+			g_ptr_array_remove_index(self->launch_hooks, i);
+		else
+			i++;
+	}
+}
+
+/**
  * launch_service_get_metadata:
  * @self: a #LaunchService
  *

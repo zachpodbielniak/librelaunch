@@ -1947,6 +1947,475 @@ verb_secret(
 	return CLI_USAGE;
 }
 
+/* -- save-game backups ------------------------------------------------------------------- */
+
+/* "12.3 MiB" */
+static gchar *
+saves_size(
+	gint64 bytes
+){
+	return g_format_size_full((guint64)MAX(bytes, 0), G_FORMAT_SIZE_IEC_UNITS);
+}
+
+/* the items named on the command line (or every item with --all) */
+static GPtrArray *
+saves_items(
+	CliContext  *cli,
+	gint         argc,
+	gchar      **argv,
+	gboolean     all,
+	gint        *status
+){
+	GPtrArray *items = g_ptr_array_new_with_free_func(g_object_unref);
+	gint i;
+
+	if (all)
+	{
+		GListModel *model = G_LIST_MODEL(cli->library);
+		guint n;
+
+		for (n = 0; n < g_list_model_get_n_items(model); n++)
+			g_ptr_array_add(items, g_list_model_get_item(model, n));
+		return items;
+	}
+	for (i = 2; i < argc; i++)
+	{
+		LaunchItem *item = cli_lookup(cli, argv[i], status);
+
+		if (item == NULL)
+		{
+			g_ptr_array_unref(items);
+			return NULL;
+		}
+		g_ptr_array_add(items, g_object_ref(item));
+	}
+	return items;
+}
+
+/* saves ACTION ...: locate, list, backup, restore, path, prune, delete, update-manifest, routine */
+static gint
+verb_saves(
+	CliContext  *cli,
+	gint         argc,
+	gchar      **argv
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *format = NULL;
+	g_autofree gchar *reason = NULL;
+	LaunchSaves *saves = launch_app_get_saves(cli->app);
+	gboolean all = FALSE;
+	gboolean changed = FALSE;
+	gboolean no_safety = FALSE;
+	gboolean dry_run = FALSE;
+	gboolean force = FALSE;
+	gint64 backup_id = 0;
+	const gchar *action;
+	gint status = CLI_OK;
+	guint i;
+	GOptionEntry entries[] = {
+		{ "all", 'a', 0, G_OPTION_ARG_NONE, &all, "backup: every item (with saves)", NULL },
+		{ "changed", 'c', 0, G_OPTION_ARG_NONE, &changed, "backup: skip items whose saves did not change", NULL },
+		{ "format", 'f', 0, G_OPTION_ARG_STRING, &format, "backup: tar.zst, tar.gz, tar.xz, tar.bz2, tar or zip", "FMT" },
+		{ "reason", 0, 0, G_OPTION_ARG_STRING, &reason, "backup: recorded with it (default manual)", "WHY" },
+		{ "backup", 'b', 0, G_OPTION_ARG_INT64, &backup_id, "restore: this backup id (default the newest)", "ID" },
+		{ "no-safety", 0, 0, G_OPTION_ARG_NONE, &no_safety, "restore: no backup of the current saves first", NULL },
+		{ "dry-run", 'n', 0, G_OPTION_ARG_NONE, &dry_run, "restore: list the files it would write", NULL },
+		{ "force", 0, 0, G_OPTION_ARG_NONE, &force, "update-manifest: download even if fresh", NULL },
+		{ NULL }
+	};
+
+	if (!cli_parse(verb("saves"), entries,
+	               "ACTION is one of:\n"
+	               "  locate ITEM...          where the saves are now\n"
+	               "  list [ITEM]             the backups (id, date, size, files, reason)\n"
+	               "  backup ITEM... | --all  back up (each item its own archive)\n"
+	               "  restore ITEM...         restore the newest backup (or --backup ID)\n"
+	               "  path ITEM [add|remove PATH]  save paths added by hand\n"
+	               "  prune [ITEM]            delete backups beyond saves.keep\n"
+	               "  delete ID...            delete backups\n"
+	               "  update-manifest         download the Ludusavi manifest now\n"
+	               "  routine                 back up every item whose saves changed\n\n"
+	               "Examples:\n"
+	               "  librelaunch saves backup 'Hollow Knight' 'Celeste' --format=zip\n"
+	               "  librelaunch saves backup --all --changed\n"
+	               "  librelaunch saves restore 'Hollow Knight' --backup 42\n"
+	               "  librelaunch saves path 'Old Game' add '~/.local/share/oldgame/save'\n"
+	               "  librelaunch saves list",
+	               &argc, &argv))
+		return CLI_USAGE;
+	if (argc < 2)
+	{
+		g_printerr("librelaunch saves: name an action (see --help)\n");
+		return CLI_USAGE;
+	}
+	action = argv[1];
+	if (format != NULL &&
+	    !launch_config_set_string(cli->config, "saves.format", format, &error))
+		return cli_report(error);
+
+	if (g_strcmp0(action, "update-manifest") == 0)
+	{
+		g_autofree gchar *path = NULL;
+
+		if (!launch_saves_update_manifest(saves, force, NULL, &error))
+			return cli_report(error);
+		path = launch_saves_get_manifest(saves, FALSE, NULL, NULL);
+		g_print("%s\n", path != NULL ? path : "");
+		return CLI_OK;
+	}
+	if (g_strcmp0(action, "locate") == 0)
+	{
+		g_autoptr(GPtrArray) items = saves_items(cli, argc, argv, all, &status);
+		g_autoptr(GPtrArray) found = NULL;
+
+		if (items == NULL)
+			return status;
+		/* the manifest is read once for all of them */
+		found = launch_saves_locate_items(saves, items, NULL);
+		for (i = 0; i < items->len; i++)
+		{
+			LaunchItem *item = g_ptr_array_index(items, i);
+			GPtrArray *paths = g_ptr_array_index(found, i);
+			guint j;
+
+			for (j = 0; paths != NULL && j < paths->len; j++)
+				g_print("%s\t%s\n", launch_item_get_title(item), (const gchar *)g_ptr_array_index(paths, j));
+			if (items->len == 1 && (paths == NULL || paths->len == 0))
+			{
+				g_printerr("librelaunch saves: no save location known for \"%s\"\n", launch_item_get_title(item));
+				return CLI_NOT_FOUND;
+			}
+		}
+		return CLI_OK;
+	}
+	if (g_strcmp0(action, "list") == 0)
+	{
+		g_autoptr(GPtrArray) backups = NULL;
+		LaunchItem *item = NULL;
+
+		if (argc > 2 && (item = cli_lookup(cli, argv[2], &status)) == NULL)
+			return status;
+		backups = launch_library_list_save_backups(cli->library, item != NULL ? launch_item_get_id(item) : NULL);
+		for (i = 0; i < backups->len; i++)
+		{
+			LaunchSaveBackup *b = g_ptr_array_index(backups, i);
+			LaunchItem *owner = launch_library_get_item_by_id(cli->library, b->item_id);
+			g_autofree gchar *when = cli_format_time(b->created);
+			g_autofree gchar *size = saves_size(b->size);
+
+			g_print("%" G_GINT64_FORMAT "\t%s\t%s\t%d file%s\t%s\t%s\t%s\n", b->id, when, size, b->files, b->files == 1 ? "" : "s",
+			        b->reason,
+			        owner != NULL ? launch_item_get_title(owner) : b->item_id, b->path);
+		}
+		return CLI_OK;
+	}
+	if (g_strcmp0(action, "backup") == 0 || g_strcmp0(action, "routine") == 0)
+	{
+		gboolean routine = g_strcmp0(action, "routine") == 0;
+		g_autoptr(GPtrArray) items = saves_items(cli, argc, argv, all || routine, &status);
+		g_autoptr(GPtrArray) results = NULL;
+		guint made = 0;
+		guint failed = 0;
+
+		if (items == NULL)
+			return status;
+		if (items->len == 0)
+		{
+			g_printerr("librelaunch saves backup: name items, or --all\n");
+			return CLI_USAGE;
+		}
+		results = launch_saves_backup(saves, items, routine ? "scheduled" : (reason != NULL ? reason : "manual"),
+		                              changed || routine ? LAUNCH_SAVES_ONLY_CHANGED : LAUNCH_SAVES_NONE, NULL, &error);
+		if (results == NULL)
+			return cli_report(error);
+		for (i = 0; i < results->len; i++)
+		{
+			LaunchSaveResult *r = g_ptr_array_index(results, i);
+
+			/* with --all, items without saves are only noise */
+			if ((all || routine) && r->status == LAUNCH_SAVE_NO_SAVES)
+				continue;
+			if (r->status == LAUNCH_SAVE_CREATED)
+			{
+				g_autofree gchar *size = saves_size(r->backup->size);
+
+				g_print("%s\tbacked up\t%d file%s, %s\t%s\n", r->title, r->backup->files, r->backup->files == 1 ? "" : "s", size,
+				        r->backup->path);
+				made++;
+			}
+			else
+			{
+				g_print("%s\t%s%s%s\n", r->title, launch_save_status_to_string(r->status), r->message != NULL ? "\t" : "",
+				        r->message != NULL ? r->message : "");
+				failed += r->status == LAUNCH_SAVE_FAILED;
+			}
+		}
+		if (failed > 0)
+			return CLI_ERROR;
+		/* naming items that had nothing to back up is "not found" */
+		return made > 0 || all || routine || changed ? CLI_OK : CLI_NOT_FOUND;
+	}
+	if (g_strcmp0(action, "restore") == 0)
+	{
+		g_autoptr(GPtrArray) items = saves_items(cli, argc, argv, FALSE, &status);
+
+		if (items == NULL)
+			return status;
+		if (items->len == 0 || (backup_id > 0 && items->len != 1))
+		{
+			g_printerr("librelaunch saves restore: name the items (one with --backup)\n");
+			return CLI_USAGE;
+		}
+		for (i = 0; i < items->len; i++)
+		{
+			LaunchItem *item = g_ptr_array_index(items, i);
+			g_autoptr(GPtrArray) files = NULL;
+			g_autoptr(GError) local = NULL;
+			guint j;
+
+			if (dry_run)
+			{
+				g_autoptr(GPtrArray) backups = launch_library_list_save_backups(cli->library, launch_item_get_id(item));
+				g_autoptr(LaunchSaveBackup) chosen = backup_id > 0 ? launch_library_get_save_backup(cli->library, backup_id)
+				                                                   : (backups->len > 0
+				                                                      ? launch_save_backup_copy(g_ptr_array_index(backups, 0))
+				                                                      : NULL);
+
+				if (chosen == NULL)
+				{
+					g_printerr("librelaunch saves: \"%s\" has no backup\n", launch_item_get_title(item));
+					status = CLI_NOT_FOUND;
+					continue;
+				}
+				g_print("%s\twould restore %s\n", launch_item_get_title(item), chosen->path);
+				continue;
+			}
+			if (!launch_saves_restore(saves, item, backup_id, !no_safety, &files, &local))
+			{
+				g_printerr("librelaunch saves: %s: %s\n", launch_item_get_title(item), local->message);
+				status = g_error_matches(local, LAUNCH_ERROR, LAUNCH_ERROR_NOT_FOUND) ? CLI_NOT_FOUND : CLI_ERROR;
+				continue;
+			}
+			g_print("%s\trestored %u files\n", launch_item_get_title(item), files->len);
+			for (j = 0; j < files->len; j++)
+				g_debug("restored %s", (const gchar *)g_ptr_array_index(files, j));
+		}
+		return status;
+	}
+	if (g_strcmp0(action, "path") == 0)
+	{
+		g_auto(GStrv) paths = NULL;
+		LaunchItem *item;
+
+		if (argc < 3 || (argc > 3 && argc != 5))
+		{
+			g_printerr("librelaunch saves path ITEM [add|remove PATH]\n");
+			return CLI_USAGE;
+		}
+		if ((item = cli_lookup(cli, argv[2], &status)) == NULL)
+			return status;
+		if (argc == 5 && g_strcmp0(argv[3], "add") == 0)
+			return launch_saves_add_user_path(saves, item, argv[4], &error) ? CLI_OK : cli_report(error);
+		if (argc == 5 && g_strcmp0(argv[3], "remove") == 0)
+			return launch_saves_remove_user_path(saves, item, argv[4], &error) ? CLI_OK : cli_report(error);
+		if (argc == 5)
+		{
+			g_printerr("librelaunch saves path: add or remove\n");
+			return CLI_USAGE;
+		}
+		paths = launch_saves_get_user_paths(saves, item);
+		for (i = 0; paths[i] != NULL; i++)
+			g_print("%s\n", paths[i]);
+		return CLI_OK;
+	}
+	if (g_strcmp0(action, "prune") == 0)
+	{
+		LaunchItem *item = NULL;
+		guint deleted;
+
+		if (argc > 2 && (item = cli_lookup(cli, argv[2], &status)) == NULL)
+			return status;
+		deleted = launch_saves_prune(saves, item != NULL ? launch_item_get_id(item) : NULL, &error);
+		if (error != NULL)
+			return cli_report(error);
+		g_print("deleted %u backup%s\n", deleted, deleted == 1 ? "" : "s");
+		return CLI_OK;
+	}
+	if (g_strcmp0(action, "delete") == 0)
+	{
+		gint n;
+
+		if (argc < 3)
+		{
+			g_printerr("librelaunch saves delete ID...\n");
+			return CLI_USAGE;
+		}
+		for (n = 2; n < argc; n++)
+		{
+			gint64 id = g_ascii_strtoll(argv[n], NULL, 10);
+
+			if (id <= 0 || launch_library_get_save_backup(cli->library, id) == NULL)
+			{
+				g_printerr("librelaunch saves: no backup %s\n", argv[n]);
+				return CLI_NOT_FOUND;
+			}
+			if (!launch_saves_delete_backup(saves, id, &error))
+				return cli_report(error);
+		}
+		return CLI_OK;
+	}
+	g_printerr("librelaunch saves: unknown action \"%s\" (see --help)\n", action);
+	return CLI_USAGE;
+}
+
+/* -- gowl ------------------------------------------------------------------------------- */
+
+static void
+print_rule(
+	const gchar          *label,
+	const LaunchGowlRule *rule
+){
+	g_print("%s\ttag=%d\tmonitor=%s\tfullscreen=%s\tfloating=%s\n", label, rule->tag,
+	        rule->monitor != NULL ? rule->monitor : "-",
+	        rule->set_fullscreen ? (rule->fullscreen ? "yes" : "no") : "default",
+	        rule->set_floating ? (rule->floating ? "yes" : "no") : "default");
+}
+
+/* "yes", "no" or "default" into a tri-state */
+static gboolean
+parse_tristate(
+	const gchar *text,
+	gboolean    *set,
+	gboolean    *value
+){
+	if (g_strcmp0(text, "yes") == 0 || g_strcmp0(text, "true") == 0)
+		*set = *value = TRUE;
+	else if (g_strcmp0(text, "no") == 0 || g_strcmp0(text, "false") == 0)
+	{
+		*set = TRUE;
+		*value = FALSE;
+	}
+	else if (g_strcmp0(text, "default") == 0)
+		*set = *value = FALSE;
+	else
+		return FALSE;
+	return TRUE;
+}
+
+/* gowl status | rule ITEM [tag=N monitor=NAME fullscreen=yes|no|default floating=...] [--clear] | rules */
+static gint
+verb_gowl(
+	CliContext  *cli,
+	gint         argc,
+	gchar      **argv
+){
+	g_autoptr(GError) error = NULL;
+	LaunchGowl *gowl = launch_app_get_gowl(cli->app);
+	gboolean clear = FALSE;
+	gint status = CLI_OK;
+	GOptionEntry entries[] = {
+		{ "clear", 0, 0, G_OPTION_ARG_NONE, &clear, "rule: remove the item's rule", NULL },
+		{ NULL }
+	};
+
+	if (!cli_parse(verb("gowl"), entries,
+	               "ACTION is one of:\n"
+	               "  status                  gowl's socket and the defaults\n"
+	               "  rule ITEM [K=V...]      show or set where an item's windows go:\n"
+	               "                          tag=1..31 (0 none), monitor=NAME (\"\" none),\n"
+	               "                          fullscreen=yes|no|default, floating=yes|no|default\n"
+	               "  rules                   every item with a rule\n\n"
+	               "Examples:\n"
+	               "  librelaunch gowl status\n"
+	               "  librelaunch gowl rule 'Hollow Knight' tag=9 fullscreen=yes\n"
+	               "  librelaunch gowl rule 'Krita' monitor=DP-2 tag=3\n"
+	               "  librelaunch gowl rule 'Krita' --clear",
+	               &argc, &argv))
+		return CLI_USAGE;
+	if (argc < 2 || g_strcmp0(argv[1], "status") == 0)
+	{
+		g_autofree gchar *path = launch_gowl_get_socket_path(cli->config);
+
+		g_print("socket\t%s\n", path);
+		g_print("running\t%s\n", g_file_test(path, G_FILE_TEST_EXISTS) ? "yes" : "no");
+		g_print("enabled\t%s\n", cli->config->gowl.enabled ? "yes" : "no");
+		g_print("games_tag\t%d\nfullscreen_games\t%s\nfollow\t%s\nreturn_on_exit\t%s\nfloat_picker\t%s\n",
+		        cli->config->gowl.games_tag, cli->config->gowl.fullscreen_games ? "yes" : "no",
+		        cli->config->gowl.follow ? "yes" : "no", cli->config->gowl.return_on_exit ? "yes" : "no",
+		        cli->config->gowl.float_picker ? "yes" : "no");
+		return CLI_OK;
+	}
+	if (g_strcmp0(argv[1], "rules") == 0)
+	{
+		GListModel *model = G_LIST_MODEL(cli->library);
+		guint i;
+
+		for (i = 0; i < g_list_model_get_n_items(model); i++)
+		{
+			g_autoptr(LaunchItem) item = g_list_model_get_item(model, i);
+			g_autoptr(LaunchGowlRule) rule = launch_gowl_get_rule(gowl, item);
+
+			if (rule->tag > 0 || rule->monitor != NULL || rule->set_fullscreen || rule->set_floating)
+				print_rule(launch_item_get_title(item), rule);
+		}
+		return CLI_OK;
+	}
+	if (g_strcmp0(argv[1], "rule") == 0)
+	{
+		g_autoptr(LaunchGowlRule) rule = NULL;
+		g_autoptr(LaunchGowlRule) effective = NULL;
+		LaunchItem *item;
+		gint i;
+
+		if (argc < 3)
+		{
+			g_printerr("librelaunch gowl rule ITEM [K=V...]\n");
+			return CLI_USAGE;
+		}
+		if ((item = cli_lookup(cli, argv[2], &status)) == NULL)
+			return status;
+		rule = clear ? g_new0(LaunchGowlRule, 1) : launch_gowl_get_rule(gowl, item);
+		for (i = 3; i < argc; i++)
+		{
+			g_auto(GStrv) kv = g_strsplit(argv[i], "=", 2);
+			gboolean ok = kv[0] != NULL && kv[1] != NULL;
+
+			if (ok && g_strcmp0(kv[0], "tag") == 0)
+			{
+				gchar *end = NULL;
+
+				rule->tag = (gint)g_ascii_strtoll(kv[1], &end, 10);
+				ok = end != kv[1] && *end == '\0';
+			}
+			else if (ok && g_strcmp0(kv[0], "monitor") == 0)
+			{
+				g_free(rule->monitor);
+				rule->monitor = *kv[1] != '\0' ? g_strdup(kv[1]) : NULL;
+			}
+			else if (ok && g_strcmp0(kv[0], "fullscreen") == 0)
+				ok = parse_tristate(kv[1], &rule->set_fullscreen, &rule->fullscreen);
+			else if (ok && g_strcmp0(kv[0], "floating") == 0)
+				ok = parse_tristate(kv[1], &rule->set_floating, &rule->floating);
+			else
+				ok = FALSE;
+			if (!ok)
+			{
+				g_printerr("librelaunch gowl rule: \"%s\" is not tag=N, monitor=NAME, fullscreen=… or floating=…\n",
+				           argv[i]);
+				return CLI_USAGE;
+			}
+		}
+		if ((argc > 3 || clear) && !launch_gowl_set_rule(gowl, item, rule, &error))
+			return cli_report(error);
+		effective = launch_gowl_get_effective_rule(gowl, item);
+		print_rule("rule", rule);
+		print_rule("applied", effective);
+		return CLI_OK;
+	}
+	g_printerr("librelaunch gowl: unknown action \"%s\" (see --help)\n", argv[1]);
+	return CLI_USAGE;
+}
+
 /* desktop ITEM [--remove]: a .desktop entry so other launchers start it through librelaunch */
 static gint
 verb_desktop(
@@ -2319,5 +2788,7 @@ const CliVerb launch_cli_verbs[] = {
 	{ "secret", "set|delete NAME", "Store or remove a metadata API key", verb_secret },
 	{ "plugin", "ACTION [ID]", "List, enable, disable, run or create plugins", verb_plugin },
 	{ "desktop", "ITEM", "Export (or --remove) a .desktop entry for an item", verb_desktop },
+	{ "saves", "ACTION [ITEM...]", "Back up, restore and locate save games", verb_saves },
+	{ "gowl", "ACTION [ITEM]", "Where launched windows go under the gowl compositor", verb_gowl },
 	{ NULL, NULL, NULL, NULL }
 };

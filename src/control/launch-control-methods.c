@@ -1258,6 +1258,297 @@ m_metadata_sources(
 	launch_control_invocation_return_value(inv, take_array(array));
 }
 
+/* -- save-game backups ------------------------------------------------------------- */
+
+#define SAVES(server) (launch_app_get_saves(APP(server)))
+
+static JsonObject *
+backup_to_json(
+	const LaunchSaveBackup *backup
+){
+	JsonObject *object = json_object_new();
+
+	json_object_set_int_member(object, "id", backup->id);
+	json_object_set_string_member(object, "item_id", backup->item_id);
+	json_object_set_string_member(object, "path", backup->path);
+	json_object_set_int_member(object, "created", backup->created);
+	json_object_set_int_member(object, "size", backup->size);
+	json_object_set_int_member(object, "files", backup->files);
+	json_object_set_string_member(object, "format", backup->format);
+	json_object_set_string_member(object, "reason", backup->reason);
+	return object;
+}
+
+/* {items: [id or title...]} or {item} or {all: true}; NULL after answering */
+static GPtrArray *
+param_items(
+	LaunchControlServer     *server,
+	LaunchControlInvocation *inv
+){
+	JsonObject *params = launch_control_invocation_get_params(inv);
+	GPtrArray *items = g_ptr_array_new_with_free_func(g_object_unref);
+	g_autoptr(GError) error = NULL;
+
+	if (launch_control_invocation_get_bool(inv, "all", FALSE))
+	{
+		GListModel *model = G_LIST_MODEL(LIBRARY(server));
+		guint i;
+
+		for (i = 0; i < g_list_model_get_n_items(model); i++)
+			g_ptr_array_add(items, g_list_model_get_item(model, i));
+		return items;
+	}
+	if (json_object_has_member(params, "items") && JSON_NODE_HOLDS_ARRAY(json_object_get_member(params, "items")))
+	{
+		JsonArray *array = json_object_get_array_member(params, "items");
+		guint i;
+
+		for (i = 0; i < json_array_get_length(array); i++)
+		{
+			const gchar *name = json_array_get_string_element(array, i);
+			LaunchItem *item = name != NULL ? launch_library_lookup(LIBRARY(server), name, &error) : NULL;
+
+			if (item == NULL)
+			{
+				if (error == NULL)
+					g_set_error_literal(&error, LAUNCH_ERROR, LAUNCH_ERROR_INVALID, "items are ids or titles");
+				launch_control_invocation_return_error(inv, error);
+				g_ptr_array_unref(items);
+				return NULL;
+			}
+			g_ptr_array_add(items, g_object_ref(item));
+		}
+	}
+	else if (json_object_has_member(params, "item"))
+	{
+		LaunchItem *item = param_item(server, inv);
+
+		if (item == NULL)
+		{
+			g_ptr_array_unref(items);
+			return NULL;
+		}
+		g_ptr_array_add(items, g_object_ref(item));
+	}
+	if (items->len == 0)
+	{
+		launch_control_invocation_return_error_literal(inv, LAUNCH_ERROR_INVALID,
+		                                               "name items: {items: [...]}, {item} or {all: true}");
+		g_ptr_array_unref(items);
+		return NULL;
+	}
+	return items;
+}
+
+/* saves.locate {item}: where its saves are now */
+static void
+m_saves_locate(
+	LaunchControlServer     *server,
+	LaunchControlInvocation *inv,
+	gpointer                 user_data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GPtrArray) paths = NULL;
+	JsonArray *array;
+	LaunchItem *item;
+	guint i;
+
+	(void)user_data;
+	item = param_item(server, inv);
+	if (item == NULL)
+		return;
+	paths = launch_saves_locate(SAVES(server), item, &error);
+	if (paths == NULL)
+	{
+		launch_control_invocation_return_error(inv, error);
+		return;
+	}
+	array = json_array_new();
+	for (i = 0; i < paths->len; i++)
+		json_array_add_string_element(array, g_ptr_array_index(paths, i));
+	launch_control_invocation_return_value(inv, take_array(array));
+}
+
+/* saves.list {item?}: backups, newest first */
+static void
+m_saves_list(
+	LaunchControlServer     *server,
+	LaunchControlInvocation *inv,
+	gpointer                 user_data
+){
+	g_autoptr(GPtrArray) backups = NULL;
+	LaunchItem *item = NULL;
+	JsonArray *array = json_array_new();
+	guint i;
+
+	(void)user_data;
+	if (json_object_has_member(launch_control_invocation_get_params(inv), "item") &&
+	    (item = param_item(server, inv)) == NULL)
+	{
+		json_array_unref(array);
+		return;
+	}
+	backups = launch_library_list_save_backups(LIBRARY(server), item != NULL ? launch_item_get_id(item) : NULL);
+	for (i = 0; i < backups->len; i++)
+		json_array_add_object_element(array, backup_to_json(g_ptr_array_index(backups, i)));
+	launch_control_invocation_return_value(inv, take_array(array));
+}
+
+static void
+on_saves_backed_up(
+	GObject      *source,
+	GAsyncResult *result,
+	gpointer      user_data
+){
+	g_autoptr(LaunchControlInvocation) inv = user_data;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GPtrArray) results = launch_saves_backup_finish(LAUNCH_SAVES(source), result, &error);
+	JsonArray *array;
+	guint i;
+
+	if (results == NULL)
+	{
+		launch_control_invocation_return_error(inv, error);
+		return;
+	}
+	array = json_array_new();
+	for (i = 0; i < results->len; i++)
+	{
+		LaunchSaveResult *r = g_ptr_array_index(results, i);
+		JsonObject *object = json_object_new();
+
+		json_object_set_string_member(object, "item_id", r->item_id);
+		json_object_set_string_member(object, "title", r->title);
+		json_object_set_string_member(object, "status", launch_save_status_to_string(r->status));
+		if (r->message != NULL)
+			json_object_set_string_member(object, "message", r->message);
+		if (r->backup != NULL)
+			json_object_set_object_member(object, "backup", backup_to_json(r->backup));
+		json_array_add_object_element(array, object);
+	}
+	launch_control_invocation_return_value(inv, take_array(array));
+}
+
+/* saves.backup {items | item | all, changed, reason}: answers when done */
+static void
+m_saves_backup(
+	LaunchControlServer     *server,
+	LaunchControlInvocation *inv,
+	gpointer                 user_data
+){
+	g_autoptr(GPtrArray) items = NULL;
+	const gchar *reason;
+
+	(void)user_data;
+	items = param_items(server, inv);
+	if (items == NULL)
+		return;
+	reason = launch_control_invocation_get_string(inv, "reason", FALSE, NULL);
+	launch_saves_backup_async(SAVES(server), items, reason != NULL ? reason : "manual",
+	                          launch_control_invocation_get_bool(inv, "changed", FALSE) ? LAUNCH_SAVES_ONLY_CHANGED
+	                                                                                     : LAUNCH_SAVES_NONE,
+	                          NULL, on_saves_backed_up, g_object_ref(inv));
+}
+
+/* saves.restore {items | item, backup?, safety (default true)} */
+static void
+m_saves_restore(
+	LaunchControlServer     *server,
+	LaunchControlInvocation *inv,
+	gpointer                 user_data
+){
+	g_autoptr(GPtrArray) items = NULL;
+	JsonArray *array;
+	gint64 backup;
+	gboolean safety;
+	guint i;
+
+	(void)user_data;
+	items = param_items(server, inv);
+	if (items == NULL)
+		return;
+	backup = launch_control_invocation_get_int(inv, "backup", 0);
+	safety = launch_control_invocation_get_bool(inv, "safety", TRUE);
+	if (backup > 0 && items->len != 1)
+	{
+		launch_control_invocation_return_error_literal(inv, LAUNCH_ERROR_INVALID,
+		                                               "a backup id goes with one item");
+		return;
+	}
+	array = json_array_new();
+	for (i = 0; i < items->len; i++)
+	{
+		LaunchItem *item = g_ptr_array_index(items, i);
+		g_autoptr(GPtrArray) files = NULL;
+		g_autoptr(GError) error = NULL;
+		JsonObject *object = json_object_new();
+
+		json_object_set_string_member(object, "item_id", launch_item_get_id(item));
+		if (launch_saves_restore(SAVES(server), item, backup, safety, &files, &error))
+			json_object_set_int_member(object, "files", files->len);
+		else
+			json_object_set_string_member(object, "error", error->message);
+		json_array_add_object_element(array, object);
+	}
+	launch_control_invocation_return_value(inv, take_array(array));
+}
+
+/* saves.delete {backup} */
+static void
+m_saves_delete(
+	LaunchControlServer     *server,
+	LaunchControlInvocation *inv,
+	gpointer                 user_data
+){
+	g_autoptr(GError) error = NULL;
+	gint64 id = launch_control_invocation_get_int(inv, "backup", 0);
+
+	(void)user_data;
+	if (id <= 0 || launch_library_get_save_backup(LIBRARY(server), id) == NULL)
+	{
+		launch_control_invocation_return_error_literal(inv, LAUNCH_ERROR_NOT_FOUND, "no such backup");
+		return;
+	}
+	if (!launch_saves_delete_backup(SAVES(server), id, &error))
+		launch_control_invocation_return_error(inv, error);
+	else
+		launch_control_invocation_return_value(inv, json_node_init_boolean(json_node_alloc(), TRUE));
+}
+
+/* saves.paths {item, add?, remove?}: hand-added save paths */
+static void
+m_saves_paths(
+	LaunchControlServer     *server,
+	LaunchControlInvocation *inv,
+	gpointer                 user_data
+){
+	g_autoptr(GError) error = NULL;
+	g_auto(GStrv) paths = NULL;
+	const gchar *add;
+	const gchar *remove;
+	LaunchItem *item;
+	JsonArray *array;
+	guint i;
+
+	(void)user_data;
+	item = param_item(server, inv);
+	if (item == NULL)
+		return;
+	add = launch_control_invocation_get_string(inv, "add", FALSE, NULL);
+	remove = launch_control_invocation_get_string(inv, "remove", FALSE, NULL);
+	if ((add != NULL && !launch_saves_add_user_path(SAVES(server), item, add, &error)) ||
+	    (remove != NULL && !launch_saves_remove_user_path(SAVES(server), item, remove, &error)))
+	{
+		launch_control_invocation_return_error(inv, error);
+		return;
+	}
+	paths = launch_saves_get_user_paths(SAVES(server), item);
+	array = json_array_new();
+	for (i = 0; paths[i] != NULL; i++)
+		json_array_add_string_element(array, paths[i]);
+	launch_control_invocation_return_value(inv, take_array(array));
+}
+
 /* plugins.list: every plugin found, its state, hooks, commands and grants */
 static void
 m_plugins_list(
@@ -1398,6 +1689,12 @@ launch_control_methods_register(
 		{ "metadata.fetch", "Fetch and apply metadata: {item, force, sources}; answers when done", m_metadata_fetch, NULL },
 		{ "metadata.sources", "Metadata sources, enabled and configured", m_metadata_sources, NULL },
 		{ "plugins.list", "Plugins found: state, hooks, commands, granted capabilities", m_plugins_list, NULL },
+		{ "saves.locate", "Where an item's saves are now: {item}", m_saves_locate, NULL },
+		{ "saves.list", "Save backups, newest first: {item?}", m_saves_list, NULL },
+		{ "saves.backup", "Back up saves: {items | item | all, changed, reason}; answers when done", m_saves_backup, NULL },
+		{ "saves.restore", "Restore saves: {items | item, backup?, safety (default true)}", m_saves_restore, NULL },
+		{ "saves.delete", "Delete a save backup: {backup}", m_saves_delete, NULL },
+		{ "saves.paths", "An item's hand-added save paths: {item, add?, remove?}", m_saves_paths, NULL },
 		{ "plugins.run", "Run a loaded plugin's command: {plugin, command, argument}", m_plugins_run, NULL },
 	};
 	guint i;
@@ -1552,6 +1849,35 @@ on_metadata_fetched(
 	launch_control_server_emit_event(events->server, "metadata", "fetched", node);
 }
 
+/* a backup made or restored: the "saves" topic */
+static void
+on_saves_event(
+	LaunchSaves      *saves,
+	LaunchSaveBackup *backup,
+	gpointer          user_data
+){
+	Events *events = user_data;
+	JsonNode *node = json_node_new(JSON_NODE_OBJECT);
+
+	(void)saves;
+	json_node_take_object(node, backup_to_json(backup));
+	launch_control_server_emit_event(events->server, "saves", "backed-up", node);
+}
+
+static void
+on_saves_restored(
+	LaunchSaves      *saves,
+	LaunchSaveBackup *backup,
+	gpointer          user_data
+){
+	Events *events = user_data;
+	JsonNode *node = json_node_new(JSON_NODE_OBJECT);
+
+	(void)saves;
+	json_node_take_object(node, backup_to_json(backup));
+	launch_control_server_emit_event(events->server, "saves", "restored", node);
+}
+
 static void
 on_config_changed(
 	LaunchConfig *config,
@@ -1592,6 +1918,11 @@ launch_control_events_connect(
 	watch(events, CONFIG(server), g_signal_connect(CONFIG(server), "changed", G_CALLBACK(on_config_changed), events));
 	watch(events, SERVICE(server), g_signal_connect(SERVICE(server), "metadata-fetched", G_CALLBACK(on_metadata_fetched),
 	                                                events));
+	if (SAVES(server) != NULL)
+	{
+		watch(events, SAVES(server), g_signal_connect(SAVES(server), "backed-up", G_CALLBACK(on_saves_event), events));
+		watch(events, SAVES(server), g_signal_connect(SAVES(server), "restored", G_CALLBACK(on_saves_restored), events));
+	}
 	return events;
 }
 

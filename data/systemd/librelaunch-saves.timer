@@ -1,0 +1,13 @@
+# Runs librelaunch-saves.service daily (and soon after boot when a run was
+# missed while the machine was off).
+#   systemctl --user enable --now librelaunch-saves.timer
+[Unit]
+Description=librelaunch: daily save-game backups
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+RandomizedDelaySec=15min
+
+[Install]
+WantedBy=timers.target

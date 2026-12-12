@@ -23,8 +23,38 @@ In the GTK client: =fetch-metadata= (=SPC r m=, =C-c m=). Over the control socke
 | =libretro-thumbnails= | box art (cover), title screen (hero), in-game snap | ROMs whose file names are No-Intro names | none |
 | =appstream= | description, summary, developer, license, homepage, screenshot | system and flatpak applications, read locally from installed metainfo files | none |
 | =wikipedia= | introduction, page link | anything; games try "TITLE (video game)" first, disambiguation pages are skipped | none |
+| =protondb= | ProtonDB's summary: tier, trending tier, best reported tier, confidence, score, number of reports, page link | Steam items | none |
+| =steam-compat= | Steam's own verdicts per device: Steam Deck, SteamOS, Steam Machine, Steam Frame, and any device Valve adds later; the checks behind each | Steam items | none |
 
 A source without its key is skipped silently when the default order is used, and reported when you name it with =--source=. =metadata.language= chooses description languages where a source has them.
+
+* Compatibility: ProtonDB and Steam's devices
+=protondb= reads =www.protondb.com/api/v1/reports/summaries/APPID.json= and stores:
+
+| Field | Value |
+|-------+-------|
+| =protondb_tier= | =platinum=, =gold=, =silver=, =bronze=, =borked=, =native= or =pending= |
+| =protondb_trending=, =protondb_best= | the trending and the best reported tier |
+| =protondb_confidence= | =strong=, =good=, =moderate=, =low= |
+| =protondb_score=, =protondb_reports= | the score (0-1) and how many reports |
+
+A game without reports (ProtonDB answers 404) is not an error; it simply gets no tier.
+
+=steam-compat= reads Steam's compatibility report (=store.steampowered.com/saleaction/ajaxgetdeckappcompatibilityreport?nAppID=APPID=). One answer holds a verdict for each device Valve rates, each a =PREFIX_resolved_category= (0 unknown, 1 unsupported, 2 playable, 3 verified) and =PREFIX_resolved_items=, the checks behind it:
+
+| Device | Steam's prefix | Stored as |
+|--------+----------------+-----------|
+| Steam Deck | (none: =resolved_category=) | =deck_compat=, =deck_compat_notes= |
+| SteamOS (any SteamOS PC) | =steamos_= | =steamos_compat=, =steamos_compat_notes= |
+| Steam Machine | =machine_= | =machine_compat=, =machine_compat_notes= |
+| Steam Frame (standalone) | =frame_= | =frame_compat=, =frame_compat_notes= |
+| a device added later | =NAME_= | =NAME_compat=, =NAME_compat_notes= |
+
+The verdict is =verified=, =playable=, =unsupported= or =unknown=; the notes are one check per line, =✓= passed, =ⓘ= a note, =⚠= a problem ("✓ Default controller config fully functional"). A device Valve has not rated a game for (=null=, common for the Steam Frame so far) is left out rather than stored as unknown. Because every =*_resolved_category= member is read, a future device appears without a change to librelaunch; =launch_compat_device_name()= (=launch-compat.h=) names it from its prefix until it has a proper name, and =launch_compat_category_label()= turns Steam's 0-3 into the words.
+
+These are shown as chips on an item's page (with the checks as tooltips), on the TUI's detail line, and as the =protondb=, =deck=, =steamos=, =machine= and =frame= columns of the LQL =items= source: =items | filter frame == "verified"=.
+
+Both sources are in the default =metadata.sources=; a configuration written before they existed lists the old sources, so add =protondb= and =steam-compat= to it. The verdicts change over time: =librelaunch fetch --all --force --source protondb --source steam-compat= refreshes them.
 
 * What is written, and what never is
 | Thing | Written when |

@@ -21,6 +21,11 @@ LIB_SOURCES = \
 	src/core/launch-log.c \
 	src/core/launch-desktop-entry.c \
 	src/input/launch-gamepad.c \
+	src/saves/launch-save-manifest.c \
+	src/saves/launch-save-paths.c \
+	src/saves/launch-save-archive.c \
+	src/saves/launch-saves.c \
+	src/gowl/launch-gowl.c \
 	src/config/launch-config-schema.c \
 	src/config/launch-config.c \
 	src/config/launch-config-c.c \
@@ -31,6 +36,7 @@ LIB_SOURCES = \
 	src/store/launch-store.c \
 	src/store/launch-library.c \
 	src/store/launch-library-records.c \
+	src/store/launch-library-saves.c \
 	src/store/launch-library-transfer.c \
 	src/launch/launch-command.c \
 	src/launch/launch-session.c \
@@ -66,6 +72,7 @@ LIB_SOURCES = \
 	src/info/launch-info-libretro.c \
 	src/info/launch-info-appstream.c \
 	src/info/launch-info-wikipedia.c \
+	src/info/launch-info-compat.c \
 	src/info/launch-metadata.c \
 	src/plugin/launch-plugin.c \
 	src/plugin/launch-plugin-runtime.c \
@@ -89,6 +96,8 @@ PUBLIC_HEADERS = \
 	src/core/launch-version.h \
 	src/core/launch-error.h \
 	src/core/launch-enums.h \
+	src/gowl/launch-gowl.h \
+	src/saves/launch-saves.h \
 	src/input/launch-gamepad.h \
 	src/core/launch-desktop-entry.h \
 	src/core/launch-log.h \
@@ -116,6 +125,7 @@ PUBLIC_HEADERS = \
 	src/info/launch-secrets.h \
 	src/info/launch-art-cache.h \
 	src/info/launch-info-provider.h \
+	src/info/launch-compat.h \
 	src/info/launch-metadata.h \
 	src/plugin/launch-plugin.h \
 	src/plugin/launch-plugin-runtime.h \
@@ -432,7 +442,8 @@ XVFB_RUN   ?= xvfb-run
 SHOT_SIZE  ?= 1600x1000
 SHOT_HOME   = $(abspath $(OUTDIR)/screenshot-home)
 SHOT_ENV    = env HOME=$(SHOT_HOME) XDG_CONFIG_HOME=$(SHOT_HOME)/.config XDG_DATA_HOME=$(SHOT_HOME)/.local/share \
-              XDG_CACHE_HOME=$(SHOT_HOME)/.cache XDG_STATE_HOME=$(SHOT_HOME)/.local/state LAUNCH_CONFIG= LAUNCH_C_CONFIG=
+              XDG_CACHE_HOME=$(SHOT_HOME)/.cache XDG_STATE_HOME=$(SHOT_HOME)/.local/state LAUNCH_CONFIG= LAUNCH_C_CONFIG= \
+              GOWL_SOCKET=$(SHOT_HOME)/no-gowl.sock
 SHOT_DIR   ?= docs/images
 
 .PHONY: demo-library  ## Build a scratch demo library under build/ (used by screenshots)
@@ -464,6 +475,7 @@ screenshots: demo-library
 	$(call shoot,profile-editor,profile-editor,catppuccin-mocha)
 	$(call shoot,lql,lql,catppuccin-mocha)
 	$(call shoot,couch,couch,catppuccin-mocha)
+	$(call shoot,saves,saves,catppuccin-mocha)
 	$(call shoot,theme-nord,grid,nord)
 	$(call shoot,theme-gruvbox,grid,gruvbox-dark)
 	$(call shoot,theme-latte,grid,catppuccin-latte)
@@ -476,7 +488,7 @@ screenshots: demo-library
 gui-smoke: demo-library
 	@mkdir -p $(OUTDIR)/gui-smoke
 	@$(MAKE) --no-print-directory SHOT_DIR=$(OUTDIR)/gui-smoke screenshots-only
-	@for f in grid detail list whichkey minibuffer prefs profile-editor lql couch; do \
+	@for f in grid detail list whichkey minibuffer prefs profile-editor lql couch saves; do \
 		p="$(OUTDIR)/gui-smoke/$$f.png"; \
 		test -s "$$p" || { echo "gui-smoke: $$p was not written" >&2; exit 1; }; \
 		head -c 8 "$$p" | od -An -tx1 | grep -q '89 50 4e 47' || { echo "gui-smoke: $$p is not a PNG" >&2; exit 1; }; \
@@ -494,6 +506,7 @@ screenshots-only:
 	$(call shoot,profile-editor,profile-editor,catppuccin-mocha)
 	$(call shoot,lql,lql,catppuccin-mocha)
 	$(call shoot,couch,couch,catppuccin-mocha)
+	$(call shoot,saves,saves,catppuccin-mocha)
 
 .PHONY: version  ## Print the version from config.mk
 version:
@@ -533,6 +546,9 @@ install: all
 	install -D -m 0644 data/icons/hicolor/scalable/apps/org.librelaunch.Launcher.svg \
 		$(DESTDIR)$(DATADIR)/icons/hicolor/scalable/apps/org.librelaunch.Launcher.svg
 	sed 's|@BINDIR@|$(BINDIR)|g' data/systemd/librelaunch.service > $(DESTDIR)$(SYSTEMD_USER_DIR)/librelaunch.service
+	sed 's|@BINDIR@|$(BINDIR)|g' data/systemd/librelaunch-saves.service \
+		> $(DESTDIR)$(SYSTEMD_USER_DIR)/librelaunch-saves.service
+	install -m 0644 data/systemd/librelaunch-saves.timer $(DESTDIR)$(SYSTEMD_USER_DIR)/
 	if [ -f $(TYPELIB_FILE) ]; then install -d $(DESTDIR)$(GIRDIR) $(DESTDIR)$(TYPELIBDIR); \
 		install -m 0644 $(GIR_FILE) $(DESTDIR)$(GIRDIR)/; install -m 0644 $(TYPELIB_FILE) $(DESTDIR)$(TYPELIBDIR)/; fi
 
@@ -540,6 +556,7 @@ install: all
 uninstall:
 	rm -f $(DESTDIR)$(BINDIR)/librelaunch $(DESTDIR)$(BINDIR)/librelaunchctl
 	rm -f $(DESTDIR)$(MANDIR)/man1/librelaunchctl.1 $(DESTDIR)$(SYSTEMD_USER_DIR)/librelaunch.service
+	rm -f $(DESTDIR)$(SYSTEMD_USER_DIR)/librelaunch-saves.service $(DESTDIR)$(SYSTEMD_USER_DIR)/librelaunch-saves.timer
 	rm -f $(DESTDIR)$(DATADIR)/applications/org.librelaunch.Launcher.desktop
 	rm -f $(DESTDIR)$(DATADIR)/emacs/site-lisp/librelaunch.el
 	rm -f $(DESTDIR)$(DATADIR)/icons/hicolor/scalable/apps/org.librelaunch.Launcher.svg

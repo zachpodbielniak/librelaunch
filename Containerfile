@@ -5,7 +5,7 @@ FROM registry.fedoraproject.org/fedora:44
 
 RUN dnf -y install \
         gcc make pkgconf-pkg-config git \
-        glib2-devel gtk4-devel libadwaita-devel json-glib-devel libsoup3-devel \
+        glib2-devel gtk4-devel libadwaita-devel json-glib-devel libsoup3-devel libarchive-devel \
         sqlite-devel libyaml-devel luajit-devel gobject-introspection-devel \
         libsecret-devel libffi-devel \
         python3-gobject squashfs-tools icoutils xorg-x11-server-Xvfb \

@@ -406,6 +406,40 @@ launch_library_normalize_title(
 	const gchar *title
 );
 
+/* -- save-game backups -- */
+
+gboolean
+launch_library_add_save_backup(
+	LaunchLibrary     *self,
+	LaunchSaveBackup  *backup,
+	GError           **error
+);
+
+GPtrArray *
+launch_library_list_save_backups(
+	LaunchLibrary *self,
+	const gchar   *item_id
+);
+
+LaunchSaveBackup *
+launch_library_get_save_backup(
+	LaunchLibrary *self,
+	gint64         id
+);
+
+GHashTable *
+launch_library_get_metadata_column(
+	LaunchLibrary *self,
+	const gchar   *key
+);
+
+gboolean
+launch_library_remove_save_backup(
+	LaunchLibrary  *self,
+	gint64          id,
+	GError        **error
+);
+
 G_END_DECLS
 
 #endif /* LAUNCH_LIBRARY_H */
