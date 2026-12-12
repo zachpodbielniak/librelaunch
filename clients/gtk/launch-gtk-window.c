@@ -342,6 +342,16 @@ n_visible(
 	return g_list_model_get_n_items(G_LIST_MODEL(self->selection));
 }
 
+/* whether the list (not the grid) is on show: the view stack holds each
+ * view's scrolled window, so ask it by name, never compare the child with
+ * self->list */
+static gboolean
+showing_list(
+	LaunchGtkWindow *self
+){
+	return g_strcmp0(gtk_stack_get_visible_child_name(self->views), "list") == 0;
+}
+
 /* selects @position and keeps it in view */
 static void
 select_position(
@@ -354,7 +364,7 @@ select_position(
 		return;
 	position = MIN(position, n_visible(self) - 1);
 	gtk_single_selection_set_selected(self->selection, position);
-	if (gtk_stack_get_visible_child(self->views) == GTK_WIDGET(self->list))
+	if (showing_list(self))
 		gtk_list_view_scroll_to(self->list, position, GTK_LIST_SCROLL_FOCUS, NULL);
 	else
 		gtk_grid_view_scroll_to(self->grid, position, GTK_LIST_SCROLL_FOCUS, NULL);
@@ -420,7 +430,7 @@ grid_columns(
 ){
 	gint width;
 
-	if (gtk_stack_get_visible_child(self->views) == GTK_WIDGET(self->list))
+	if (showing_list(self))
 		return 1;
 	width = gtk_widget_get_width(GTK_WIDGET(self->grid)) - 36;
 	return (guint)MAX(1, width / (self->card_size + 20));
@@ -1234,10 +1244,12 @@ COMMAND(cmd_play_episode)
 COMMAND(cmd_toggle_view)
 {
 	LaunchGtkWindow *self = WINDOW(user_data);
-	gboolean list = gtk_stack_get_visible_child(self->views) != GTK_WIDGET(self->list);
+	/* from the setting, not the stack: the stack shows "empty" when no
+	 * item matches, and holds scrolled windows, not the views themselves */
+	gboolean to_list = g_strcmp0(self->config->ui.view, "list") != 0;
 
 	(void)argument;
-	return launch_config_set_string(self->config, "ui.view", list ? "list" : "grid", error);
+	return launch_config_set_string(self->config, "ui.view", to_list ? "list" : "grid", error);
 }
 
 /* the media library on view: in or out of All items */
@@ -3403,6 +3415,19 @@ launch_gtk_window_set_search(
 ){
 	g_return_if_fail(LAUNCH_IS_GTK_WINDOW(self));
 	gtk_editable_set_text(GTK_EDITABLE(self->search), text);
+}
+
+/*
+ * launch_gtk_window_get_layout:
+ *
+ * The view on show: "grid", "list" or "empty" (for screenshot checks).
+ */
+const gchar *
+launch_gtk_window_get_layout(
+	LaunchGtkWindow *self
+){
+	g_return_val_if_fail(LAUNCH_IS_GTK_WINDOW(self), NULL);
+	return gtk_stack_get_visible_child_name(self->views);
 }
 
 LaunchApp *

@@ -16,6 +16,7 @@
  */
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "clients.h"
 #include "launch-gtk-private.h"
@@ -154,6 +155,33 @@ first_of_kind(
 	return NULL;
 }
 
+/*
+ * the "toggle-view" page checks the layout button both ways: from the
+ * list to the grid (once broken) and back; a wrong result fails the run,
+ * and with it `make gui-smoke`
+ */
+static void
+check_toggle_view(
+	LaunchGtkWindow *window
+){
+	LaunchConfig *config = launch_app_get_config(launch_gtk_window_get_app(window));
+	static const gchar * const steps[] = { "grid", "list", "grid" };
+	guint i;
+
+	launch_config_set_string(config, "ui.view", "list", NULL);
+	for (i = 0; i < G_N_ELEMENTS(steps); i++)
+	{
+		launch_gtk_window_run_command(window, "toggle-view");
+		if (g_strcmp0(config->ui.view, steps[i]) != 0 ||
+		    g_strcmp0(launch_gtk_window_get_layout(window), steps[i]) != 0)
+		{
+			g_printerr("toggle-view: step %u shows %s (ui.view %s), not %s\n", i + 1,
+			           launch_gtk_window_get_layout(window), config->ui.view, steps[i]);
+			exit(1);
+		}
+	}
+}
+
 /* puts the window into the requested state, then renders a moment later */
 static gboolean
 shot_prepare(
@@ -209,6 +237,8 @@ shot_prepare(
 			launch_gtk_window_run_command(window, "media-servers");
 		else if (g_strcmp0(shot->page, "continue") == 0)
 			launch_gtk_window_run_command(window, "show-continue");
+		else if (g_strcmp0(shot->page, "toggle-view") == 0)
+			check_toggle_view(window);
 		else if (g_strcmp0(shot->page, "media-libraries") == 0)
 		{
 			/* a server's library tree, its music kept out of All items */
