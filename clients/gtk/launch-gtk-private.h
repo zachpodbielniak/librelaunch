@@ -98,6 +98,11 @@ launch_gtk_window_get_app(
 	LaunchGtkWindow *self
 );
 
+const gchar *
+launch_gtk_window_get_layout(
+	LaunchGtkWindow *self
+);
+
 LaunchItem *
 launch_gtk_window_get_selected(
 	LaunchGtkWindow *self
