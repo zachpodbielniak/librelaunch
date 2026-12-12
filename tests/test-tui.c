@@ -95,6 +95,17 @@ line_with(
 	return NULL;
 }
 
+/* whether a line of the frame holds @text */
+static gboolean
+has_line(
+	const gchar *frame,
+	const gchar *text
+){
+	g_autofree gchar *found = line_with(frame, text);
+
+	return found != NULL;
+}
+
 /* whether the row of @title is the selected one */
 static gboolean
 selected(
@@ -130,12 +141,12 @@ test_frame(void)
 	header = line_with(frame, "librelaunch ·");
 	g_assert_nonnull(header);
 	g_assert_nonnull(strstr(header, "Library · 3 items"));
-	g_assert_nonnull(line_with(frame, "TITLE"));
+	g_assert_true(has_line(frame, "TITLE"));
 	g_assert_true(selected(frame, "Echo Tool"));
-	g_assert_nonnull(line_with(frame, "#cozy"));
-	g_assert_nonnull(line_with(frame, "RET launch"));
+	g_assert_true(has_line(frame, "#cozy"));
+	g_assert_true(has_line(frame, "RET launch"));
 	/* the detail shows the command, with the home directory as ~ */
-	g_assert_nonnull(line_with(frame, "$ /bin/echo"));
+	g_assert_true(has_line(frame, "$ /bin/echo"));
 }
 
 /* doom keys: j, G, g g */
@@ -172,17 +183,17 @@ test_search(void)
 	if (!setup())
 		return;
 	fuzzy = tui("/tide", NULL);
-	g_assert_nonnull(line_with(fuzzy, "1 item"));
+	g_assert_true(has_line(fuzzy, "1 item"));
 	g_assert_true(selected(fuzzy, "Tide Runner"));
-	g_assert_nonnull(line_with(fuzzy, "/tide█"));
+	g_assert_true(has_line(fuzzy, "/tide█"));
 	none = tui("/zzzz", NULL);
-	g_assert_nonnull(line_with(none, "nothing here"));
+	g_assert_true(has_line(none, "nothing here"));
 	lql = tui("/| filter kind == \"tool\"\r", NULL);
-	g_assert_nonnull(line_with(lql, "1 item"));
+	g_assert_true(has_line(lql, "1 item"));
 	g_assert_true(selected(lql, "Echo Tool"));
 	/* a query that does not parse says why */
 	bad = tui("/| filter ==", NULL);
-	g_assert_nonnull(line_with(bad, "LQL:"));
+	g_assert_true(has_line(bad, "LQL:"));
 }
 
 /* M-x runs a command through the minibuffer; t tags */
@@ -197,18 +208,18 @@ test_minibuffer(void)
 	if (!setup())
 		return;
 	open = tui(":toggle-fav", NULL);
-	g_assert_nonnull(line_with(open, "M-x toggle-fav█"));
-	g_assert_nonnull(line_with(open, "› toggle-favorite"));
+	g_assert_true(has_line(open, "M-x toggle-fav█"));
+	g_assert_true(has_line(open, "› toggle-favorite"));
 
 	/* on Quiet Hills (second), mark it a favourite */
 	ran = tui("j:toggle-favorite\r", NULL);
-	g_assert_nonnull(line_with(ran, "★ Quiet Hills"));
+	g_assert_true(has_line(ran, "★ Quiet Hills"));
 	json = cli("show", "Quiet Hills", "--format=json", NULL);
 	g_assert_nonnull(strstr(json, "\"favorite\" : true"));
 
 	/* t asks for a tag; a new one is added */
 	tagged = tui("Gtspeedrun\r", NULL);
-	g_assert_nonnull(line_with(tagged, "#speedrun"));
+	g_assert_true(has_line(tagged, "#speedrun"));
 }
 
 /* SPC waits for more and says what follows (which-key) */
@@ -220,8 +231,8 @@ test_which_key(void)
 	if (!setup())
 		return;
 	frame = tui(" ", NULL);
-	g_assert_nonnull(line_with(frame, "+launch"));
-	g_assert_nonnull(line_with(frame, " SPC-"));
+	g_assert_true(has_line(frame, "+launch"));
+	g_assert_true(has_line(frame, " SPC-"));
 }
 
 /* a mouse click selects a row; the page opens with o */
@@ -238,11 +249,11 @@ test_mouse_and_page(void)
 	clicked = tui("\033[<0;10;4M", NULL);
 	g_assert_true(selected(clicked, "Quiet Hills"));
 	page = tui("jo", NULL);
-	g_assert_nonnull(line_with(page, "Profiles"));
-	g_assert_nonnull(line_with(page, "Recent sessions"));
+	g_assert_true(has_line(page, "Profiles"));
+	g_assert_true(has_line(page, "Recent sessions"));
 	help = tui("?", NULL);
-	g_assert_nonnull(line_with(help, "launch-item"));
-	g_assert_nonnull(line_with(help, "describe-bindings"));
+	g_assert_true(has_line(help, "launch-item"));
+	g_assert_true(has_line(help, "describe-bindings"));
 }
 
 /* the emacs profile: C-n moves, a letter starts a search, M-x reads a command */
@@ -260,10 +271,10 @@ test_emacs_profile(void)
 	moved = tui("\016", config);
 	g_assert_true(selected(moved, "Quiet Hills"));
 	typed = tui("qui", config);
-	g_assert_nonnull(line_with(typed, "/qui█"));
-	g_assert_nonnull(line_with(typed, "1 item"));
+	g_assert_true(has_line(typed, "/qui█"));
+	g_assert_true(has_line(typed, "1 item"));
 	mx = tui("\033xfind", config);
-	g_assert_nonnull(line_with(mx, "M-x find█"));
+	g_assert_true(has_line(mx, "M-x find█"));
 }
 
 /* without a terminal and a snapshot it refuses */
