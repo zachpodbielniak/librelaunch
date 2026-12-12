@@ -208,6 +208,21 @@ test_steam(
 	g_autofree gchar *vdf_path = g_build_filename(root, "steamapps", "libraryfolders.vdf", NULL);
 	g_autofree gchar *cover = g_build_filename(root, "appcache", "librarycache", "620", "library_600x900.jpg", NULL);
 	g_autofree gchar *hero = g_build_filename(root, "appcache", "librarycache", "620", "library_hero.jpg", NULL);
+	/* newer clients: one folder per image (ID/HASH/NAME), and a portrait
+	 * capsule named library_capsule.jpg for some games */
+	g_autofree gchar *hashed_cover = g_build_filename(root, "appcache", "librarycache", "1284210",
+	                                                  "2f668681f454e467084672ccaf295212ccd09c8c",
+	                                                  "library_600x900.jpg", NULL);
+	g_autofree gchar *capsule = g_build_filename(root, "appcache", "librarycache", "3393110",
+	                                             "145d58f9f8ffa48e6333b1dc3dd2ad7e9bf2b2b4", "library_capsule.jpg",
+	                                             NULL);
+	g_autofree gchar *wide = g_build_filename(root, "appcache", "librarycache", "3393110",
+	                                          "9158481de1a45f3c05fa7f65a3446ac50f2a58e0", "library_header.jpg", NULL);
+	g_autofree gchar *logo = g_build_filename(root, "appcache", "librarycache", "3393110",
+	                                          "a2c34c7d49be382cab02328b5a416da30c47dd8f", "logo.png", NULL);
+	g_autoptr(LaunchArtwork) hashed_art = NULL;
+	g_autoptr(LaunchArtwork) capsule_art = NULL;
+	g_autoptr(LaunchArtwork) logo_art = NULL;
 	g_autofree gchar *line = NULL;
 	g_autofree gchar *match = NULL;
 	g_autoptr(LaunchArtwork) art = NULL;
@@ -223,11 +238,18 @@ test_steam(
 	write_manifest(root, "1493710", "Proton Experimental", "4");     /* a tool */
 	write_manifest(root, "400", "Portal", "2");                       /* not installed */
 	write_manifest(second, "70", "Half-Life", "4");                   /* the second library */
+	write_manifest(root, "1284210", "Guild Wars 2", "4");
+	write_manifest(root, "3393110", "AION 2", "4");
+	write_manifest(root, "4690330", "Legacy Steam Runtime", "4");     /* a tool */
 	write_file(cover, "jpg", FALSE);
 	write_file(hero, "jpg", FALSE);
+	write_file(hashed_cover, "jpg", FALSE);
+	write_file(capsule, "jpg", FALSE);
+	write_file(wide, "jpg", FALSE);
+	write_file(logo, "png", FALSE);
 	g_assert_true(launch_config_set_string(f->config, "providers.steam.root", root, &error));
 
-	g_assert_cmpuint(scan(f, LAUNCH_PROVIDER_STEAM), ==, 2);
+	g_assert_cmpuint(scan(f, LAUNCH_PROVIDER_STEAM), ==, 4);
 	portal = find(f, LAUNCH_PROVIDER_STEAM, "620");
 	find(f, LAUNCH_PROVIDER_STEAM, "70");
 	g_assert_null(launch_library_find_item(f->library, LAUNCH_PROVIDER_STEAM, "1493710"));
@@ -236,6 +258,20 @@ test_steam(
 	art = launch_library_get_artwork(f->library, launch_item_get_id(portal), LAUNCH_ARTWORK_COVER);
 	g_assert_nonnull(art);
 	g_assert_cmpstr(art->path, ==, cover);
+	g_assert_null(launch_library_find_item(f->library, LAUNCH_PROVIDER_STEAM, "4690330"));
+	/* the hashed layout; the portrait capsule before the wide header; a logo */
+	hashed_art = launch_library_get_artwork(f->library, launch_item_get_id(find(f, LAUNCH_PROVIDER_STEAM, "1284210")),
+	                                        LAUNCH_ARTWORK_COVER);
+	g_assert_nonnull(hashed_art);
+	g_assert_cmpstr(hashed_art->path, ==, hashed_cover);
+	capsule_art = launch_library_get_artwork(f->library, launch_item_get_id(find(f, LAUNCH_PROVIDER_STEAM, "3393110")),
+	                                         LAUNCH_ARTWORK_COVER);
+	g_assert_nonnull(capsule_art);
+	g_assert_cmpstr(capsule_art->path, ==, capsule);
+	logo_art = launch_library_get_artwork(f->library, launch_item_get_id(find(f, LAUNCH_PROVIDER_STEAM, "3393110")),
+	                                      LAUNCH_ARTWORK_LOGO);
+	g_assert_nonnull(logo_art);
+	g_assert_cmpstr(logo_art->path, ==, logo);
 
 	/* the flatpak's Steam launches it, and the session follows the reaper */
 	line = command_line(f, portal);
