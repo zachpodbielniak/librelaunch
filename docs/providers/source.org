@@ -1,0 +1,35 @@
+#+title: The source provider
+#+description: Programs built from a git URL or a local source tree, with per-profile build options
+
+The =source= provider runs programs you build from source. The reference is a git URL (cloned into the item's work directory) or a local source directory (built where it is):
+
+#+begin_src bash
+librelaunch add https://example.org/me/game.git --provider source --title Game
+librelaunch profile set Game default --provider-data 'recipe=meson binary=game'
+librelaunch build Game
+librelaunch launch Game
+librelaunch build Game --update          # git pull, then build
+#+end_src
+
+* Build options
+Each profile carries its build in its provider data (=--provider-data=), shell words of =KEY=VALUE=, so a "debug" and a "release" profile can build differently:
+
+| Key | Meaning |
+|-----+---------|
+| =recipe= | =make=, =cmake=, =meson=, =cargo= or =custom=; detected from =Cargo.toml=, =meson.build=, =CMakeLists.txt= or a Makefile when absent |
+| =binary= | the program to run (required): relative to the build directory for cmake and meson, to =BUILD/release= for cargo, to the source for make and custom; or absolute |
+| =options= | extra arguments for the configure or build step (=options='-Dbuildtype=debug'=) |
+| =build= | the custom recipe's shell command, run in the source with =$BUILD_DIR= set |
+
+| Recipe | Steps |
+|--------+-------|
+| =make= | =make -C SRC OPTIONS= |
+| =cmake= | =cmake -S SRC -B BUILD OPTIONS=, =cmake --build BUILD= |
+| =meson= | =meson setup BUILD SRC OPTIONS= (once), =meson compile -C BUILD= |
+| =cargo= | =cargo build --release --manifest-path SRC/Cargo.toml --target-dir BUILD OPTIONS= |
+| =custom= | =cd SRC && BUILD_DIR=BUILD sh -c BUILD= |
+
+* Directories
+=providers.source.build_dir= (default =$XDG_CACHE_HOME/librelaunch/builds=) =/ITEM-ID= holds =src/= (the clone), =build-PROFILE-ID/= and =build.log=. Builds never run on their own: =librelaunch build=, the =build= control method, or =launch_source_build_async()= from code. Launching an item that was not built yet fails with a message naming the build command.
+
+The build tools themselves (git, make, cmake, meson, cargo, compilers) are yours to install; on Immutablue put them in the image or a toolbox you build in.

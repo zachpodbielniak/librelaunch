@@ -10,7 +10,11 @@ A provider knows one way programs are installed and started. Every item stores i
 | =system= | installed applications | a desktop id (=org.gnome.Nautilus.desktop=) | yes | [[file:system.org][system]] |
 | =flatpak= | flatpak applications | =user:APP-ID= or =system:APP-ID= | yes | [[file:flatpak.org][flatpak]] |
 | =appimage= | AppImages in directories | the file's path | yes | [[file:appimage.org][appimage]] |
-| =source=, =steam=, =lutris=, =emulator=, =wine= | builds, game clients, ROMs, Windows programs | | | /(planned)/ |
+| =steam= | installed Steam games | the app id | yes | [[file:steam.org][steam]] |
+| =lutris= | games installed through Lutris | the Lutris game id | yes | [[file:lutris.org][lutris]] |
+| =emulator= | ROMs in per-system folders | =SYSTEM:PATH= | yes | [[file:emulator.org][emulator]] |
+| =wine= | Windows programs through a runner | the program's path | no | [[file:wine.org][wine]] |
+| =source= | programs built from source | a git URL or a local directory | no | [[file:source.org][source]] |
 
 Each has =providers.NAME.enabled= in the configuration. A disabled provider still launches the items it already has; it is only skipped by scans.
 
@@ -25,6 +29,7 @@ Each has =providers.NAME.enabled= in the configuration. A disabled provider stil
 | =is_available= | no | available |
 | =build_command= | to launch | =LAUNCH_ERROR_NOT_SUPPORTED= |
 | =resolve_icon= | no | none |
+| =get_external_match= | no | none: the session follows the launched process. Providers whose launcher hands the program to another process (Steam, Lutris) return text found in the program's command line; see [[file:../launching/sessions-and-tracking.org][sessions and tracking]] |
 
 =LaunchImporter= (=launch-importer.h=) has one method, =scan()=, which runs on a worker thread and returns =LaunchScanResult= values (reference, title, kind, icon, description, and local cover or hero art the provider already has). The provider's configuration is the =LaunchConfig= passed to its constructor (=LaunchProvider:config=).
 

@@ -30,10 +30,10 @@ librelaunch is a library-first app and game launcher written in gnu89 C on GLib/
 - [[file:library/metadata.org][Metadata sources]], [[file:library/artwork.org][artwork cache]]. /(planned)/
 
 * Providers
-- [[file:providers/index.org][Providers]]: [[file:providers/path.org][path]], [[file:providers/system.org][system]], [[file:providers/flatpak.org][flatpak]], [[file:providers/appimage.org][appimage]], and [[file:providers/writing-a-provider.org][writing your own]]; source, steam, lutris, emulator and wine are planned.
+- [[file:providers/index.org][Providers]]: [[file:providers/path.org][path]], [[file:providers/system.org][system]], [[file:providers/flatpak.org][flatpak]], [[file:providers/appimage.org][appimage]], [[file:providers/steam.org][steam]], [[file:providers/lutris.org][lutris]], [[file:providers/emulator.org][emulator]], [[file:providers/wine.org][wine]], [[file:providers/source.org][source]], and [[file:providers/writing-a-provider.org][writing your own]].
 
 * Launching
-- [[file:launching/profiles.org][Profiles]], [[file:launching/wrappers.org][wrappers and sandboxes]], [[file:launching/sessions-and-tracking.org][sessions and tracking]]; [[file:launching/runners.org][runners]] (wine, proton, umu) are planned.
+- [[file:launching/profiles.org][Profiles]], [[file:launching/wrappers.org][wrappers and sandboxes]], [[file:launching/sessions-and-tracking.org][sessions and tracking]] (including games Steam and Lutris start), [[file:launching/runners.org][runners]] (wine, proton, umu).
 
 * Clients
 - [[file:clients/cli.org][CLI and fzf]]: every verb, formats, exit status, fzf recipes.

@@ -36,6 +36,14 @@ LIB_SOURCES = \
 	src/provider/launch-provider-registry.c \
 	src/provider/launch-provider-desktop.c \
 	src/provider/launch-provider-appimage.c \
+	src/provider/launch-vdf.c \
+	src/provider/launch-provider-steam.c \
+	src/provider/launch-provider-lutris.c \
+	src/provider/launch-provider-emulator.c \
+	src/provider/launch-provider-wine.c \
+	src/provider/launch-provider-source.c \
+	src/launch/launch-process.c \
+	src/launch/launch-runner.c \
 	src/core/launch-service.c \
 	src/lql/launch-query.c \
 	src/keys/launch-keymap.c \
@@ -67,6 +75,9 @@ PUBLIC_HEADERS = \
 	src/interfaces/launch-importer.h \
 	src/provider/launch-provider.h \
 	src/provider/launch-provider-registry.h \
+	src/provider/launch-vdf.h \
+	src/launch/launch-process.h \
+	src/launch/launch-runner.h \
 	src/provider/launch-builtin-providers.h \
 	src/core/launch-service.h \
 	src/lql/launch-query.h \

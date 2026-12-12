@@ -22,12 +22,15 @@ Item arguments accept an id, an id prefix of 8+ characters, or a title (case-ins
 | =note ITEM TEXT= | adds a note (=-= reads stdin); =--remove ID= |
 | =link ITEM URL= | adds a related link (=--label=, =--kind=); =--remove ID= |
 | =meta ITEM [KEY [VALUE]]= | lists, reads, sets or (empty value) removes metadata |
-| =profile ACTION ITEM [NAME]= | =list=, =add=, =set=, =default=, =remove=; options =--command=, =--arg=, =--env=, =--wrapper= (repeat), =--cwd=, =--sandbox=, =--gpu=, =--runner=, =--via=, =--pre=, =--post=, =--clear-*= |
+| =profile ACTION ITEM [NAME]= | =list=, =add=, =set=, =default=, =remove=; options =--command=, =--arg=, =--env=, =--wrapper= (repeat), =--cwd=, =--sandbox=, =--gpu=, =--runner=, =--provider-data= (source build options), =--via=, =--pre=, =--post=, =--clear-*= |
 | =sessions [ITEM]= | launch history (=--limit=) |
 | =query LQL= | LQL over the library (see [[file:../library/lql.org][LQL]]) |
 | =collection ACTION ...= | =list=, =create NAME [--query LQL]=, =items NAME=, =add NAME ITEM...=, =drop NAME ITEM...=, =delete NAME= |
 | =export [FILE]= / =import FILE= | the library as YAML; import merges and never deletes |
 | =providers= | providers, whether enabled and available |
+| =runners= | Wine, Proton and umu runners found (what =profile --runner= can name), see [[file:../launching/runners.org][runners]] |
+| =systems= | the emulator provider's systems, see [[file:../providers/emulator.org][emulator]] |
+| =build ITEM= | clones (git) and builds a source item with its profile's options (=-p PROFILE=, =--update= pulls first), see [[file:../providers/source.org][source]] |
 
 * Output formats
 =--format= takes =table= (the default on a terminal), =tsv= (the default in a pipe), =csv=, =json=, =yaml=, and for item lists =fzf=. Item TSV columns are id, title, kind, provider, tags (comma-separated). The =fzf= format is =id<TAB>title<TAB>[provider]<TAB>#tag #tag=: hide the id with =--with-nth=2..= and get it back with =cut -f1=.

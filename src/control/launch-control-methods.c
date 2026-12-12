@@ -1034,6 +1034,126 @@ m_library_export(
 	launch_control_invocation_return_value(inv, json_node_init_string(json_node_alloc(), text));
 }
 
+/* runners.list: Wine, Proton and umu builds found */
+static void
+m_runners_list(
+	LaunchControlServer     *server,
+	LaunchControlInvocation *inv,
+	gpointer                 user_data
+){
+	g_autoptr(GPtrArray) runners = launch_runner_list(CONFIG(server));
+	JsonArray *array = json_array_new();
+	guint i;
+
+	(void)user_data;
+	for (i = 0; i < runners->len; i++)
+	{
+		LaunchRunner *runner = g_ptr_array_index(runners, i);
+		JsonObject *object = json_object_new();
+
+		json_object_set_string_member(object, "id", runner->id);
+		json_object_set_string_member(object, "kind", launch_enum_to_nick(LAUNCH_TYPE_RUNNER_KIND, runner->kind));
+		json_object_set_string_member(object, "name", runner->name);
+		json_object_set_string_member(object, "path", runner->path);
+		json_array_add_object_element(array, object);
+	}
+	launch_control_invocation_return_value(inv, take_array(array));
+}
+
+/* systems.list: the emulator provider's systems */
+static void
+m_systems_list(
+	LaunchControlServer     *server,
+	LaunchControlInvocation *inv,
+	gpointer                 user_data
+){
+	g_auto(GStrv) systems = launch_emulator_list_systems(CONFIG(server));
+	JsonArray *array = json_array_new();
+	guint i;
+
+	(void)user_data;
+	for (i = 0; systems[i] != NULL; i++)
+		json_array_add_string_element(array, systems[i]);
+	launch_control_invocation_return_value(inv, take_array(array));
+}
+
+typedef struct
+{
+	LaunchControlServer     *server;
+	LaunchControlInvocation *inv;
+	gchar                   *item_id;
+} BuildCall;
+
+static void
+on_built(
+	GObject      *source,
+	GAsyncResult *result,
+	gpointer      user_data
+){
+	BuildCall *call = user_data;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *log_path = NULL;
+	JsonObject *object;
+	JsonNode *node;
+
+	(void)source;
+	object = json_object_new();
+	json_object_set_string_member(object, "item_id", call->item_id);
+	if (!launch_source_build_finish(result, &log_path, &error))
+	{
+		json_object_set_boolean_member(object, "ok", FALSE);
+		launch_control_invocation_return_error(call->inv, error);
+	}
+	else
+	{
+		json_object_set_boolean_member(object, "ok", TRUE);
+		json_object_set_string_member(object, "log", log_path);
+		node = json_node_new(JSON_NODE_OBJECT);
+		json_node_set_object(node, object);
+		launch_control_invocation_return_value(call->inv, node);
+	}
+	json_object_set_string_member(object, "log", log_path);
+	node = json_node_new(JSON_NODE_OBJECT);
+	json_node_take_object(node, object);
+	launch_control_server_emit_event(call->server, "build", "finished", node);
+	g_object_unref(call->inv);
+	g_object_unref(call->server);
+	g_free(call->item_id);
+	g_free(call);
+}
+
+/* build {item, profile, update}: answers when the build finished */
+static void
+m_build(
+	LaunchControlServer     *server,
+	LaunchControlInvocation *inv,
+	gpointer                 user_data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LaunchProfile) profile = NULL;
+	LaunchItem *item;
+	BuildCall *call;
+
+	(void)user_data;
+	item = param_item(server, inv);
+	if (item == NULL)
+		return;
+	profile = launch_library_find_profile(LIBRARY(server), launch_item_get_id(item),
+	                                      launch_control_invocation_get_string(inv, "profile", FALSE, NULL), &error);
+	if (profile == NULL)
+	{
+		launch_control_invocation_return_error(inv, error);
+		return;
+	}
+	call = g_new0(BuildCall, 1);
+	call->server = g_object_ref(server);
+	call->inv = g_object_ref(inv);
+	call->item_id = g_strdup(launch_item_get_id(item));
+	launch_control_server_emit_event(server, "build", "started", launch_item_to_json(item));
+	launch_source_build_async(CONFIG(server), item, profile, launch_control_invocation_get_bool(inv, "update", FALSE),
+	                          NULL, on_built, call);
+}
+
 /* -- registration ----------------------------------------------------------- */
 
 void
@@ -1082,6 +1202,9 @@ launch_control_methods_register(
 		{ "config.get", "An option's value: {key}; every option without key", m_config_get, NULL },
 		{ "config.set", "Set and save an option: {key, value, confirm}", m_config_set, NULL },
 		{ "library.export", "The whole library as YAML", m_library_export, NULL },
+		{ "runners.list", "Wine, Proton and umu runners found", m_runners_list, NULL },
+		{ "systems.list", "Emulator systems", m_systems_list, NULL },
+		{ "build", "Build a source item: {item, profile, update}; answers when done", m_build, NULL },
 	};
 	guint i;
 

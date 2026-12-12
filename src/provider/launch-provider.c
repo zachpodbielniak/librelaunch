@@ -245,6 +245,28 @@ launch_provider_build_command(
 }
 
 /**
+ * launch_provider_get_external_match:
+ * @self: a #LaunchProvider
+ * @item: an item of this provider
+ *
+ * Returns: (transfer full) (nullable): text the command line of @item's
+ *   processes contains when the provider launches it indirectly, or %NULL
+ */
+gchar *
+launch_provider_get_external_match(
+	LaunchProvider *self,
+	LaunchItem     *item
+){
+	LaunchProviderClass *klass;
+
+	g_return_val_if_fail(LAUNCH_IS_PROVIDER(self), NULL);
+	klass = LAUNCH_PROVIDER_GET_CLASS(self);
+	if (klass->get_external_match == NULL)
+		return NULL;
+	return klass->get_external_match(self, item);
+}
+
+/**
  * launch_provider_resolve_icon:
  * @self: a #LaunchProvider
  * @item: an item of this provider

@@ -145,7 +145,7 @@ launch_provider_registry_add_builtins(
 	LaunchProviderRegistry *self,
 	LaunchConfig           *config
 ){
-	LaunchProvider *builtins[4];
+	LaunchProvider *builtins[9];
 	guint i;
 
 	g_return_if_fail(LAUNCH_IS_PROVIDER_REGISTRY(self));
@@ -154,6 +154,11 @@ launch_provider_registry_add_builtins(
 	builtins[1] = launch_system_provider_new(config);
 	builtins[2] = launch_flatpak_provider_new(config);
 	builtins[3] = launch_appimage_provider_new(config);
+	builtins[4] = launch_steam_provider_new(config);
+	builtins[5] = launch_lutris_provider_new(config);
+	builtins[6] = launch_emulator_provider_new(config);
+	builtins[7] = launch_wine_provider_new(config);
+	builtins[8] = launch_source_provider_new(config);
 	for (i = 0; i < G_N_ELEMENTS(builtins); i++)
 	{
 		launch_provider_registry_register(self, builtins[i], NULL);

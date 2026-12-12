@@ -30,6 +30,8 @@ struct _LaunchSession
 	gint                exit_status;
 	LaunchSessionState  state;
 	guint               kill_timeout;       /* SIGKILL after a stop, if needed */
+	GArray             *external_pids;      /* gint: the program's processes when a
+	                                         * launcher (Steam) started it, or NULL */
 };
 
 LaunchSession *

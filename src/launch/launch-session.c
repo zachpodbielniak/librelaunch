@@ -64,6 +64,7 @@ launch_session_finalize(
 	g_free(self->profile_id);
 	g_free(self->scope);
 	g_free(self->log_path);
+	g_clear_pointer(&self->external_pids, g_array_unref);
 	g_free(self->post_exit);
 	G_OBJECT_CLASS(launch_session_parent_class)->finalize(object);
 }

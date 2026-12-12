@@ -60,6 +60,10 @@ G_DECLARE_DERIVABLE_TYPE(LaunchProvider, launch_provider, LAUNCH, PROVIDER, GObj
  *   launch
  * @resolve_icon: an icon name or image path for @item when it has none;
  *   optional, defaults to %NULL
+ * @get_external_match: for providers whose launcher hands the program to
+ *   another process (Steam, Lutris): text found in the command line of
+ *   the program's processes, so the session follows them instead of the
+ *   launcher; optional, defaults to %NULL (follow the launched process)
  *
  * A provider knows one way programs are installed and started: a desktop
  * entry, a flatpak, an AppImage, a Steam game.  Providers that also find
@@ -77,9 +81,10 @@ struct _LaunchProviderClass
 	LaunchCommand *            (*build_command)(LaunchProvider *self, LaunchItem *item, LaunchProfile *profile,
 	                                            GError **error);
 	gchar *                    (*resolve_icon)(LaunchProvider *self, LaunchItem *item);
+	gchar *                    (*get_external_match)(LaunchProvider *self, LaunchItem *item);
 
 	/*< private >*/
-	gpointer padding[10];
+	gpointer padding[9];
 };
 
 const gchar *
@@ -113,6 +118,12 @@ launch_provider_build_command(
 
 gchar *
 launch_provider_resolve_icon(
+	LaunchProvider *self,
+	LaunchItem     *item
+);
+
+gchar *
+launch_provider_get_external_match(
 	LaunchProvider *self,
 	LaunchItem     *item
 );

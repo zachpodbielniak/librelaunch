@@ -1,0 +1,24 @@
+#+title: Runners
+#+description: Wine, Proton and umu-launcher: running Windows programs with per-item prefixes
+
+A runner puts a Windows compatibility layer in front of a program. A profile names one with =--runner= (=launch_profile_set_runner()=); items of the [[file:../providers/wine.org][wine provider]] fall back to =providers.wine.default_runner=. =librelaunch runners= (or the =runners.list= control method) lists what this machine has.
+
+| Runner | Found | Command | Environment |
+|--------+-------+---------+-------------|
+| =wine= | =wine= in =$PATH= | =wine PROGRAM ARGS= | =WINEPREFIX= |
+| =wine:NAME= | =DIR/NAME/bin/wine= in =providers.wine.runner_dirs=, or =wine:/path/to/wine= | =.../bin/wine PROGRAM ARGS= | =WINEPREFIX= |
+| =proton:NAME= | =DIR/NAME/proton= in =runner_dirs=, Steam's =compatibilitytools.d= and every Steam library's =steamapps/common= (=Proton 9.0=, =GE-Proton9-20=), or a path | =PROTON run PROGRAM ARGS= | =STEAM_COMPAT_DATA_PATH= (the prefix), =STEAM_COMPAT_CLIENT_INSTALL_PATH= (Steam's root) |
+| =proton= | the newest Proton found | as above | as above |
+| =umu= | =umu-run= in =$PATH= | =umu-run PROGRAM ARGS= | =WINEPREFIX=, =GAMEID=umu-default= |
+| =umu:PROTON= | the same, with a Proton | as above | plus =PROTONPATH=: a Proton found as above, else the name for umu to download (=GE-Proton=) |
+
+Variables the profile sets itself win: =--env GAMEID=umu-1091500= gives umu-launcher a game's fixes, =--env WINEPREFIX=~/prefixes/shared= shares a prefix, =--env DXVK_HUD=fps= shows DXVK's HUD.
+
+* Prefixes
+Every item gets its own prefix, =providers.wine.prefixes= (default =$XDG_DATA_HOME/librelaunch/prefixes=) =/ITEM-ID=, created on the first launch (=launch_runner_get_prefix()=). Proton keeps its Wine prefix inside it in =pfx/=. Removing an item leaves its prefix alone (it holds saves): delete it yourself.
+
+* Where the runner goes
+Runners are step 3 of the [[file:../architecture/launch-pipeline.org][launch pipeline]]: after the program and the profile's arguments, before the GPU choice, wrappers and the sandbox, so =gamemode=, =mangohud= and =gamescope= wrap the runner as they should. A program without a working directory runs from its own directory.
+
+* The library API
+=src/launch/launch-runner.h=: =launch_runner_list()= (=LaunchRunner= boxed values: id, kind, name, path), =launch_runner_resolve()=, =launch_runner_get_prefix()= and =launch_runner_apply()=, which changes a =LaunchCommand= in place.

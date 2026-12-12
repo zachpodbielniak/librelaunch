@@ -24,7 +24,10 @@
  *    provider's; or, with a "via" item, that item's command plus this
  *    item's file (an emulator plus a ROM);
  * 2. the profile's extra arguments, environment and working directory;
- * 3. GPU selection (`dgpu`);
+ * 3. the runner for Windows programs (`wine`, `proton:NAME`, `umu`; the
+ *    wine provider's items default to `providers.wine.default_runner`),
+ *    with the item's own prefix;
+ * 3b. GPU selection (`dgpu`);
  * 4. wrappers, the first in the list outermost (`gamemode`, `mangohud`,
  *    `gamescope ...`, any prefix command);
  * 5. the sandbox (`nonet`, `firejail`, ...);
@@ -32,6 +35,11 @@
  *    the program replaces it;
  * 7. with systemd, `systemd-run --user --scope`, so the whole process tree
  *    is one unit that can be stopped and accounted.
+ *
+ * Providers that hand the program to another process (Steam, Lutris)
+ * give a pattern (launch_provider_get_external_match()); the session
+ * then follows the processes whose command line contains it, ending when
+ * the last one exits, rather than the launcher.
  */
 struct _LaunchService
 {
@@ -558,6 +566,7 @@ launch_service_build_command(
 	g_autoptr(LaunchProfile) fallback = NULL;
 	g_autoptr(LaunchCommand) command = NULL;
 	const gchar * const *wrappers;
+	const gchar *runner;
 	const gchar *pre;
 	guint i;
 
@@ -571,20 +580,20 @@ launch_service_build_command(
 	command = base_command(self, item, profile, 0, error);
 	if (command == NULL)
 		return NULL;
+
+	/* 3: the runner (Wine, Proton, umu): the profile's, or the default
+	 * for Windows programs */
+	runner = profile != NULL ? launch_profile_get_runner(profile) : "";
+	if (*runner == '\0' && g_strcmp0(launch_item_get_provider(item), LAUNCH_PROVIDER_WINE) == 0)
+		runner = self->config->providers.wine_default_runner != NULL ? self->config->providers.wine_default_runner : "wine";
+	if (*runner != '\0' && !launch_runner_apply(self->config, runner, item, command, error))
+		return NULL;
 	if (profile == NULL)
 		return g_steal_pointer(&command);
 
-	/* 3 */
+	/* 4 */
 	if (!apply_gpu(command, launch_profile_get_gpu(profile), error))
 		return NULL;
-
-	/* runners come with the wine provider */
-	if (*launch_profile_get_runner(profile) != '\0')
-	{
-		g_set_error(error, LAUNCH_ERROR, LAUNCH_ERROR_NOT_SUPPORTED, "runner \"%s\" is not available in this build",
-		            launch_profile_get_runner(profile));
-		return NULL;
-	}
 
 	/* 4: the first wrapper ends up outermost, so prepend from the last */
 	wrappers = launch_profile_get_wrappers(profile);
@@ -695,13 +704,122 @@ run_post_exit(
 		g_warning("post-exit command of %s: %s", launch_item_get_title(session->item), error->message);
 }
 
+/* how long the program of a launcher (Steam) may take to appear after the
+ * launcher itself exited, and how often its processes are looked for */
+#define EXTERNAL_GRACE_SECONDS (120)
+#define EXTERNAL_POLL_SECONDS  (2)
+
+/*
+ * One launch being followed.  It lives until both the launched process
+ * was reaped and the session finished; with an external pattern the
+ * session can finish first (the game exited, the Steam client it started
+ * keeps running) or last (Steam handed over and returned at once).
+ */
 typedef struct
 {
-	LaunchService *service;  /* weak: the service may go before the game */
-	LaunchSession *session;  /* strong */
+	LaunchService *service;          /* weak: the service may go before the game */
+	LaunchSession *session;          /* strong */
+	gchar         *pattern;          /* external match, or NULL */
+	guint          poll_id;
+	gboolean       launcher_done;
+	gint           launcher_status;
+	gint64         launcher_exit;    /* monotonic, µs */
+	gboolean       seen;             /* the program's processes appeared */
+	gboolean       finished;
 } WaitData;
 
-/* the process ended: record it, clean up, tell everyone */
+static void
+wait_data_maybe_free(
+	WaitData *data
+){
+	if (!data->launcher_done || !data->finished)
+		return;
+	if (data->service != NULL)
+		g_object_remove_weak_pointer(G_OBJECT(data->service), (gpointer *)&data->service);
+	g_free(data->pattern);
+	g_object_unref(data->session);
+	g_free(data);
+}
+
+/* the session ended: record it, clean up, tell everyone */
+static void
+finish_session(
+	WaitData *data,
+	gint      status
+){
+	if (data->finished)
+		return;
+	data->finished = TRUE;
+	if (data->poll_id != 0)
+	{
+		g_source_remove(data->poll_id);
+		data->poll_id = 0;
+	}
+	if (data->service != NULL)
+	{
+		LaunchService *self = data->service;
+		guint position;
+
+		if (data->session->id != 0)
+		{
+			g_autoptr(GError) end_error = NULL;
+
+			if (!launch_library_end_session(self->library, data->session->id, status, &end_error))
+				g_warning("cannot record the end of %s: %s", launch_item_get_title(data->session->item),
+				          end_error->message);
+		}
+		launch_session_mark_exited(data->session, status);
+		if (g_list_store_find(self->sessions, data->session, &position))
+			g_list_store_remove(self->sessions, position);
+		g_signal_emit(self, signals[SIGNAL_SESSION_ENDED], 0, data->session);
+	}
+	else
+		launch_session_mark_exited(data->session, status);
+	run_post_exit(data->session);
+}
+
+/* external tracking: are the program's processes there? */
+static gboolean
+on_external_poll(
+	gpointer user_data
+){
+	WaitData *data = user_data;
+	GArray *pids;
+
+	if (data->finished)
+	{
+		data->poll_id = 0;
+		return G_SOURCE_REMOVE;
+	}
+	pids = launch_process_find(data->pattern);
+	g_clear_pointer(&data->session->external_pids, g_array_unref);
+	data->session->external_pids = pids;
+	if (pids->len > 0)
+	{
+		data->seen = TRUE;
+		return G_SOURCE_CONTINUE;
+	}
+	if (data->seen)
+	{
+		/* the program was there and is gone: the game ended */
+		data->poll_id = 0;
+		finish_session(data, 0);
+		wait_data_maybe_free(data);
+		return G_SOURCE_REMOVE;
+	}
+	if (data->launcher_done &&
+	    g_get_monotonic_time() - data->launcher_exit > (gint64)EXTERNAL_GRACE_SECONDS * G_USEC_PER_SEC)
+	{
+		/* the launcher returned and nothing ever showed up */
+		data->poll_id = 0;
+		finish_session(data, data->launcher_status);
+		wait_data_maybe_free(data);
+		return G_SOURCE_REMOVE;
+	}
+	return G_SOURCE_CONTINUE;
+}
+
+/* the launched process ended */
 static void
 on_process_exited(
 	GObject      *source,
@@ -725,31 +843,14 @@ on_process_exited(
 	else
 		status = -1;
 
-	if (data->service != NULL)
-	{
-		LaunchService *self = data->service;
-		guint position;
-
-		if (data->session->id != 0)
-		{
-			g_autoptr(GError) end_error = NULL;
-
-			if (!launch_library_end_session(self->library, data->session->id, status, &end_error))
-				g_warning("cannot record the end of %s: %s", launch_item_get_title(data->session->item),
-				          end_error->message);
-		}
-		launch_session_mark_exited(data->session, status);
-		if (g_list_store_find(self->sessions, data->session, &position))
-			g_list_store_remove(self->sessions, position);
-		g_signal_emit(self, signals[SIGNAL_SESSION_ENDED], 0, data->session);
-		g_object_remove_weak_pointer(G_OBJECT(self), (gpointer *)&data->service);
-	}
-	else
-		launch_session_mark_exited(data->session, status);
-
-	run_post_exit(data->session);
-	g_object_unref(data->session);
-	g_free(data);
+	data->launcher_done = TRUE;
+	data->launcher_status = status;
+	data->launcher_exit = g_get_monotonic_time();
+	/* without external tracking, or when the launcher failed before the
+	 * program appeared, the launcher's end is the session's end */
+	if (data->poll_id == 0 || (status != 0 && !data->seen))
+		finish_session(data, status);
+	wait_data_maybe_free(data);
 }
 
 /**
@@ -870,6 +971,18 @@ launch_service_launch(
 	data->service = self;
 	g_object_add_weak_pointer(G_OBJECT(self), (gpointer *)&data->service);
 	data->session = g_object_ref(session);
+
+	/* a launcher that hands the program to another process (Steam): follow
+	 * the program's processes instead of the launcher */
+	if (self->config->launch.external_tracking)
+	{
+		LaunchProvider *provider = launch_provider_registry_lookup(self->providers, launch_item_get_provider(item));
+
+		if (provider != NULL && *launch_profile_get_command(chosen) == '\0')
+			data->pattern = launch_provider_get_external_match(provider, item);
+		if (data->pattern != NULL && *data->pattern != '\0')
+			data->poll_id = g_timeout_add_seconds(EXTERNAL_POLL_SECONDS, on_external_poll, data);
+	}
 	g_subprocess_wait_async(process, NULL, on_process_exited, data);
 	g_signal_emit(self, signals[SIGNAL_SESSION_STARTED], 0, session);
 	return session; /* the store keeps it alive */
@@ -882,6 +995,13 @@ signal_session(
 	gint            signum,
 	GError        **error
 ){
+	/* a game a launcher started: its own processes, not the launcher's
+	 * scope (which may hold the Steam client) */
+	if (session->external_pids != NULL && session->external_pids->len > 0)
+	{
+		launch_process_signal_all(session->external_pids, signum);
+		return TRUE;
+	}
 	if (session->scope != NULL)
 	{
 		g_autoptr(GSubprocess) kill = NULL;

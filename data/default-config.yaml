@@ -157,6 +157,10 @@ providers:
       - "~/.local/share/Steam/compatibilitytools.d"
       - "~/.local/share/lutris/runners/wine"
 
+    # Runner of Windows programs whose profile names none: wine, wine:NAME,
+    # proton, proton:NAME, umu or umu:PROTON (see `librelaunch runners`).
+    default_runner: wine
+
 # How things are started and tracked.
 launch:
   # Run each launch in its own systemd user scope (stop/kill the whole tree,
@@ -237,6 +241,29 @@ control:
 
   # An instance name; adds $XDG_RUNTIME_DIR/librelaunch/NAME.sock for librelaunchctl -i NAME.
   name: ""
+
+# Emulator systems for the emulator provider.
+emulation:
+  # Directories with one folder per system (snes, gba, psx, n64, ...); ROMs
+  # inside become items launched through that system's emulator.
+  rom_dirs:
+    - "~/ROMs"
+
+  # "SYSTEM = COMMAND" overrides or additions; {rom} is the ROM's path and
+  # {core:NAME} a RetroArch core: "snes = bsnes {rom}",
+  # "gba = retroarch -L {core:mgba} {rom}".  Optionally "SYSTEM [EXT,EXT] = ...".
+  systems: []
+
+  # Where RetroArch cores ({core:NAME}) are looked up.
+  cores_dirs:
+    - "~/.config/retroarch/cores"
+    - "~/.var/app/org.libretro.RetroArch/config/retroarch/cores"
+    - /usr/lib64/libretro
+    - /usr/lib/libretro
+
+  # The RetroArch command used by the built-in presets
+  # ("flatpak run org.libretro.RetroArch" for the flatpak).
+  retroarch: retroarch
 
 # Diagnostics.
 logging:
