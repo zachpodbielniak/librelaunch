@@ -52,6 +52,8 @@ typedef struct
 	gint        plex_busy;       /* 503s still to answer on /library/sections */
 	gint        plex_503s;
 	gint        unauthorized_images;
+	gboolean    hold_images;     /* image requests wait until released */
+	GCond       images_released;
 } Fakes;
 
 static Fakes fakes;
@@ -150,6 +152,15 @@ static void
 respond_image(
 	SoupServerMessage *msg
 ){
+	/* held: wait (bounded) until the test lets images through */
+	{
+		gint64 deadline = g_get_monotonic_time() + 10 * G_TIME_SPAN_SECOND;
+
+		g_mutex_lock(&fakes.lock);
+		while (fakes.hold_images && g_cond_wait_until(&fakes.images_released, &fakes.lock, deadline))
+			;
+		g_mutex_unlock(&fakes.lock);
+	}
 	/* the screenshot demo draws its own covers ($FAKE_MEDIA_NO_IMAGES) */
 	if (g_getenv("FAKE_MEDIA_NO_IMAGES") != NULL)
 	{
@@ -752,6 +763,8 @@ fakes_reset(
 	fakes.plex_busy = 0;
 	fakes.plex_503s = 0;
 	fakes.unauthorized_images = 0;
+	fakes.hold_images = FALSE;
+	g_cond_broadcast(&fakes.images_released);
 	g_mutex_unlock(&fakes.lock);
 }
 
@@ -761,6 +774,7 @@ fakes_start(
 	void
 ){
 	g_mutex_init(&fakes.lock);
+	g_cond_init(&fakes.images_released);
 	fakes.requests = g_ptr_array_new_with_free_func(g_free);
 	server_start();
 }

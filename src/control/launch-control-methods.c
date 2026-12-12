@@ -2759,6 +2759,26 @@ on_media_synced_event(
 	json_object_unref(object);
 }
 
+/* a step of a sync's background artwork */
+static void
+on_media_artwork_event(
+	LaunchMediaManager *media,
+	const gchar        *server_id,
+	guint               stored,
+	guint               remaining,
+	gpointer            user_data
+){
+	Events *events = user_data;
+	JsonObject *object = json_object_new();
+
+	(void)media;
+	json_object_set_string_member(object, "server", server_id);
+	json_object_set_int_member(object, "stored", stored);
+	json_object_set_int_member(object, "remaining", remaining);
+	launch_control_server_emit_event(events->server, "media", "artwork", json_node_init_object(json_node_alloc(), object));
+	json_object_unref(object);
+}
+
 static void
 on_media_progress(
 	LaunchMediaManager *media,
@@ -2873,6 +2893,7 @@ launch_control_events_connect(
 		LaunchMediaManager *media = MEDIA(server);
 
 		watch(events, media, g_signal_connect(media, "synced", G_CALLBACK(on_media_synced_event), events));
+		watch(events, media, g_signal_connect(media, "artwork-fetched", G_CALLBACK(on_media_artwork_event), events));
 		watch(events, media, g_signal_connect(media, "progress", G_CALLBACK(on_media_progress), events));
 		watch(events, media, g_signal_connect(media, "played", G_CALLBACK(on_media_played_event), events));
 		watch(events, media, g_signal_connect(media, "servers-changed", G_CALLBACK(on_media_servers_changed), events));

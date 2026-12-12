@@ -209,6 +209,11 @@ launch_media_manager_sync_finish(
 	GError             **error
 );
 
+gboolean
+launch_media_manager_is_fetching_artwork(
+	LaunchMediaManager *self
+);
+
 void
 launch_media_manager_set_scheduled(
 	LaunchMediaManager *self,
