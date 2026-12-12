@@ -30,6 +30,7 @@
 #include "provider/launch-provider-registry.h"
 #include "provider/launch-builtin-providers.h"
 #include "core/launch-service.h"
+#include "lql/launch-query.h"
 #include "core/launch-app.h"
 #include "frontend/launch-frontend.h"
 #include "frontend/launch-frontend-registry.h"

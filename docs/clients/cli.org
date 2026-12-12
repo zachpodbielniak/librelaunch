@@ -1,0 +1,58 @@
+#+title: The CLI
+#+description: librelaunch VERB: lists, launching, fzf, queries, editing
+
+The CLI is the =cli= frontend of the =librelaunch= binary. A known verb as the first argument selects it (=librelaunch list=); =librelaunch help= lists the verbs and =librelaunch VERB --help= shows a verb's options with examples. It reads and writes the same library as the GTK client (SQLite in WAL mode: both can run at once).
+
+Item arguments accept an id, an id prefix of 8+ characters, or a title (case-insensitive); an ambiguous title is an error listing the candidates.
+
+* Verbs
+| Verb | Does |
+|------+------|
+| =list= | items; =--kind=, =--provider=, =--tag=, =--collection=, =--favorites=, =--hidden=, =--sort= (title, last-played, added, playtime, rating), =--format= |
+| =search WORDS= | full-text search over titles, descriptions, tags and notes |
+| =show ITEM= | a card with profiles (and the command each runs), notes, links, metadata, recent sessions; =--command [-p PROFILE]= prints just the command; =--format=json/yaml= |
+| =launch ITEM= | runs it (=-p PROFILE=), stays until it exits so the session and playtime are recorded; =--detach=, =--dry-run= |
+| =pick= | fzf over the library (=--query LQL= to narrow), =librelaunch show= as the preview, launches the choice; =--print= prints the id instead |
+| =scan [PROVIDER]= | scans enabled providers, or the one named |
+| =add PROGRAM= | adds an item (=--title=, =--kind=, =--provider=) and prints its id |
+| =edit ITEM= | =--title=, =--sort-title=, =--kind=, =--icon=, =--description=, =--favorite= / =--no-favorite=, =--hide= / =--unhide=, =--rating=, =--status= |
+| =remove ITEM= | removes it and everything recorded about it; asks, or =--yes= |
+| =tag= / =untag ITEM TAG...= | tags |
+| =note ITEM TEXT= | adds a note (=-= reads stdin); =--remove ID= |
+| =link ITEM URL= | adds a related link (=--label=, =--kind=); =--remove ID= |
+| =meta ITEM [KEY [VALUE]]= | lists, reads, sets or (empty value) removes metadata |
+| =profile ACTION ITEM [NAME]= | =list=, =add=, =set=, =default=, =remove=; options =--command=, =--arg=, =--env=, =--wrapper= (repeat), =--cwd=, =--sandbox=, =--gpu=, =--runner=, =--via=, =--pre=, =--post=, =--clear-*= |
+| =sessions [ITEM]= | launch history (=--limit=) |
+| =query LQL= | LQL over the library (see [[file:../library/lql.org][LQL]]) |
+| =collection ACTION ...= | =list=, =create NAME [--query LQL]=, =items NAME=, =add NAME ITEM...=, =drop NAME ITEM...=, =delete NAME= |
+| =export [FILE]= / =import FILE= | the library as YAML; import merges and never deletes |
+| =providers= | providers, whether enabled and available |
+
+* Output formats
+=--format= takes =table= (the default on a terminal), =tsv= (the default in a pipe), =csv=, =json=, =yaml=, and for item lists =fzf=. Item TSV columns are id, title, kind, provider, tags (comma-separated). The =fzf= format is =id<TAB>title<TAB>[provider]<TAB>#tag #tag=: hide the id with =--with-nth=2..= and get it back with =cut -f1=.
+
+* Exit status
+| Status | Meaning |
+|--------+---------|
+| 0 | done |
+| 1 | an error (printed) |
+| 2 | usage: a bad option, a missing argument, an invalid value or query |
+| 3 | not found (an item, profile, collection; =search= with no hits; =pick= cancelled) |
+| 4 | conflict (an ambiguous title, a duplicate, a record changed elsewhere) |
+
+* fzf recipes
+#+begin_src bash
+# the built-in picker
+librelaunch pick
+
+# your own fzf options, then launch
+librelaunch list --format=fzf | fzf --delimiter='\t' --with-nth=2.. | cut -f1 | xargs -r librelaunch launch
+
+# only games, most recently played first, launched detached
+librelaunch pick --detach --query 'items | filter kind == "game" | sort last_played DESC'
+
+# pick a profile too
+id=$(librelaunch pick --print) && librelaunch launch "$id" -p "$(librelaunch profile list "$id" | cut -f1 | tr -d ' *' | fzf)"
+#+end_src
+
+A gowl or desktop keybinding running =librelaunch pick --detach= in a terminal, or =librelaunch --picker= (the GTK quick launcher, /planned/), makes a keyboard launcher.

@@ -1,0 +1,1565 @@
+/* launch-cli-verbs.c - the CLI's verbs
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Each verb parses its own options and calls the library or the service.
+ * Item arguments accept an id, an 8+ character id prefix, or a title.
+ */
+
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+#include <gio/gunixinputstream.h>
+#include "launch-cli-private.h"
+
+/* forward: the table at the bottom names every verb */
+extern const CliVerb launch_cli_verbs[];
+
+static const CliVerb *
+verb(
+	const gchar *name
+){
+	return cli_find_verb(name);
+}
+
+/* -- list / search ------------------------------------------------------------ */
+
+/* descending orders; ties keep the title order (g_list_store_sort is stable) */
+#define DESC(a, b) ((a) < (b) ? 1 : ((a) > (b) ? -1 : 0))
+
+static gint
+compare_last_played(
+	gconstpointer a,
+	gconstpointer b,
+	gpointer      data
+){
+	(void)data;
+	return DESC(launch_item_get_last_played((LaunchItem *)a), launch_item_get_last_played((LaunchItem *)b));
+}
+
+static gint
+compare_added(
+	gconstpointer a,
+	gconstpointer b,
+	gpointer      data
+){
+	(void)data;
+	return DESC(launch_item_get_added((LaunchItem *)a), launch_item_get_added((LaunchItem *)b));
+}
+
+static gint
+compare_playtime(
+	gconstpointer a,
+	gconstpointer b,
+	gpointer      data
+){
+	(void)data;
+	return DESC(launch_item_get_playtime((LaunchItem *)a), launch_item_get_playtime((LaunchItem *)b));
+}
+
+static gint
+compare_rating(
+	gconstpointer a,
+	gconstpointer b,
+	gpointer      data
+){
+	(void)data;
+	return DESC(launch_item_get_rating((LaunchItem *)a), launch_item_get_rating((LaunchItem *)b));
+}
+
+static gint
+verb_list(
+	CliContext  *cli,
+	gint         argc,
+	gchar      **argv
+){
+	g_autofree gchar *format_text = NULL;
+	g_autofree gchar *kind = NULL;
+	g_autofree gchar *provider = NULL;
+	g_autofree gchar *tag = NULL;
+	g_autofree gchar *collection = NULL;
+	g_autofree gchar *sort = NULL;
+	g_autoptr(GListStore) out = NULL;
+	g_autoptr(GListModel) source = NULL;
+	gboolean favorites = FALSE;
+	gboolean hidden = FALSE;
+	CliFormat format;
+	gint kind_value = -1;
+	guint i;
+	GOptionEntry entries[] = {
+		{ "format", 'f', 0, G_OPTION_ARG_STRING, &format_text, "table, tsv, csv, json, yaml or fzf", "FORMAT" },
+		{ "kind", 'k', 0, G_OPTION_ARG_STRING, &kind, "Only this kind (app, game, rom, tool, link)", "KIND" },
+		{ "provider", 'P', 0, G_OPTION_ARG_STRING, &provider, "Only this provider", "ID" },
+		{ "tag", 't', 0, G_OPTION_ARG_STRING, &tag, "Only items with this tag", "TAG" },
+		{ "collection", 'c', 0, G_OPTION_ARG_STRING, &collection, "Only this collection's items", "NAME" },
+		{ "favorites", 'F', 0, G_OPTION_ARG_NONE, &favorites, "Only favourites", NULL },
+		{ "hidden", 'H', 0, G_OPTION_ARG_NONE, &hidden, "Include hidden items", NULL },
+		{ "sort", 's', 0, G_OPTION_ARG_STRING, &sort, "title, last-played, added, playtime or rating", "KEY" },
+		{ NULL }
+	};
+
+	if (!cli_parse(verb("list"), entries,
+	               "Examples:\n"
+	               "  librelaunch list\n"
+	               "  librelaunch list --kind game --tag rpg --sort last-played\n"
+	               "  librelaunch list --format=fzf | fzf --delimiter='\\t' --with-nth=2.. | cut -f1",
+	               &argc, &argv) ||
+	    !cli_parse_format(format_text, &format, TRUE))
+		return CLI_USAGE;
+	if (kind != NULL && !launch_enum_from_nick(LAUNCH_TYPE_ITEM_KIND, kind, &kind_value))
+	{
+		g_printerr("librelaunch list: unknown kind '%s'\n", kind);
+		return CLI_USAGE;
+	}
+
+	if (collection != NULL)
+	{
+		g_autoptr(GError) error = NULL;
+		LaunchCollection *found = launch_library_get_collection(cli->library, collection);
+
+		if (found == NULL)
+		{
+			g_printerr("librelaunch: no collection '%s'\n", collection);
+			return CLI_NOT_FOUND;
+		}
+		source = launch_library_list_collection_items(cli->library, launch_collection_get_id(found), &error);
+		if (source == NULL)
+			return cli_report(error);
+	}
+	else
+		source = g_object_ref(G_LIST_MODEL(cli->library));
+
+	/* filter */
+	out = g_list_store_new(LAUNCH_TYPE_ITEM);
+	for (i = 0; i < g_list_model_get_n_items(source); i++)
+	{
+		g_autoptr(LaunchItem) item = g_list_model_get_item(source, i);
+
+		if (!hidden && !cli->config->ui.show_hidden && launch_item_get_hidden(item))
+			continue;
+		if (kind_value >= 0 && (gint)launch_item_get_kind(item) != kind_value)
+			continue;
+		if (provider != NULL && g_strcmp0(launch_item_get_provider(item), provider) != 0)
+			continue;
+		if (tag != NULL && !launch_item_has_tag(item, tag))
+			continue;
+		if (favorites && !launch_item_get_favorite(item))
+			continue;
+		g_list_store_append(out, item);
+	}
+
+	/* sort (the library is already by title); the rest newest/most first */
+	if (sort == NULL && cli->config->ui.sort != NULL)
+		sort = g_strdup(cli->config->ui.sort);
+	if (sort != NULL && g_strcmp0(sort, "title") != 0)
+	{
+		GCompareDataFunc compare = NULL;
+
+		if (g_strcmp0(sort, "last-played") == 0)
+			compare = compare_last_played;
+		else if (g_strcmp0(sort, "added") == 0)
+			compare = compare_added;
+		else if (g_strcmp0(sort, "playtime") == 0)
+			compare = compare_playtime;
+		else if (g_strcmp0(sort, "rating") == 0)
+			compare = compare_rating;
+		if (compare == NULL)
+		{
+			g_printerr("librelaunch list: unknown sort '%s'\n", sort);
+			return CLI_USAGE;
+		}
+		g_list_store_sort(out, compare, NULL);
+	}
+	cli_print_items(cli, G_LIST_MODEL(out), format);
+	return CLI_OK;
+}
+
+static gint
+verb_search(
+	CliContext  *cli,
+	gint         argc,
+	gchar      **argv
+){
+	g_autofree gchar *format_text = NULL;
+	g_autofree gchar *text = NULL;
+	g_autoptr(GListModel) hits = NULL;
+	g_autoptr(GError) error = NULL;
+	CliFormat format;
+	GOptionEntry entries[] = {
+		{ "format", 'f', 0, G_OPTION_ARG_STRING, &format_text, "table, tsv, csv, json, yaml or fzf", "FORMAT" },
+		{ NULL }
+	};
+
+	if (!cli_parse(verb("search"), entries,
+	               "Searches titles, descriptions, tags and notes; every word matches as a prefix.\n\n"
+	               "Examples:\n  librelaunch search half lif\n  librelaunch search roguelike --format=json",
+	               &argc, &argv) ||
+	    !cli_parse_format(format_text, &format, TRUE))
+		return CLI_USAGE;
+	text = g_strjoinv(" ", argv + 1);
+	hits = launch_library_search(cli->library, text, &error);
+	if (hits == NULL)
+		return cli_report(error);
+	cli_print_items(cli, hits, format);
+	return g_list_model_get_n_items(hits) > 0 ? CLI_OK : CLI_NOT_FOUND;
+}
+
+/* -- show ------------------------------------------------------------------------ */
+
+static JsonNode *
+profile_to_json(
+	LaunchProfile *profile
+){
+	g_autoptr(JsonBuilder) b = json_builder_new();
+	const gchar * const *lists[3];
+	const gchar *list_names[3] = { "args", "env", "wrappers" };
+	guint i;
+	guint j;
+
+	json_builder_begin_object(b);
+#define STR(key, value) json_builder_set_member_name(b, key); json_builder_add_string_value(b, value);
+	STR("id", launch_profile_get_id(profile))
+	STR("name", launch_profile_get_name(profile))
+	json_builder_set_member_name(b, "default");
+	json_builder_add_boolean_value(b, launch_profile_get_is_default(profile));
+	STR("command", launch_profile_get_command(profile))
+	STR("working_dir", launch_profile_get_working_dir(profile))
+	STR("runner", launch_profile_get_runner(profile))
+	STR("sandbox", launch_profile_get_sandbox(profile))
+	STR("gpu", launch_profile_get_gpu(profile))
+	STR("pre_launch", launch_profile_get_pre_launch(profile))
+	STR("post_exit", launch_profile_get_post_exit(profile))
+	STR("via_item", launch_profile_get_via_item(profile))
+#undef STR
+	lists[0] = launch_profile_get_args(profile);
+	lists[1] = launch_profile_get_env(profile);
+	lists[2] = launch_profile_get_wrappers(profile);
+	for (i = 0; i < 3; i++)
+	{
+		json_builder_set_member_name(b, list_names[i]);
+		json_builder_begin_array(b);
+		for (j = 0; lists[i][j] != NULL; j++)
+			json_builder_add_string_value(b, lists[i][j]);
+		json_builder_end_array(b);
+	}
+	json_builder_end_object(b);
+	return json_builder_get_root(b);
+}
+
+static gint
+verb_show(
+	CliContext  *cli,
+	gint         argc,
+	gchar      **argv
+){
+	g_autofree gchar *format_text = NULL;
+	g_autofree gchar *profile_name = NULL;
+	g_autoptr(GListModel) profiles = NULL;
+	g_autoptr(GPtrArray) notes = NULL;
+	g_autoptr(GPtrArray) links = NULL;
+	g_autoptr(GPtrArray) meta = NULL;
+	g_autoptr(GPtrArray) sessions = NULL;
+	gboolean show_command = FALSE;
+	CliFormat format;
+	LaunchItem *item;
+	gint status;
+	guint i;
+	GOptionEntry entries[] = {
+		{ "format", 'f', 0, G_OPTION_ARG_STRING, &format_text, "table (text), json or yaml", "FORMAT" },
+		{ "command", 'C', 0, G_OPTION_ARG_NONE, &show_command, "Print only the command that would run", NULL },
+		{ "profile", 'p', 0, G_OPTION_ARG_STRING, &profile_name, "With --command: this profile", "NAME" },
+		{ NULL }
+	};
+
+	if (!cli_parse(verb("show"), entries,
+	               "Examples:\n  librelaunch show 'Half-Life 2'\n  librelaunch show hl2 --command -p gamescope\n"
+	               "  librelaunch show 3f2a9c1e --format=json",
+	               &argc, &argv) ||
+	    !cli_parse_format(format_text, &format, FALSE))
+		return CLI_USAGE;
+	if (argc != 2)
+	{
+		g_printerr("librelaunch show: name one item\n");
+		return CLI_USAGE;
+	}
+	status = CLI_OK;
+	item = cli_lookup(cli, argv[1], &status);
+	if (item == NULL)
+		return status;
+
+	if (show_command)
+	{
+		g_autoptr(LaunchProfile) profile = NULL;
+		g_autoptr(LaunchCommand) command = NULL;
+		g_autoptr(GError) error = NULL;
+		g_autofree gchar *line = NULL;
+
+		profile = launch_library_find_profile(cli->library, launch_item_get_id(item), profile_name, &error);
+		if (profile == NULL)
+			return cli_report(error);
+		command = launch_service_build_command(cli->service, item, profile, &error);
+		if (command == NULL)
+			return cli_report(error);
+		line = launch_command_to_string(command);
+		g_print("%s\n", line);
+		return CLI_OK;
+	}
+
+	profiles = launch_library_list_profiles(cli->library, launch_item_get_id(item));
+	notes = launch_library_list_notes(cli->library, launch_item_get_id(item));
+	links = launch_library_list_links(cli->library, launch_item_get_id(item));
+	meta = launch_library_list_metadata(cli->library, launch_item_get_id(item));
+	sessions = launch_library_list_sessions(cli->library, launch_item_get_id(item), 5);
+
+	if (format == CLI_FORMAT_JSON || format == CLI_FORMAT_YAML)
+	{
+		g_autoptr(JsonNode) root = cli_item_to_json(cli, item);
+		JsonObject *object = json_node_get_object(root);
+		JsonArray *array;
+		JsonObject *meta_object;
+
+		array = json_array_new();
+		for (i = 0; i < g_list_model_get_n_items(profiles); i++)
+		{
+			g_autoptr(LaunchProfile) profile = g_list_model_get_item(profiles, i);
+
+			json_array_add_element(array, profile_to_json(profile));
+		}
+		json_object_set_array_member(object, "profiles", array);
+		array = json_array_new();
+		for (i = 0; i < notes->len; i++)
+			json_array_add_string_element(array, ((LaunchNote *)g_ptr_array_index(notes, i))->text);
+		json_object_set_array_member(object, "notes", array);
+		array = json_array_new();
+		for (i = 0; i < links->len; i++)
+		{
+			LaunchLink *link = g_ptr_array_index(links, i);
+			JsonObject *entry = json_object_new();
+
+			json_object_set_string_member(entry, "url", link->url);
+			json_object_set_string_member(entry, "label", link->label);
+			json_object_set_string_member(entry, "kind", link->kind);
+			json_array_add_object_element(array, entry);
+		}
+		json_object_set_array_member(object, "links", array);
+		meta_object = json_object_new();
+		for (i = 0; i < meta->len; i++)
+		{
+			LaunchMetadataEntry *entry = g_ptr_array_index(meta, i);
+
+			json_object_set_string_member(meta_object, entry->key, entry->value);
+		}
+		json_object_set_object_member(object, "metadata", meta_object);
+		if (format == CLI_FORMAT_JSON)
+			cli_print_json(root);
+		else
+			cli_print_yaml(root);
+		return CLI_OK;
+	}
+
+	/* text: a compact card, good in an fzf preview window */
+	{
+		g_autofree gchar *played = cli_format_duration(launch_item_get_playtime(item));
+		g_autofree gchar *last = cli_format_time(launch_item_get_last_played(item));
+		g_autofree gchar *tags = g_strjoinv(", ", (gchar **)launch_item_get_tags(item));
+
+		g_print("%s\n", launch_item_get_title(item));
+		g_print("  %s via %s%s%s\n", launch_enum_to_nick(LAUNCH_TYPE_ITEM_KIND, launch_item_get_kind(item)),
+		        launch_item_get_provider(item), *launch_item_get_provider_ref(item) != '\0' ? ": " : "",
+		        launch_item_get_provider_ref(item));
+		if (*launch_item_get_description(item) != '\0')
+			g_print("  %s\n", launch_item_get_description(item));
+		g_print("  played %s in %u sessions, last %s\n", played, launch_item_get_launch_count(item), last);
+		if (launch_item_get_rating(item) > 0 || launch_item_get_favorite(item) ||
+		    launch_item_get_status(item) != LAUNCH_ITEM_STATUS_NONE)
+			g_print("  %s%srating %u/10, %s\n", launch_item_get_favorite(item) ? "★ favourite, " : "", "",
+			        launch_item_get_rating(item),
+			        launch_enum_to_nick(LAUNCH_TYPE_ITEM_STATUS, launch_item_get_status(item)));
+		if (*tags != '\0')
+			g_print("  tags: %s\n", tags);
+		g_print("  id: %s\n", launch_item_get_id(item));
+	}
+	g_print("\nProfiles:\n");
+	for (i = 0; i < g_list_model_get_n_items(profiles); i++)
+	{
+		g_autoptr(LaunchProfile) profile = g_list_model_get_item(profiles, i);
+		g_autoptr(LaunchCommand) command = launch_service_build_command(cli->service, item, profile, NULL);
+		g_autofree gchar *line = command != NULL ? launch_command_to_string(command) : g_strdup("(cannot build)");
+
+		g_print("  %s %s\n    %s\n", launch_profile_get_is_default(profile) ? "*" : " ",
+		        launch_profile_get_name(profile), line);
+	}
+	if (notes->len > 0)
+	{
+		g_print("\nNotes:\n");
+		for (i = 0; i < notes->len; i++)
+		{
+			LaunchNote *note = g_ptr_array_index(notes, i);
+			g_autofree gchar *when = cli_format_time(note->created);
+
+			g_print("  [%" G_GINT64_FORMAT ", %s] %s\n", note->id, when, note->text);
+		}
+	}
+	if (links->len > 0)
+	{
+		g_print("\nLinks:\n");
+		for (i = 0; i < links->len; i++)
+		{
+			LaunchLink *link = g_ptr_array_index(links, i);
+
+			g_print("  [%" G_GINT64_FORMAT "] %s %s%s\n", link->id, link->url, link->label,
+			        *link->kind != '\0' ? "" : "");
+		}
+	}
+	if (meta->len > 0)
+	{
+		g_print("\nMetadata:\n");
+		for (i = 0; i < meta->len; i++)
+		{
+			LaunchMetadataEntry *entry = g_ptr_array_index(meta, i);
+
+			g_print("  %s: %s (%s)\n", entry->key, entry->value, entry->source);
+		}
+	}
+	if (sessions->len > 0)
+	{
+		g_print("\nRecent sessions:\n");
+		for (i = 0; i < sessions->len; i++)
+		{
+			LaunchSessionRecord *record = g_ptr_array_index(sessions, i);
+			g_autofree gchar *when = cli_format_time(record->started);
+			g_autofree gchar *duration = cli_format_duration(record->ended > 0 ? record->ended - record->started : 0);
+
+			g_print("  %s  %s  exit %d\n", when, duration, record->exit_status);
+		}
+	}
+	return CLI_OK;
+}
+
+/* -- launch / pick ------------------------------------------------------------------ */
+
+typedef struct
+{
+	GMainLoop *loop;
+	gint       status;
+} WaitState;
+
+static void
+on_session_exited(
+	LaunchSession *session,
+	gpointer       user_data
+){
+	WaitState *state = user_data;
+
+	state->status = launch_session_get_exit_status(session);
+	g_main_loop_quit(state->loop);
+}
+
+/* launches and, unless detached, stays until the session ends */
+static gint
+launch_and_wait(
+	CliContext  *cli,
+	LaunchItem  *item,
+	const gchar *profile,
+	gboolean     detach,
+	gboolean     quiet
+){
+	g_autoptr(GError) error = NULL;
+	LaunchSession *session;
+	WaitState state;
+
+	session = launch_service_launch(cli->service, item, profile, &error);
+	if (session == NULL)
+		return cli_report(error);
+	if (!quiet)
+		g_printerr("librelaunch: launched %s (pid %d%s%s)\n", launch_item_get_title(item),
+		           launch_session_get_pid(session), launch_session_get_scope(session) != NULL ? ", " : "",
+		           launch_session_get_scope(session) != NULL ? launch_session_get_scope(session) : "");
+	if (detach)
+		return CLI_OK;
+
+	/* stay to record the end and the playtime */
+	state.loop = g_main_loop_new(NULL, FALSE);
+	state.status = -1;
+	g_signal_connect(session, "exited", G_CALLBACK(on_session_exited), &state);
+	if (launch_session_get_state(session) == LAUNCH_SESSION_RUNNING)
+		g_main_loop_run(state.loop);
+	else
+		state.status = launch_session_get_exit_status(session);
+	g_main_loop_unref(state.loop);
+	if (!quiet)
+		g_printerr("librelaunch: %s exited with status %d\n", launch_item_get_title(item), state.status);
+	return CLI_OK;
+}
+
+static gint
+verb_launch(
+	CliContext  *cli,
+	gint         argc,
+	gchar      **argv
+){
+	g_autofree gchar *profile = NULL;
+	gboolean detach = FALSE;
+	gboolean dry_run = FALSE;
+	gboolean quiet = FALSE;
+	LaunchItem *item;
+	gint status;
+	GOptionEntry entries[] = {
+		{ "profile", 'p', 0, G_OPTION_ARG_STRING, &profile, "Launch with this profile (name or id)", "NAME" },
+		{ "detach", 'd', 0, G_OPTION_ARG_NONE, &detach, "Return at once (the session's end is not recorded)", NULL },
+		{ "dry-run", 'n', 0, G_OPTION_ARG_NONE, &dry_run, "Print the command instead of running it", NULL },
+		{ "quiet", 'q', 0, G_OPTION_ARG_NONE, &quiet, "No status messages", NULL },
+		{ NULL }
+	};
+
+	if (!cli_parse(verb("launch"), entries,
+	               "Runs the item and stays until it exits, so the session and playtime are recorded.\n\n"
+	               "Examples:\n  librelaunch launch 'Half-Life 2'\n  librelaunch launch hl2 -p 'gamescope 1440p'\n"
+	               "  librelaunch launch Krita --detach\n  librelaunch launch hl2 --dry-run",
+	               &argc, &argv))
+		return CLI_USAGE;
+	if (argc != 2)
+	{
+		g_printerr("librelaunch launch: name one item\n");
+		return CLI_USAGE;
+	}
+	status = CLI_OK;
+	item = cli_lookup(cli, argv[1], &status);
+	if (item == NULL)
+		return status;
+	if (dry_run)
+	{
+		g_autoptr(LaunchProfile) chosen = NULL;
+		g_autoptr(LaunchCommand) command = NULL;
+		g_autoptr(GError) error = NULL;
+		g_autofree gchar *line = NULL;
+
+		chosen = launch_library_find_profile(cli->library, launch_item_get_id(item), profile, &error);
+		if (chosen == NULL)
+			return cli_report(error);
+		command = launch_service_build_command(cli->service, item, chosen, &error);
+		if (command == NULL)
+			return cli_report(error);
+		line = launch_command_to_string(command);
+		g_print("%s\n", line);
+		return CLI_OK;
+	}
+	return launch_and_wait(cli, item, profile, detach, quiet);
+}
+
+/*
+ * verb_pick:
+ *
+ * Lists items in fzf format into fzf (with `librelaunch show` as the
+ * preview) and launches what was picked.
+ */
+static gint
+verb_pick(
+	CliContext  *cli,
+	gint         argc,
+	gchar      **argv
+){
+	g_autofree gchar *profile = NULL;
+	g_autofree gchar *fzf = NULL;
+	g_autofree gchar *preview = NULL;
+	g_autofree gchar *query = NULL;
+	g_autofree gchar *picked = NULL;
+	g_autoptr(GSubprocess) process = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GListModel) items = NULL;
+	gboolean print_only = FALSE;
+	gboolean detach = FALSE;
+	GString *input;
+	LaunchItem *item;
+	guint i;
+	GOptionEntry entries[] = {
+		{ "profile", 'p', 0, G_OPTION_ARG_STRING, &profile, "Launch with this profile", "NAME" },
+		{ "print", 0, 0, G_OPTION_ARG_NONE, &print_only, "Print the picked id instead of launching", NULL },
+		{ "detach", 'd', 0, G_OPTION_ARG_NONE, &detach, "Return as soon as it started", NULL },
+		{ "query", 'q', 0, G_OPTION_ARG_STRING, &query, "Pick from an LQL query's items", "LQL" },
+		{ NULL }
+	};
+
+	if (!cli_parse(verb("pick"), entries,
+	               "Needs fzf.\n\nExamples:\n  librelaunch pick\n  librelaunch pick --detach\n"
+	               "  librelaunch pick --query 'items | filter kind == \"game\" | sort last_played DESC'\n"
+	               "  librelaunch launch \"$(librelaunch pick --print)\" -p safe",
+	               &argc, &argv))
+		return CLI_USAGE;
+	fzf = g_find_program_in_path("fzf");
+	if (fzf == NULL)
+	{
+		g_printerr("librelaunch pick: fzf is not installed; the same without it:\n"
+		           "  %s list --format=fzf | your-picker | cut -f1 | xargs %s launch\n", cli->program, cli->program);
+		return CLI_ERROR;
+	}
+
+	if (query != NULL)
+	{
+		items = launch_query_items(cli->library, query, &error);
+		if (items == NULL)
+			return cli_report(error);
+	}
+	else
+		items = g_object_ref(G_LIST_MODEL(cli->library));
+
+	/* the same lines `list --format=fzf` prints */
+	input = g_string_new(NULL);
+	for (i = 0; i < g_list_model_get_n_items(items); i++)
+	{
+		g_autoptr(LaunchItem) candidate = g_list_model_get_item(items, i);
+		g_autofree gchar *tags = g_strjoinv(" #", (gchar **)launch_item_get_tags(candidate));
+
+		if (launch_item_get_hidden(candidate) && !cli->config->ui.show_hidden)
+			continue;
+		g_string_append_printf(input, "%s\t%s\t[%s]\t%s%s\n", launch_item_get_id(candidate),
+		                       launch_item_get_title(candidate), launch_item_get_provider(candidate),
+		                       *tags != '\0' ? "#" : "", tags);
+	}
+
+	preview = g_strdup_printf("%s show {1}", cli->program);
+	process = g_subprocess_new(G_SUBPROCESS_FLAGS_STDIN_PIPE | G_SUBPROCESS_FLAGS_STDOUT_PIPE, &error, fzf,
+	                           "--delimiter=\t", "--with-nth=2..", "--prompt=launch> ", "--preview", preview,
+	                           "--preview-window=right,50%,wrap", NULL);
+	if (process == NULL)
+	{
+		g_string_free(input, TRUE);
+		return cli_report(error);
+	}
+	if (!g_subprocess_communicate_utf8(process, input->str, NULL, &picked, NULL, &error))
+	{
+		g_string_free(input, TRUE);
+		return cli_report(error);
+	}
+	g_string_free(input, TRUE);
+	if (picked == NULL || *picked == '\0')
+		return CLI_NOT_FOUND; /* cancelled */
+	*strchr(picked, '\t') = '\0';
+
+	if (print_only)
+	{
+		g_print("%s\n", picked);
+		return CLI_OK;
+	}
+	item = launch_library_get_item_by_id(cli->library, picked);
+	if (item == NULL)
+		return CLI_NOT_FOUND;
+	return launch_and_wait(cli, item, profile, detach, FALSE);
+}
+
+/* -- scan ------------------------------------------------------------------------- */
+
+typedef struct
+{
+	GMainLoop *loop;
+	guint      added;
+	guint      updated;
+	GError    *error;
+} ScanState;
+
+static void
+on_scan(
+	GObject      *source,
+	GAsyncResult *result,
+	gpointer      user_data
+){
+	ScanState *state = user_data;
+
+	launch_service_scan_finish(LAUNCH_SERVICE(source), result, &state->added, &state->updated, &state->error);
+	g_main_loop_quit(state->loop);
+}
+
+static gint
+verb_scan(
+	CliContext  *cli,
+	gint         argc,
+	gchar      **argv
+){
+	ScanState state;
+	gint status;
+
+	if (!cli_parse(verb("scan"), NULL,
+	               "Scans every enabled provider, or the one named (even when disabled).\n\n"
+	               "Examples:\n  librelaunch scan\n  librelaunch scan appimage",
+	               &argc, &argv))
+		return CLI_USAGE;
+	memset(&state, 0, sizeof(state));
+	state.loop = g_main_loop_new(NULL, FALSE);
+	launch_service_scan_async(cli->service, argc > 1 ? argv[1] : NULL, NULL, on_scan, &state);
+	g_main_loop_run(state.loop);
+	g_main_loop_unref(state.loop);
+	if (state.error != NULL)
+	{
+		status = cli_report(state.error);
+		g_error_free(state.error);
+		return status;
+	}
+	g_print("%u added, %u updated\n", state.added, state.updated);
+	return CLI_OK;
+}
+
+/* -- add / edit / remove ----------------------------------------------------------- */
+
+static gint
+verb_add(
+	CliContext  *cli,
+	gint         argc,
+	gchar      **argv
+){
+	g_autofree gchar *title = NULL;
+	g_autofree gchar *kind = NULL;
+	g_autofree gchar *provider = NULL;
+	g_autofree gchar *ref = NULL;
+	g_autoptr(LaunchItem) item = NULL;
+	g_autoptr(GError) error = NULL;
+	gint kind_value = LAUNCH_ITEM_KIND_GAME;
+	GOptionEntry entries[] = {
+		{ "title", 't', 0, G_OPTION_ARG_STRING, &title, "The title (default: the file name)", "TITLE" },
+		{ "kind", 'k', 0, G_OPTION_ARG_STRING, &kind, "app, game, rom, tool or link (default game)", "KIND" },
+		{ "provider", 'P', 0, G_OPTION_ARG_STRING, &provider, "Provider id (default path)", "ID" },
+		{ NULL }
+	};
+
+	if (!cli_parse(verb("add"), entries,
+	               "Adds an item for PROGRAM (a path, ~/path or a name in $PATH; for other providers their reference).\n\n"
+	               "Examples:\n  librelaunch add ~/games/quake/quake.sh --title Quake\n"
+	               "  librelaunch add /usr/bin/retroarch --title RetroArch --kind tool\n"
+	               "  librelaunch add user:org.libretro.RetroArch --provider flatpak --title RetroArch",
+	               &argc, &argv))
+		return CLI_USAGE;
+	if (argc != 2)
+	{
+		g_printerr("librelaunch add: give the program (or provider reference)\n");
+		return CLI_USAGE;
+	}
+	if (kind != NULL && !launch_enum_from_nick(LAUNCH_TYPE_ITEM_KIND, kind, &kind_value))
+	{
+		g_printerr("librelaunch add: unknown kind '%s'\n", kind);
+		return CLI_USAGE;
+	}
+	ref = g_strdup(argv[1]);
+	if (title == NULL)
+		title = g_path_get_basename(ref);
+	item = launch_item_new(title, kind_value, provider != NULL ? provider : LAUNCH_PROVIDER_PATH, ref);
+	if (!launch_library_add_item(cli->library, item, NULL, &error))
+		return cli_report(error);
+	g_print("%s\n", launch_item_get_id(item));
+	return CLI_OK;
+}
+
+static gint
+verb_edit(
+	CliContext  *cli,
+	gint         argc,
+	gchar      **argv
+){
+	g_autofree gchar *title = NULL;
+	g_autofree gchar *sort_title = NULL;
+	g_autofree gchar *kind = NULL;
+	g_autofree gchar *icon = NULL;
+	g_autofree gchar *description = NULL;
+	g_autofree gchar *status_text = NULL;
+	g_autoptr(GError) error = NULL;
+	gboolean favorite = FALSE;
+	gboolean no_favorite = FALSE;
+	gboolean hidden = FALSE;
+	gboolean no_hidden = FALSE;
+	gint rating = -1;
+	gint value;
+	LaunchItem *item;
+	gint status;
+	GOptionEntry entries[] = {
+		{ "title", 't', 0, G_OPTION_ARG_STRING, &title, "Rename", "TITLE" },
+		{ "sort-title", 0, 0, G_OPTION_ARG_STRING, &sort_title, "Sort as (\"\" derives it again)", "TEXT" },
+		{ "kind", 'k', 0, G_OPTION_ARG_STRING, &kind, "app, game, rom, tool or link", "KIND" },
+		{ "icon", 'i', 0, G_OPTION_ARG_STRING, &icon, "Icon name or image path", "ICON" },
+		{ "description", 'D', 0, G_OPTION_ARG_STRING, &description, "Description", "TEXT" },
+		{ "favorite", 0, 0, G_OPTION_ARG_NONE, &favorite, "Mark as favourite", NULL },
+		{ "no-favorite", 0, 0, G_OPTION_ARG_NONE, &no_favorite, "Unmark favourite", NULL },
+		{ "hide", 0, 0, G_OPTION_ARG_NONE, &hidden, "Hide from the library", NULL },
+		{ "unhide", 0, 0, G_OPTION_ARG_NONE, &no_hidden, "Show in the library again", NULL },
+		{ "rating", 'r', 0, G_OPTION_ARG_INT, &rating, "0 to 10", "N" },
+		{ "status", 's', 0, G_OPTION_ARG_STRING, &status_text, "none, backlog, playing, completed, abandoned, wishlist",
+		  "STATUS" },
+		{ NULL }
+	};
+
+	if (!cli_parse(verb("edit"), entries,
+	               "Examples:\n  librelaunch edit hl2 --favorite --rating 9 --status completed\n"
+	               "  librelaunch edit 'The Witcher 3' --sort-title 'witcher 3'",
+	               &argc, &argv))
+		return CLI_USAGE;
+	if (argc != 2)
+	{
+		g_printerr("librelaunch edit: name one item\n");
+		return CLI_USAGE;
+	}
+	status = CLI_OK;
+	item = cli_lookup(cli, argv[1], &status);
+	if (item == NULL)
+		return status;
+	if (title != NULL)
+		launch_item_set_title(item, title);
+	if (sort_title != NULL)
+		launch_item_set_sort_title(item, sort_title);
+	if (kind != NULL)
+	{
+		if (!launch_enum_from_nick(LAUNCH_TYPE_ITEM_KIND, kind, &value))
+		{
+			g_printerr("librelaunch edit: unknown kind '%s'\n", kind);
+			return CLI_USAGE;
+		}
+		launch_item_set_kind(item, value);
+	}
+	if (icon != NULL)
+		launch_item_set_icon(item, icon);
+	if (description != NULL)
+		launch_item_set_description(item, description);
+	if (favorite || no_favorite)
+		launch_item_set_favorite(item, favorite);
+	if (hidden || no_hidden)
+		launch_item_set_hidden(item, hidden);
+	if (rating >= 0)
+		launch_item_set_rating(item, (guint)rating);
+	if (status_text != NULL)
+	{
+		if (!launch_enum_from_nick(LAUNCH_TYPE_ITEM_STATUS, status_text, &value))
+		{
+			g_printerr("librelaunch edit: unknown status '%s'\n", status_text);
+			return CLI_USAGE;
+		}
+		launch_item_set_status(item, value);
+	}
+	if (!launch_library_save_item(cli->library, item, &error))
+		return cli_report(error);
+	return CLI_OK;
+}
+
+static gint
+verb_remove(
+	CliContext  *cli,
+	gint         argc,
+	gchar      **argv
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *id = NULL;
+	gboolean yes = FALSE;
+	LaunchItem *item;
+	gint status;
+	GOptionEntry entries[] = {
+		{ "yes", 'y', 0, G_OPTION_ARG_NONE, &yes, "Do not ask", NULL },
+		{ NULL }
+	};
+
+	if (!cli_parse(verb("remove"), entries,
+	               "Removes the item with its profiles, notes, links, metadata and history (cannot be undone).\n\n"
+	               "Example:\n  librelaunch remove 'Old Game' --yes",
+	               &argc, &argv))
+		return CLI_USAGE;
+	if (argc != 2)
+	{
+		g_printerr("librelaunch remove: name one item\n");
+		return CLI_USAGE;
+	}
+	status = CLI_OK;
+	item = cli_lookup(cli, argv[1], &status);
+	if (item == NULL)
+		return status;
+	if (!yes)
+	{
+		gchar answer[8];
+
+		if (!isatty(STDIN_FILENO))
+		{
+			g_printerr("librelaunch remove: pass --yes to remove without a terminal to confirm on\n");
+			return CLI_USAGE;
+		}
+		g_printerr("Remove \"%s\" and everything recorded about it? [y/N] ", launch_item_get_title(item));
+		if (fgets(answer, sizeof(answer), stdin) == NULL || (answer[0] != 'y' && answer[0] != 'Y'))
+			return CLI_ERROR;
+	}
+	id = g_strdup(launch_item_get_id(item));
+	if (!launch_library_remove_item(cli->library, id, &error))
+		return cli_report(error);
+	return CLI_OK;
+}
+
+/* -- tags --------------------------------------------------------------------------- */
+
+static gint
+tag_verb(
+	CliContext  *cli,
+	const gchar *name,
+	gint         argc,
+	gchar      **argv,
+	gboolean     add
+){
+	g_autoptr(GError) error = NULL;
+	LaunchItem *item;
+	gint status;
+	gint i;
+
+	if (!cli_parse(verb(name), NULL, add ? "Example:\n  librelaunch tag hl2 fps valve" :
+	                                       "Example:\n  librelaunch untag hl2 valve", &argc, &argv))
+		return CLI_USAGE;
+	if (argc < 3)
+	{
+		g_printerr("librelaunch %s: name an item and at least one tag\n", name);
+		return CLI_USAGE;
+	}
+	status = CLI_OK;
+	item = cli_lookup(cli, argv[1], &status);
+	if (item == NULL)
+		return status;
+	for (i = 2; i < argc; i++)
+	{
+		gboolean ok = add ? launch_library_add_tag(cli->library, launch_item_get_id(item), argv[i], &error)
+		                  : launch_library_remove_tag(cli->library, launch_item_get_id(item), argv[i], &error);
+
+		if (!ok)
+			return cli_report(error);
+	}
+	return CLI_OK;
+}
+
+static gint
+verb_tag(
+	CliContext  *cli,
+	gint         argc,
+	gchar      **argv
+){
+	return tag_verb(cli, "tag", argc, argv, TRUE);
+}
+
+static gint
+verb_untag(
+	CliContext  *cli,
+	gint         argc,
+	gchar      **argv
+){
+	return tag_verb(cli, "untag", argc, argv, FALSE);
+}
+
+/* -- notes and links ----------------------------------------------------------------- */
+
+static gint
+verb_note(
+	CliContext  *cli,
+	gint         argc,
+	gchar      **argv
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *text = NULL;
+	gint64 remove_id = 0;
+	LaunchItem *item;
+	gint status;
+	GOptionEntry entries[] = {
+		{ "remove", 'r', 0, G_OPTION_ARG_INT64, &remove_id, "Remove the note with this id", "ID" },
+		{ NULL }
+	};
+
+	if (!cli_parse(verb("note"), entries,
+	               "Adds a note (org-mode text); reads it from stdin when TEXT is '-'.\n\n"
+	               "Examples:\n  librelaunch note hl2 'beat it on hard'\n  librelaunch note hl2 - < notes.org\n"
+	               "  librelaunch note --remove 12",
+	               &argc, &argv))
+		return CLI_USAGE;
+	if (remove_id > 0)
+		return launch_library_remove_note(cli->library, remove_id, &error) ? CLI_OK : cli_report(error);
+	if (argc < 3)
+	{
+		g_printerr("librelaunch note: name an item and the text\n");
+		return CLI_USAGE;
+	}
+	status = CLI_OK;
+	item = cli_lookup(cli, argv[1], &status);
+	if (item == NULL)
+		return status;
+	if (g_strcmp0(argv[2], "-") == 0)
+	{
+		g_autoptr(GInputStream) in = g_unix_input_stream_new(STDIN_FILENO, FALSE);
+		g_autoptr(GOutputStream) buffer = g_memory_output_stream_new_resizable();
+
+		if (g_output_stream_splice(buffer, in, G_OUTPUT_STREAM_SPLICE_CLOSE_TARGET, NULL, &error) < 0)
+			return cli_report(error);
+		text = g_strndup(g_memory_output_stream_get_data(G_MEMORY_OUTPUT_STREAM(buffer)),
+		                 g_memory_output_stream_get_data_size(G_MEMORY_OUTPUT_STREAM(buffer)));
+	}
+	else
+		text = g_strjoinv(" ", argv + 2);
+	{
+		g_autoptr(LaunchNote) note = launch_library_add_note(cli->library, launch_item_get_id(item), text, &error);
+
+		if (note == NULL)
+			return cli_report(error);
+		g_print("%" G_GINT64_FORMAT "\n", note->id);
+	}
+	return CLI_OK;
+}
+
+static gint
+verb_link(
+	CliContext  *cli,
+	gint         argc,
+	gchar      **argv
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *label = NULL;
+	g_autofree gchar *kind = NULL;
+	gint64 remove_id = 0;
+	LaunchItem *item;
+	gint status;
+	GOptionEntry entries[] = {
+		{ "label", 'l', 0, G_OPTION_ARG_STRING, &label, "A label", "TEXT" },
+		{ "kind", 'k', 0, G_OPTION_ARG_STRING, &kind, "store, wiki, guide, video, ...", "KIND" },
+		{ "remove", 'r', 0, G_OPTION_ARG_INT64, &remove_id, "Remove the link with this id", "ID" },
+		{ NULL }
+	};
+
+	if (!cli_parse(verb("link"), entries,
+	               "Examples:\n  librelaunch link hl2 https://www.pcgamingwiki.com/wiki/Half-Life_2 --kind wiki\n"
+	               "  librelaunch link --remove 4",
+	               &argc, &argv))
+		return CLI_USAGE;
+	if (remove_id > 0)
+		return launch_library_remove_link(cli->library, remove_id, &error) ? CLI_OK : cli_report(error);
+	if (argc != 3)
+	{
+		g_printerr("librelaunch link: name an item and a URL\n");
+		return CLI_USAGE;
+	}
+	status = CLI_OK;
+	item = cli_lookup(cli, argv[1], &status);
+	if (item == NULL)
+		return status;
+	{
+		g_autoptr(LaunchLink) link = launch_library_add_link(cli->library, launch_item_get_id(item), argv[2], label,
+		                                                     kind, &error);
+
+		if (link == NULL)
+			return cli_report(error);
+		g_print("%" G_GINT64_FORMAT "\n", link->id);
+	}
+	return CLI_OK;
+}
+
+static gint
+verb_meta(
+	CliContext  *cli,
+	gint         argc,
+	gchar      **argv
+){
+	g_autoptr(GError) error = NULL;
+	LaunchItem *item;
+	gint status;
+
+	if (!cli_parse(verb("meta"), NULL,
+	               "Lists, reads, sets or (with an empty value) removes metadata fields.\n\n"
+	               "Examples:\n  librelaunch meta hl2\n  librelaunch meta hl2 developer Valve\n"
+	               "  librelaunch meta hl2 developer ''",
+	               &argc, &argv))
+		return CLI_USAGE;
+	if (argc < 2 || argc > 4)
+	{
+		g_printerr("librelaunch meta: ITEM [KEY [VALUE]]\n");
+		return CLI_USAGE;
+	}
+	status = CLI_OK;
+	item = cli_lookup(cli, argv[1], &status);
+	if (item == NULL)
+		return status;
+	if (argc == 4)
+		return launch_library_set_metadata(cli->library, launch_item_get_id(item), argv[2], argv[3], "user", &error)
+		       ? CLI_OK : cli_report(error);
+	if (argc == 3)
+	{
+		g_autofree gchar *value = launch_library_get_metadata(cli->library, launch_item_get_id(item), argv[2]);
+
+		if (value == NULL)
+			return CLI_NOT_FOUND;
+		g_print("%s\n", value);
+		return CLI_OK;
+	}
+	{
+		g_autoptr(GPtrArray) entries = launch_library_list_metadata(cli->library, launch_item_get_id(item));
+		guint i;
+
+		for (i = 0; i < entries->len; i++)
+		{
+			LaunchMetadataEntry *entry = g_ptr_array_index(entries, i);
+
+			g_print("%s\t%s\t%s\n", entry->key, entry->value, entry->source);
+		}
+	}
+	return CLI_OK;
+}
+
+/* -- profiles ---------------------------------------------------------------------------- */
+
+static gint
+verb_profile(
+	CliContext  *cli,
+	gint         argc,
+	gchar      **argv
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LaunchProfile) profile = NULL;
+	g_autofree gchar *command = NULL;
+	g_autofree gchar *cwd = NULL;
+	g_autofree gchar *sandbox = NULL;
+	g_autofree gchar *gpu = NULL;
+	g_autofree gchar *runner = NULL;
+	g_autofree gchar *via = NULL;
+	g_autofree gchar *pre = NULL;
+	g_autofree gchar *post = NULL;
+	g_auto(GStrv) args = NULL;
+	g_auto(GStrv) env = NULL;
+	g_auto(GStrv) wrappers = NULL;
+	gboolean clear_args = FALSE;
+	gboolean clear_env = FALSE;
+	gboolean clear_wrappers = FALSE;
+	const gchar *action;
+	LaunchItem *item;
+	gint status;
+	guint i;
+	GOptionEntry entries[] = {
+		{ "command", 'c', 0, G_OPTION_ARG_STRING, &command, "Command line replacing the provider's", "CMD" },
+		{ "arg", 'a', 0, G_OPTION_ARG_STRING_ARRAY, &args, "Extra argument (repeat; replaces the list)", "ARG" },
+		{ "env", 'e', 0, G_OPTION_ARG_STRING_ARRAY, &env, "KEY=VALUE (repeat; replaces the list)", "KV" },
+		{ "wrapper", 'w', 0, G_OPTION_ARG_STRING_ARRAY, &wrappers, "Wrapper (repeat, outermost first)", "W" },
+		{ "clear-args", 0, 0, G_OPTION_ARG_NONE, &clear_args, "Remove the extra arguments", NULL },
+		{ "clear-env", 0, 0, G_OPTION_ARG_NONE, &clear_env, "Remove the environment entries", NULL },
+		{ "clear-wrappers", 0, 0, G_OPTION_ARG_NONE, &clear_wrappers, "Remove the wrappers", NULL },
+		{ "cwd", 0, 0, G_OPTION_ARG_STRING, &cwd, "Working directory", "DIR" },
+		{ "sandbox", 0, 0, G_OPTION_ARG_STRING, &sandbox, "nonet, firejail, bwrap:ARGS, ...", "S" },
+		{ "gpu", 0, 0, G_OPTION_ARG_STRING, &gpu, "dgpu or ''", "GPU" },
+		{ "runner", 0, 0, G_OPTION_ARG_STRING, &runner, "wine:ID, proton:ID, umu:ID", "R" },
+		{ "via", 0, 0, G_OPTION_ARG_STRING, &via, "Launch through this item (an emulator)", "ITEM" },
+		{ "pre", 0, 0, G_OPTION_ARG_STRING, &pre, "Shell command before launching", "SH" },
+		{ "post", 0, 0, G_OPTION_ARG_STRING, &post, "Shell command after it exits", "SH" },
+		{ NULL }
+	};
+
+	if (!cli_parse(verb("profile"), entries,
+	               "ACTION is list, add, set, default or remove.\n\n"
+	               "Examples:\n  librelaunch profile list hl2\n"
+	               "  librelaunch profile add hl2 gamescope -w gamemode -w 'gamescope -W 2560 -H 1440 -f'\n"
+	               "  librelaunch profile set hl2 gamescope -e DXVK_HUD=fps --sandbox nonet\n"
+	               "  librelaunch profile default hl2 gamescope\n"
+	               "  librelaunch profile add 'Super Metroid' snes --via RetroArch",
+	               &argc, &argv))
+		return CLI_USAGE;
+	if (argc < 3)
+	{
+		g_printerr("librelaunch profile: ACTION ITEM [NAME]\n");
+		return CLI_USAGE;
+	}
+	action = argv[1];
+	status = CLI_OK;
+	item = cli_lookup(cli, argv[2], &status);
+	if (item == NULL)
+		return status;
+
+	if (g_strcmp0(action, "list") == 0)
+	{
+		g_autoptr(GListModel) profiles = launch_library_list_profiles(cli->library, launch_item_get_id(item));
+
+		for (i = 0; i < g_list_model_get_n_items(profiles); i++)
+		{
+			g_autoptr(LaunchProfile) p = g_list_model_get_item(profiles, i);
+
+			g_print("%s%s\t%s\n", launch_profile_get_is_default(p) ? "*" : " ", launch_profile_get_name(p),
+			        launch_profile_get_id(p));
+		}
+		return CLI_OK;
+	}
+	if (argc != 4)
+	{
+		g_printerr("librelaunch profile %s: name the profile\n", action);
+		return CLI_USAGE;
+	}
+	if (g_strcmp0(action, "add") == 0)
+		profile = launch_profile_new(argv[3]);
+	else
+	{
+		profile = launch_library_find_profile(cli->library, launch_item_get_id(item), argv[3], &error);
+		if (profile == NULL)
+			return cli_report(error);
+	}
+	if (g_strcmp0(action, "default") == 0)
+		return launch_library_set_default_profile(cli->library, launch_profile_get_id(profile), &error)
+		       ? CLI_OK : cli_report(error);
+	if (g_strcmp0(action, "remove") == 0)
+		return launch_library_remove_profile(cli->library, launch_profile_get_id(profile), &error)
+		       ? CLI_OK : cli_report(error);
+	if (g_strcmp0(action, "add") != 0 && g_strcmp0(action, "set") != 0)
+	{
+		g_printerr("librelaunch profile: unknown action '%s'\n", action);
+		return CLI_USAGE;
+	}
+
+	/* add / set: apply what was given */
+	if (command != NULL)
+		launch_profile_set_command(profile, command);
+	if (args != NULL || clear_args)
+		launch_profile_set_args(profile, (const gchar * const *)args);
+	if (env != NULL || clear_env)
+		launch_profile_set_env(profile, (const gchar * const *)env);
+	if (wrappers != NULL || clear_wrappers)
+		launch_profile_set_wrappers(profile, (const gchar * const *)wrappers);
+	if (cwd != NULL)
+		launch_profile_set_working_dir(profile, cwd);
+	if (sandbox != NULL)
+		launch_profile_set_sandbox(profile, sandbox);
+	if (gpu != NULL)
+		launch_profile_set_gpu(profile, gpu);
+	if (runner != NULL)
+		launch_profile_set_runner(profile, runner);
+	if (pre != NULL)
+		launch_profile_set_pre_launch(profile, pre);
+	if (post != NULL)
+		launch_profile_set_post_exit(profile, post);
+	if (via != NULL)
+	{
+		LaunchItem *via_item = *via != '\0' ? cli_lookup(cli, via, &status) : NULL;
+
+		if (*via != '\0' && via_item == NULL)
+			return status;
+		launch_profile_set_via_item(profile, via_item != NULL ? launch_item_get_id(via_item) : "");
+	}
+	if (!launch_library_save_profile(cli->library, launch_item_get_id(item), profile, &error))
+		return cli_report(error);
+	return CLI_OK;
+}
+
+/* -- sessions / query ----------------------------------------------------------------- */
+
+static gint
+verb_sessions(
+	CliContext  *cli,
+	gint         argc,
+	gchar      **argv
+){
+	g_autoptr(GPtrArray) sessions = NULL;
+	LaunchItem *item = NULL;
+	gint limit = 20;
+	gint status;
+	guint i;
+	GOptionEntry entries[] = {
+		{ "limit", 'l', 0, G_OPTION_ARG_INT, &limit, "How many (default 20, 0 for all)", "N" },
+		{ NULL }
+	};
+
+	if (!cli_parse(verb("sessions"), entries, "Examples:\n  librelaunch sessions\n  librelaunch sessions hl2 -l 0",
+	               &argc, &argv))
+		return CLI_USAGE;
+	if (argc > 1)
+	{
+		status = CLI_OK;
+		item = cli_lookup(cli, argv[1], &status);
+		if (item == NULL)
+			return status;
+	}
+	sessions = launch_library_list_sessions(cli->library, item != NULL ? launch_item_get_id(item) : NULL,
+	                                        (guint)MAX(limit, 0));
+	for (i = 0; i < sessions->len; i++)
+	{
+		LaunchSessionRecord *record = g_ptr_array_index(sessions, i);
+		LaunchItem *owner = launch_library_get_item_by_id(cli->library, record->item_id);
+		g_autofree gchar *when = cli_format_time(record->started);
+		g_autofree gchar *duration = cli_format_duration(record->ended > 0 ? record->ended - record->started : 0);
+
+		g_autofree gchar *state = record->ended > 0 ? g_strdup_printf("exit %d", record->exit_status)
+		                                            : g_strdup("running");
+
+		g_print("%s\t%s\t%s\t%s\n", when, duration, state,
+		        owner != NULL ? launch_item_get_title(owner) : record->item_id);
+	}
+	return CLI_OK;
+}
+
+static gint
+verb_query(
+	CliContext  *cli,
+	gint         argc,
+	gchar      **argv
+){
+	g_autoptr(LaunchQueryResult) result = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *format_text = NULL;
+	g_autofree gchar *text = NULL;
+	g_autofree gchar *out = NULL;
+	CliFormat format;
+	guint r;
+	guint c;
+	GOptionEntry entries[] = {
+		{ "format", 'f', 0, G_OPTION_ARG_STRING, &format_text, "table, tsv, csv, json or yaml", "FORMAT" },
+		{ NULL }
+	};
+
+	if (!cli_parse(verb("query"), entries,
+	               "Runs LQL over the library.  Sources: items, sessions, tags, collections.\n\n"
+	               "Examples:\n"
+	               "  librelaunch query 'items | filter favorite | sort last_played DESC | limit 10'\n"
+	               "  librelaunch query 'items | filter \"rpg\" in tags and playtime_h < 1 | fields title'\n"
+	               "  librelaunch query 'sessions | summarize hours = sum(duration) / 3600, by: title'\n"
+	               "  librelaunch query 'tags | sort items DESC' --format=json",
+	               &argc, &argv) ||
+	    !cli_parse_format(format_text, &format, FALSE))
+		return CLI_USAGE;
+	if (argc < 2)
+	{
+		g_printerr("librelaunch query: give an LQL query\n");
+		return CLI_USAGE;
+	}
+	text = g_strjoinv(" ", argv + 1);
+	result = launch_query_run(cli->library, text, &error);
+	if (result == NULL)
+		return cli_report(error);
+	switch (format)
+	{
+	case CLI_FORMAT_TABLE:
+		out = launch_query_result_to_text(result);
+		g_print("%s", out);
+		break;
+	case CLI_FORMAT_CSV:
+		out = launch_query_result_to_csv(result);
+		g_print("%s", out);
+		break;
+	case CLI_FORMAT_JSON:
+		out = launch_query_result_to_json(result);
+		g_print("%s\n", out);
+		break;
+	case CLI_FORMAT_YAML:
+		{
+			g_autoptr(JsonParser) parser = json_parser_new();
+
+			out = launch_query_result_to_json(result);
+			if (json_parser_load_from_data(parser, out, -1, NULL))
+				cli_print_yaml(json_parser_get_root(parser));
+		}
+		break;
+	default:
+		for (r = 0; r < launch_query_result_get_n_rows(result); r++)
+		{
+			for (c = 0; c < launch_query_result_get_n_columns(result); c++)
+			{
+				g_autofree gchar *cell = launch_query_result_get_text(result, r, c);
+
+				g_print("%s%s", c > 0 ? "\t" : "", cell);
+			}
+			g_print("\n");
+		}
+		break;
+	}
+	return CLI_OK;
+}
+
+/* -- collections ------------------------------------------------------------------------ */
+
+static gint
+verb_collection(
+	CliContext  *cli,
+	gint         argc,
+	gchar      **argv
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *query = NULL;
+	g_autofree gchar *description = NULL;
+	LaunchCollection *collection;
+	const gchar *action;
+	GListModel *all;
+	guint i;
+	GOptionEntry entries[] = {
+		{ "query", 'q', 0, G_OPTION_ARG_STRING, &query, "Make it a smart collection with this LQL query", "LQL" },
+		{ "description", 'D', 0, G_OPTION_ARG_STRING, &description, "A description", "TEXT" },
+		{ NULL }
+	};
+
+	if (!cli_parse(verb("collection"), entries,
+	               "ACTION is list, create, items, add, drop or delete.\n\n"
+	               "Examples:\n  librelaunch collection list\n  librelaunch collection create 'Couch co-op'\n"
+	               "  librelaunch collection add 'Couch co-op' 'Overcooked 2'\n"
+	               "  librelaunch collection create Unplayed --query 'items | filter launch_count == 0'\n"
+	               "  librelaunch collection items Unplayed",
+	               &argc, &argv))
+		return CLI_USAGE;
+	action = argc > 1 ? argv[1] : "list";
+	all = launch_library_get_collections(cli->library);
+
+	if (g_strcmp0(action, "list") == 0)
+	{
+		for (i = 0; i < g_list_model_get_n_items(all); i++)
+		{
+			g_autoptr(LaunchCollection) c = g_list_model_get_item(all, i);
+
+			g_print("%s\t%s\t%s\n", launch_collection_get_name(c), launch_collection_is_smart(c) ? "smart" : "manual",
+			        launch_collection_get_query(c));
+		}
+		return CLI_OK;
+	}
+	if (argc < 3)
+	{
+		g_printerr("librelaunch collection %s: name the collection\n", action);
+		return CLI_USAGE;
+	}
+	if (g_strcmp0(action, "create") == 0)
+	{
+		g_autoptr(LaunchCollection) fresh = launch_collection_new(argv[2], query);
+
+		if (description != NULL)
+			launch_collection_set_description(fresh, description);
+		return launch_library_save_collection(cli->library, fresh, &error) ? CLI_OK : cli_report(error);
+	}
+	collection = launch_library_get_collection(cli->library, argv[2]);
+	if (collection == NULL)
+	{
+		g_printerr("librelaunch: no collection '%s'\n", argv[2]);
+		return CLI_NOT_FOUND;
+	}
+	if (g_strcmp0(action, "items") == 0)
+	{
+		g_autoptr(GListModel) items = launch_library_list_collection_items(cli->library,
+		                                                                   launch_collection_get_id(collection), &error);
+		CliFormat format;
+
+		if (items == NULL)
+			return cli_report(error);
+		cli_parse_format(NULL, &format, TRUE);
+		cli_print_items(cli, items, format);
+		return CLI_OK;
+	}
+	if (g_strcmp0(action, "delete") == 0)
+		return launch_library_remove_collection(cli->library, launch_collection_get_id(collection), &error)
+		       ? CLI_OK : cli_report(error);
+	if (g_strcmp0(action, "add") == 0 || g_strcmp0(action, "drop") == 0)
+	{
+		gint status = CLI_OK;
+		gint a;
+
+		for (a = 3; a < argc; a++)
+		{
+			LaunchItem *item = cli_lookup(cli, argv[a], &status);
+			gboolean ok;
+
+			if (item == NULL)
+				return status;
+			ok = g_strcmp0(action, "add") == 0
+			     ? launch_library_add_to_collection(cli->library, launch_collection_get_id(collection),
+			                                        launch_item_get_id(item), &error)
+			     : launch_library_remove_from_collection(cli->library, launch_collection_get_id(collection),
+			                                             launch_item_get_id(item), &error);
+			if (!ok)
+				return cli_report(error);
+		}
+		return CLI_OK;
+	}
+	g_printerr("librelaunch collection: unknown action '%s'\n", action);
+	return CLI_USAGE;
+}
+
+/* -- export / import / providers ------------------------------------------------------- */
+
+static gint
+verb_export(
+	CliContext  *cli,
+	gint         argc,
+	gchar      **argv
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *text = NULL;
+
+	if (!cli_parse(verb("export"), NULL,
+	               "Writes the library as YAML to FILE, or stdout.\n\nExample:\n"
+	               "  librelaunch export ~/backups/librelaunch-$(date +%F).yaml",
+	               &argc, &argv))
+		return CLI_USAGE;
+	text = launch_library_export(cli->library, &error);
+	if (text == NULL)
+		return cli_report(error);
+	if (argc > 1)
+		return g_file_set_contents(argv[1], text, -1, &error) ? CLI_OK : cli_report(error);
+	g_print("%s", text);
+	return CLI_OK;
+}
+
+static gint
+verb_import(
+	CliContext  *cli,
+	gint         argc,
+	gchar      **argv
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *text = NULL;
+	guint added;
+	guint updated;
+
+	if (!cli_parse(verb("import"), NULL,
+	               "Merges an export into the library; nothing is deleted.\n\nExample:\n"
+	               "  librelaunch import ~/backups/librelaunch-2026-12-11.yaml",
+	               &argc, &argv))
+		return CLI_USAGE;
+	if (argc != 2)
+	{
+		g_printerr("librelaunch import: give the file\n");
+		return CLI_USAGE;
+	}
+	if (!g_file_get_contents(argv[1], &text, NULL, &error) ||
+	    !launch_library_import(cli->library, text, &added, &updated, &error))
+		return cli_report(error);
+	g_print("%u added, %u updated\n", added, updated);
+	return CLI_OK;
+}
+
+static gint
+verb_providers(
+	CliContext  *cli,
+	gint         argc,
+	gchar      **argv
+){
+	GListModel *providers;
+	guint i;
+
+	if (!cli_parse(verb("providers"), NULL, NULL, &argc, &argv))
+		return CLI_USAGE;
+	providers = launch_provider_registry_list(launch_service_get_providers(cli->service));
+	for (i = 0; i < g_list_model_get_n_items(providers); i++)
+	{
+		g_autoptr(LaunchProvider) provider = g_list_model_get_item(providers, i);
+		g_autoptr(GError) why = NULL;
+		gboolean available = launch_provider_is_available(provider, &why);
+
+		g_print("%-10s %-24s %-8s %s%s\n", launch_provider_get_id(provider), launch_provider_get_name(provider),
+		        launch_service_is_provider_enabled(cli->service, launch_provider_get_id(provider)) ? "enabled" : "disabled",
+		        available ? "available" : "unavailable: ", available ? "" : why->message);
+	}
+	return CLI_OK;
+}
+
+/* -- the table ---------------------------------------------------------------------------- */
+
+const CliVerb launch_cli_verbs[] = {
+	{ "list", "", "List items (filters, sort, formats incl. fzf)", verb_list },
+	{ "search", "WORDS...", "Full-text search", verb_search },
+	{ "show", "ITEM", "Show an item: details, profiles, notes, history", verb_show },
+	{ "launch", "ITEM", "Launch an item", verb_launch },
+	{ "pick", "", "Choose with fzf and launch", verb_pick },
+	{ "scan", "[PROVIDER]", "Scan providers for items", verb_scan },
+	{ "add", "PROGRAM", "Add an item", verb_add },
+	{ "edit", "ITEM", "Change an item's fields", verb_edit },
+	{ "remove", "ITEM", "Remove an item", verb_remove },
+	{ "tag", "ITEM TAG...", "Add tags", verb_tag },
+	{ "untag", "ITEM TAG...", "Remove tags", verb_untag },
+	{ "note", "ITEM TEXT", "Add (or --remove) a note", verb_note },
+	{ "link", "ITEM URL", "Add (or --remove) a related link", verb_link },
+	{ "meta", "ITEM [KEY [VALUE]]", "List, get or set metadata", verb_meta },
+	{ "profile", "ACTION ITEM [NAME]", "List, add, set, default or remove profiles", verb_profile },
+	{ "sessions", "[ITEM]", "Launch history", verb_sessions },
+	{ "query", "LQL", "Query the library with LQL", verb_query },
+	{ "collection", "ACTION [NAME] [ITEM...]", "Manage collections and smart collections", verb_collection },
+	{ "export", "[FILE]", "Export the library as YAML", verb_export },
+	{ "import", "FILE", "Merge an export into the library", verb_import },
+	{ "providers", "", "List providers and their state", verb_providers },
+	{ NULL, NULL, NULL, NULL }
+};

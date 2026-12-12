@@ -25,7 +25,8 @@ librelaunch is a library-first app and game launcher written in gnu89 C on GLib/
 - [[file:library/items-and-profiles.org][Items and profiles]]: the item model, launch profiles, saving and conflicts.
 - [[file:library/organization.org][Organization]]: tags, collections, notes, links, metadata, artwork, search.
 - [[file:library/storage.org][Storage]]: the SQLite database, migrations, sharing it between processes.
-- [[file:library/lql.org][LQL]], [[file:library/metadata.org][metadata sources]], [[file:library/artwork.org][artwork cache]]. /(planned)/
+- [[file:library/lql.org][LQL]]: query sources and smart collections.
+- [[file:library/metadata.org][Metadata sources]], [[file:library/artwork.org][artwork cache]]. /(planned)/
 
 * Providers
 - [[file:providers/index.org][Providers]]: [[file:providers/path.org][path]], [[file:providers/system.org][system]], [[file:providers/flatpak.org][flatpak]], [[file:providers/appimage.org][appimage]], and [[file:providers/writing-a-provider.org][writing your own]]; source, steam, lutris, emulator and wine are planned.
@@ -34,7 +35,8 @@ librelaunch is a library-first app and game launcher written in gnu89 C on GLib/
 - [[file:launching/profiles.org][Profiles]], [[file:launching/wrappers.org][wrappers and sandboxes]], [[file:launching/sessions-and-tracking.org][sessions and tracking]]; [[file:launching/runners.org][runners]] (wine, proton, umu) are planned.
 
 * Clients
-- [[file:clients/gtk.org][GTK]], [[file:clients/cli.org][CLI and fzf]], [[file:clients/picker.org][picker]], [[file:clients/daemon.org][daemon]]. /(planned)/
+- [[file:clients/cli.org][CLI and fzf]]: every verb, formats, exit status, fzf recipes.
+- [[file:clients/gtk.org][GTK]], [[file:clients/picker.org][picker]], [[file:clients/daemon.org][daemon]]. /(planned)/
 
 * Control
 - [[file:control/protocol.org][Control protocol]], [[file:control/librelaunchctl.org][librelaunchctl]], [[file:control/mcp.org][MCP]]. /(planned)/

@@ -13,7 +13,7 @@
 # -- Project ----------------------------------------------------------------
 PROJECT_NAME  = librelaunch
 VERSION_MAJOR = 0
-VERSION_MINOR = 3
+VERSION_MINOR = 4
 VERSION_MICRO = 0
 VERSION       = $(VERSION_MAJOR).$(VERSION_MINOR).$(VERSION_MICRO)
 API_VERSION   = 1.0
@@ -233,6 +233,6 @@ LIB_CFLAGS = $(CFLAGS_BASE) $(CFLAGS_OPT) $(CFLAGS_SAN) $(LIB_PKG_CFLAGS) $(OPT_
 # headers need (make layering-check enforces the rest).
 CLIENT_ALL_CFLAGS = $(CFLAGS_BASE) $(CFLAGS_OPT) $(CFLAGS_SAN) $(LIB_PKG_CFLAGS) $(CLIENT_CFLAGS) \
                     -DG_LOG_DOMAIN=\"LaunchClient\" -DGLIB_VERSION_MIN_REQUIRED=GLIB_VERSION_2_80 \
-                    -Isrc -I$(OUTDIR)
+                    -Isrc -Iclients -I$(OUTDIR)
 
 LIB_LDFLAGS = $(LDFLAGS_SAN) $(HARDEN_LDFLAGS) $(LIB_PKG_LIBS) $(OPT_LIBS) -ldl -lm

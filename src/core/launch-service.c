@@ -622,10 +622,6 @@ launch_service_build_command(
 		launch_command_prepend_strv(command, prefix);
 	}
 
-	/* identify the launch to the program and to scripts */
-	launch_command_set_env(command, "LAUNCH_ITEM_ID", launch_item_get_id(item) != NULL ? launch_item_get_id(item) : "");
-	launch_command_set_env(command, "LAUNCH_ITEM_TITLE", launch_item_get_title(item));
-	launch_command_set_env(command, "LAUNCH_PROFILE", launch_profile_get_name(profile));
 	return g_steal_pointer(&command);
 }
 
@@ -800,6 +796,12 @@ launch_service_launch(
 	command = launch_service_build_command(self, item, chosen, error);
 	if (command == NULL)
 		return NULL;
+
+	/* identify the launch to the program and its scripts (set here, not in
+	 * build_command(), so previews show only what the profile asks for) */
+	launch_command_set_env(command, "LAUNCH_ITEM_ID", launch_item_get_id(item));
+	launch_command_set_env(command, "LAUNCH_ITEM_TITLE", launch_item_get_title(item));
+	launch_command_set_env(command, "LAUNCH_PROFILE", launch_profile_get_name(chosen));
 
 	/* 7: the scope, outermost */
 	slug = slugify(launch_item_get_title(item));

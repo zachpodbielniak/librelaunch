@@ -1300,12 +1300,13 @@ launch_library_remove_from_collection(
 /**
  * launch_library_list_collection_items:
  * @self: a #LaunchLibrary
- * @collection_id: a manual collection's id
+ * @collection_id: a collection id
  * @error: return location for a #GError
  *
- * The members of a manual collection.  A smart collection's contents come
- * from its LQL query, evaluated by the query layer: here it is
- * %LAUNCH_ERROR_NOT_SUPPORTED.
+ * The members of a collection: a manual one's in the order they were
+ * added; a smart one's from running its LQL query now (see
+ * launch_query_items()), which fails with %LAUNCH_ERROR_INVALID when the
+ * query does not parse or has no `id` column.
  *
  * Returns: (transfer full) (nullable): a #GListModel of #LaunchItem in
  *   collection order
@@ -1317,18 +1318,16 @@ launch_library_list_collection_items(
 	GError        **error
 ){
 	g_autoptr(OrmResult) result = NULL;
+	LaunchCollection *collection;
 	GListStore *store;
 
 	g_return_val_if_fail(LAUNCH_IS_LIBRARY(self), NULL);
 
 	if (!require_collection(self, collection_id, error))
 		return NULL;
-	if (launch_collection_is_smart(launch_library_get_collection(self, collection_id)))
-	{
-		g_set_error(error, LAUNCH_ERROR, LAUNCH_ERROR_NOT_SUPPORTED,
-		            "a smart collection's items come from its query");
-		return NULL;
-	}
+	collection = launch_library_get_collection(self, collection_id);
+	if (launch_collection_is_smart(collection))
+		return launch_query_items(self, launch_collection_get_query(collection), error);
 	result = launch_store_query(self->store, error,
 	                            "SELECT item_id FROM collection_items WHERE collection_id = ? ORDER BY position",
 	                            LS_STR(collection_id), NULL);

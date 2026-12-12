@@ -350,7 +350,7 @@ test_pipeline(
 	argv = launch_command_get_argv(command);
 	g_assert_cmpstr(argv[0], ==, program);
 	g_assert_null(argv[1]);
-	g_assert_cmpstr(launch_command_get_env(command, "LAUNCH_ITEM_TITLE"), ==, "Game");
+	g_assert_null(launch_command_get_env(command, "LAUNCH_ITEM_TITLE"));
 	g_clear_pointer(&command, launch_command_unref);
 	g_clear_pointer(&argv, g_strfreev);
 

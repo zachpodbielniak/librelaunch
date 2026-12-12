@@ -28,6 +28,7 @@ LIB_SOURCES = \
 	src/store/launch-store.c \
 	src/store/launch-library.c \
 	src/store/launch-library-records.c \
+	src/store/launch-library-transfer.c \
 	src/launch/launch-command.c \
 	src/launch/launch-session.c \
 	src/interfaces/launch-importer.c \
@@ -36,6 +37,7 @@ LIB_SOURCES = \
 	src/provider/launch-provider-desktop.c \
 	src/provider/launch-provider-appimage.c \
 	src/core/launch-service.c \
+	src/lql/launch-query.c \
 	src/frontend/launch-frontend.c \
 	src/frontend/launch-frontend-registry.c
 
@@ -59,6 +61,7 @@ PUBLIC_HEADERS = \
 	src/provider/launch-provider-registry.h \
 	src/provider/launch-builtin-providers.h \
 	src/core/launch-service.h \
+	src/lql/launch-query.h \
 	src/frontend/launch-frontend.h \
 	src/frontend/launch-frontend-registry.h
 
@@ -273,14 +276,15 @@ tests test: $(TEST_BINS)
 
 # Tests that drive the real binaries need them built first.
 $(OUTDIR)/tests/test-main: $(BIN_TARGET)
+$(OUTDIR)/tests/test-cli: $(BIN_TARGET)
 
 # -- checks -----------------------------------------------------------------
 .PHONY: layering-check  ## Fail if clients/ reaches past <librelaunch.h> or src/ uses a toolkit
 layering-check:
 	@bad=0; \
-	if grep -rnE '#include *[<"](lql|orm|yaml-glib|crispy|tallow|mcp)' clients/ $(PUBLIC_HEADERS); then \
+	if grep -rnE '#include *[<"](lql\.h|lql-|orm\.h|orm-|yaml-glib|yaml-|crispy|tallow|mcp-)' clients/ $(PUBLIC_HEADERS); then \
 		echo "layering-check: clients/ and public headers must not include a vendored dependency" >&2; bad=1; fi; \
-	if grep -rnE '\b(lql|orm|yaml|crispy|tallow_suet)_[a-z_]+ *\(' clients/; then \
+	if grep -rnE '(^|[^a-z_])(lql|orm|yaml|crispy|tallow_suet)_[a-z_]+ *\(' clients/; then \
 		echo "layering-check: clients/ must not call a vendored dependency; add it to librelaunch" >&2; bad=1; fi; \
 	if grep -rnE '#include *<(gtk|adwaita)' src/; then \
 		echo "layering-check: src/ (librelaunch) must not include a toolkit header" >&2; bad=1; fi; \

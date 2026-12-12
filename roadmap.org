@@ -15,7 +15,7 @@ orm-glib migrations; items, profiles, tags, collections, notes, links, metadata,
 * DONE M3 Launch pipeline (v0.3.0)
 =LaunchCommand=, wrappers (gamescope, mangohud, gamemode, sandboxes, generic chain), runner in systemd user scopes, tracker and sessions; system, path, appimage and flatpak providers.
 
-* TODO M4 CLI and LQL
+* DONE M4 CLI and LQL (v0.4.0)
 CLI verbs and formats, =pick= with fzf, LQL sources, smart collections, export/import.
 
 * TODO M5 Control, librelaunchctl, MCP
