@@ -24,8 +24,8 @@ Grid, list and detail pages, sidebar, themes, doom/emacs/vim keymaps with minibu
 * DONE M5 Control, librelaunchctl, MCP (v0.6.0)
 JSON-RPC control socket with events, =librelaunchctl= (man page, bash completion), =librelaunchctl mcp=, =--daemon= with a systemd user unit, primary-instance logic: a second =librelaunch= raises the running window, the CLI and picker hand launches to the primary, =librelaunch stop=.
 
-* TODO M7 Library importers
-Steam, Lutris, emulator folders with presets, Wine/Proton/umu runners, source builds.
+* DONE M7 Library importers (v0.7.0)
+Steam (KeyValues parser, every library, local art) and Lutris importers with external session tracking, emulator folders with RetroArch and standalone presets, Wine/Proton/umu runners with per-item prefixes, source builds (make, cmake, meson, cargo, custom) with per-profile options; =librelaunch runners=, =systems=, =build=.
 
 * TODO M8 Metadata
 SteamGridDB, Steam store, IGDB, ScreenScraper, libretro-thumbnails, AppStream, Wikipedia; art cache; secrets; dynamic accent colour.

@@ -391,9 +391,10 @@ test_pipeline(
 	g_assert_error(error, LAUNCH_ERROR, LAUNCH_ERROR_NOT_SUPPORTED);
 	g_clear_error(&error);
 	launch_profile_set_sandbox(profile, "");
-	launch_profile_set_runner(profile, "proton:ge-9");
+	/* a runner that is not installed is named in the error */
+	launch_profile_set_runner(profile, "proton:no-such-proton");
 	g_assert_null(launch_service_build_command(f->service, item, profile, &error));
-	g_assert_error(error, LAUNCH_ERROR, LAUNCH_ERROR_NOT_SUPPORTED);
+	g_assert_error(error, LAUNCH_ERROR, LAUNCH_ERROR_NOT_FOUND);
 	g_clear_error(&error);
 
 	/* a missing program is reported by the provider */

@@ -1,0 +1,14 @@
+#+title: The wine provider
+#+description: Windows programs run through Wine, Proton or umu-launcher
+
+The =wine= provider holds Windows programs you add by hand; the reference is the program's path:
+
+#+begin_src bash
+librelaunch add ~/Games/OldGame/game.exe --provider wine --title "Old Game"
+librelaunch profile set "Old Game" default --runner proton:GE-Proton9-20
+librelaunch launch "Old Game"
+#+end_src
+
+Its command is the program alone, run from the program's directory; the launch pipeline puts the runner in front: the profile's =--runner=, else =providers.wine.default_runner= (=wine=). Each item gets its own prefix. See [[file:../launching/runners.org][runners]] for the runners, prefixes and environment.
+
+Any other item can use a runner too: a =path= item pointing at an =.exe= with =--runner umu= works the same way.

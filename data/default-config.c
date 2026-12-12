@@ -124,6 +124,9 @@ launch_config_init(
 	/* LAUNCH_CONFIG_SET_STRING(config->providers.wine_prefixes, ""); */
 	/* Directories searched for Wine and Proton builds. */
 	/* LAUNCH_CONFIG_SET_STRV(config->providers.wine_runner_dirs, "~/.local/share/Steam/compatibilitytools.d", "~/.local/share/lutris/runners/wine", NULL); */
+	/* Runner of Windows programs whose profile names none: wine, wine:NAME,
+	 * proton, proton:NAME, umu or umu:PROTON (see `librelaunch runners`). */
+	/* LAUNCH_CONFIG_SET_STRING(config->providers.wine_default_runner, "wine"); */
 
 	/* == launch: How things are started and tracked. */
 	/* Run each launch in its own systemd user scope (stop/kill the whole tree,
@@ -176,6 +179,20 @@ launch_config_init(
 	/* config->control.enabled = TRUE; */
 	/* An instance name; adds $XDG_RUNTIME_DIR/librelaunch/NAME.sock for librelaunchctl -i NAME. */
 	/* LAUNCH_CONFIG_SET_STRING(config->control.name, ""); */
+
+	/* == emulation: Emulator systems for the emulator provider. */
+	/* Directories with one folder per system (snes, gba, psx, n64, ...); ROMs
+	 * inside become items launched through that system's emulator. */
+	/* LAUNCH_CONFIG_SET_STRV(config->emulation.rom_dirs, "~/ROMs", NULL); */
+	/* "SYSTEM = COMMAND" overrides or additions; {rom} is the ROM's path and
+	 * {core:NAME} a RetroArch core: "snes = bsnes {rom}",
+	 * "gba = retroarch -L {core:mgba} {rom}".  Optionally "SYSTEM [EXT,EXT] = ...". */
+	/* LAUNCH_CONFIG_SET_STRV(config->emulation.systems, NULL); */
+	/* Where RetroArch cores ({core:NAME}) are looked up. */
+	/* LAUNCH_CONFIG_SET_STRV(config->emulation.cores_dirs, "~/.config/retroarch/cores", "~/.var/app/org.libretro.RetroArch/config/retroarch/cores", "/usr/lib64/libretro", "/usr/lib/libretro", NULL); */
+	/* The RetroArch command used by the built-in presets
+	 * ("flatpak run org.libretro.RetroArch" for the flatpak). */
+	/* LAUNCH_CONFIG_SET_STRING(config->emulation.retroarch, "retroarch"); */
 
 	/* == logging: Diagnostics. */
 	/* Least severe message printed. */

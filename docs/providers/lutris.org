@@ -1,0 +1,18 @@
+#+title: The lutris provider
+#+description: Games installed through Lutris
+
+The =lutris= provider imports the installed games of a Lutris library. The item reference is the Lutris game id.
+
+* What it reads
+Lutris's SQLite database =pga.db= (opened read-only; Lutris may be running), table =games=: =id=, =name=, =slug=, =directory=, =installed=. Only installed games are imported. Covers come from =coverart/SLUG.jpg= and hero banners from =banners/SLUG.jpg= next to the database.
+
+The database is =providers.lutris.database=, or =~/.local/share/lutris/pga.db=, or the flatpak's =~/.var/app/net.lutris.Lutris/data/lutris/pga.db=.
+
+* Launching
+=lutris lutris:rungameid/ID=, or =flatpak run net.lutris.Lutris lutris:rungameid/ID= when Lutris is the flatpak. Lutris runs the game with its own runner (Wine, an emulator, native), so the session follows processes whose command line contains the game's install directory, and ends when the last one exits.
+
+* Options
+| Option | Default |
+|--------+---------|
+| =providers.lutris.enabled= | =true= |
+| =providers.lutris.database= | detected |

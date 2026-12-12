@@ -21,4 +21,10 @@ With =launch.capture_output= (default on) a session's stdout and stderr go to =l
 =launch_service_stop()= asks first (SIGTERM), then kills (SIGKILL) after =launch.kill_timeout= seconds; force kills at once.
 
 * Programs started by other clients
-Games started through Steam or Lutris are followed by process matching when those providers arrive (=launch.external_tracking=). /(planned)/
+Steam and Lutris start games themselves: =steam -applaunch ID= returns at once when Steam already runs, or becomes the Steam client when it did not. Following that process would record a zero-second session, or one that lasts as long as Steam. So providers like these give a pattern (=get_external_match=): Steam's =AppId=ID= (its =reaper= process carries it), Lutris's install directory. With =launch.external_tracking= on, the service looks every two seconds for processes of yours whose command line contains the pattern (=launch_process_find()=, =src/launch/launch-process.h=):
+
+- once one appears, the session lasts until the last one exits, and then ends with status 0, whether or not the launcher is still running;
+- if the launcher exits with an error before anything appeared, the session ends with that status;
+- if the launcher exits cleanly and nothing appears within 120 seconds, the session ends with the launcher's status.
+
+Stopping such a session signals the matched processes (=launch_process_signal_all()=), never the launcher's scope, so the Steam client is left alone. A profile with its own command line is followed as usual.

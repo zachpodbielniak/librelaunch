@@ -22,6 +22,11 @@ G_BEGIN_DECLS
 #define LAUNCH_PROVIDER_SYSTEM   "system"
 #define LAUNCH_PROVIDER_FLATPAK  "flatpak"
 #define LAUNCH_PROVIDER_APPIMAGE "appimage"
+#define LAUNCH_PROVIDER_STEAM    "steam"
+#define LAUNCH_PROVIDER_LUTRIS   "lutris"
+#define LAUNCH_PROVIDER_EMULATOR "emulator"
+#define LAUNCH_PROVIDER_WINE     "wine"
+#define LAUNCH_PROVIDER_SOURCE   "source"
 
 LaunchProvider *
 launch_path_provider_new(
@@ -41,6 +46,86 @@ launch_flatpak_provider_new(
 LaunchProvider *
 launch_appimage_provider_new(
 	LaunchConfig *config
+);
+
+LaunchProvider *
+launch_steam_provider_new(
+	LaunchConfig *config
+);
+
+LaunchProvider *
+launch_lutris_provider_new(
+	LaunchConfig *config
+);
+
+LaunchProvider *
+launch_emulator_provider_new(
+	LaunchConfig *config
+);
+
+LaunchProvider *
+launch_wine_provider_new(
+	LaunchConfig *config
+);
+
+LaunchProvider *
+launch_source_provider_new(
+	LaunchConfig *config
+);
+
+gchar *
+launch_steam_get_root(
+	LaunchConfig *config
+);
+
+gchar **
+launch_steam_list_libraries(
+	const gchar *root
+);
+
+gchar *
+launch_lutris_get_database(
+	LaunchConfig *config
+);
+
+gchar **
+launch_emulator_list_systems(
+	LaunchConfig *config
+);
+
+gchar *
+launch_emulator_title_from_filename(
+	const gchar *filename
+);
+
+gchar *
+launch_source_get_dir(
+	LaunchConfig *config,
+	LaunchItem   *item
+);
+
+gchar *
+launch_source_get_build_option(
+	LaunchProfile *profile,
+	const gchar   *key
+);
+
+void
+launch_source_build_async(
+	LaunchConfig        *config,
+	LaunchItem          *item,
+	LaunchProfile       *profile,
+	gboolean             update,
+	GCancellable        *cancellable,
+	GAsyncReadyCallback  callback,
+	gpointer             user_data
+);
+
+gboolean
+launch_source_build_finish(
+	GAsyncResult  *result,
+	gchar        **log_path,
+	GError       **error
 );
 
 gchar **

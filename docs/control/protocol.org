@@ -118,6 +118,9 @@ A session object: =id=, =item_id=, =title=, =profile_id=, =pid=, =scope= (the sy
 | =config.get= | [=key=] | one value as text, or an object of every key |
 | =config.set= | =key=, =value=, [=confirm=] | =true=; validated, applied and saved to your YAML file. Options that widen what plugins may do need =confirm: true= (else =denied=) |
 | =library.export= | | the whole library as YAML text (=librelaunch import= reads it) |
+| =runners.list= | | =[{id, kind, name, path}]=: Wine, Proton and umu runners found |
+| =systems.list= | | the emulator provider's systems |
+| =build= | =item=, [=profile=, =update=] | ={item_id, ok, log}= when a source item's build finished |
 
 ** Added by the GTK client
 | Method | Params | Result |
@@ -151,6 +154,7 @@ After =events.subscribe= the connection also receives notifications:
 | =session= | =started=, =exited= | the session |
 | =scan= | =started= (data: the provider or null), =finished= | ={provider, added, updated}= |
 | =config= | =changed= | ={key, value}= |
+| =build= | =started= (data: the item), =finished= | ={item_id, ok, log}= |
 
 Events reach each connection in the order they happened. Changes another process made to the database (the CLI writes directly) are picked up within two seconds, or at once before the next request, and announced as =added= / =removed= item events.
 

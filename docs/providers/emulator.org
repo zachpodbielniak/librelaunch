@@ -1,0 +1,62 @@
+#+title: The emulator provider
+#+description: ROMs in per-system folders, launched through their emulator
+
+The =emulator= provider turns ROM files into items. Each directory of =emulation.rom_dirs= (default =~/ROMs=) holds one folder per system, the layout EmulationStation-style frontends use:
+
+#+begin_example
+~/ROMs/snes/Chrono Trigger (USA).sfc
+~/ROMs/gba/Favourites/Metroid Fusion (Europe).gba
+~/ROMs/psx/Final Fantasy VII (Disc 1).chd
+#+end_example
+
+A file whose extension belongs to its folder's system becomes an item of kind =rom=; the reference is =SYSTEM:PATH=. Folders are searched three levels deep; =media=, =covers= and =boxart= folders are skipped. The title drops the extension and every =(...)= and =[...]= tag (=launch_emulator_title_from_filename()=). A cover named like the ROM (=NAME.png= or =.jpg=) beside it, in =covers/=, =media/covers/= or =boxart/= of the system folder becomes the item's cover.
+
+=librelaunch systems= lists the known systems.
+
+* Commands
+Each system has a command template:
+
+| Placeholder | Becomes |
+|-------------+---------|
+| ={rom}= | the ROM's path (always one argument, spaces and all) |
+| ={core:NAME}= | =NAME_libretro.so= found in =emulation.cores_dirs=; an error names a missing core |
+| ={retroarch}= | the =emulation.retroarch= command (=retroarch=, or =flatpak run org.libretro.RetroArch=) |
+| ={system}= | the system's name |
+
+Built-in presets:
+
+| Systems | Extensions | Command |
+|---------+------------+---------|
+| =nes= | nes fds unf unif zip 7z | ={retroarch} -L {core:fceumm} {rom}= |
+| =snes= | sfc smc fig swc bs zip 7z | ={retroarch} -L {core:snes9x} {rom}= |
+| =n64= | n64 z64 v64 zip 7z | ={retroarch} -L {core:mupen64plus_next} {rom}= |
+| =gb=, =gbc= | gb / gbc, zip 7z | ={retroarch} -L {core:gambatte} {rom}= |
+| =gba= | gba zip 7z | ={retroarch} -L {core:mgba} {rom}= |
+| =nds= | nds zip 7z | ={retroarch} -L {core:melonds} {rom}= |
+| =genesis=, =megadrive=, =mastersystem=, =gamegear=, =segacd= | md gen smd bin / sms / gg / cue chd m3u | ={retroarch} -L {core:genesis_plus_gx} {rom}= |
+| =saturn= | cue chd m3u | ={retroarch} -L {core:mednafen_saturn} {rom}= |
+| =dreamcast= | cdi gdi chd m3u | ={retroarch} -L {core:flycast} {rom}= |
+| =psx= | cue chd pbp m3u | ={retroarch} -L {core:pcsx_rearmed} {rom}= |
+| =psp= | iso cso pbp chd | ={retroarch} -L {core:ppsspp} {rom}= |
+| =pcengine= | pce cue chd zip | ={retroarch} -L {core:mednafen_pce} {rom}= |
+| =atari2600= | a26 bin zip | ={retroarch} -L {core:stella} {rom}= |
+| =arcade=, =mame= | zip 7z | ={retroarch} -L {core:mame} {rom}= |
+| =gc=, =gamecube=, =wii= | iso rvz gcm gcz ciso / wbfs wad | =dolphin-emu -b -e {rom}= |
+| =ps2= | iso chd cso gz | =pcsx2-qt {rom}= |
+
+* Your own systems
+=emulation.systems= adds systems or replaces presets, one line each, ="SYSTEM = COMMAND"= or ="SYSTEM [EXT,EXT] = COMMAND"=:
+
+#+begin_src yaml
+emulation:
+  rom_dirs: [~/ROMs, /mnt/games/roms]
+  systems:
+    - "snes = bsnes {rom}"
+    - "gba = mgba-qt -f {rom}"
+    - "msx [rom,dsk,cas] = openmsx -cart {rom}"
+  retroarch: flatpak run org.libretro.RetroArch
+#+end_src
+
+A replaced preset keeps its extensions unless the line gives new ones. A profile can still override everything with its own command line, add arguments, wrappers or a sandbox, as for any item.
+
+The alternative for a single ROM is a profile =via= an emulator item (=librelaunch profile add ROM name --via RetroArch=), see [[file:../launching/profiles.org][profiles]].

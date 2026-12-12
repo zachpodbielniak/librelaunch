@@ -114,6 +114,8 @@ Windows programs through Wine, Proton or umu-launcher.
 
 - =providers.wine.runner_dirs= (string-list; default =~/.local/share/Steam/compatibilitytools.d,~/.local/share/lutris/runners/wine=) :: Directories searched for Wine and Proton builds. A path; =~/= is expanded.
 
+- =providers.wine.default_runner= (string; default =wine=) :: Runner of Windows programs whose profile names none: wine, wine:NAME, proton, proton:NAME, umu or umu:PROTON (see `librelaunch runners`).
+
 * =launch=
 How things are started and tracked.
 
@@ -167,6 +169,17 @@ The local control socket used by librelaunchctl and the CLI.
 - =control.enabled= (boolean; default =true=) :: Serve $XDG_RUNTIME_DIR/librelaunch/control.sock (same user only). Takes effect after a restart.
 
 - =control.name= (string; default empty) :: An instance name; adds $XDG_RUNTIME_DIR/librelaunch/NAME.sock for librelaunchctl -i NAME. Takes effect after a restart.
+
+* =emulation=
+Emulator systems for the emulator provider.
+
+- =emulation.rom_dirs= (string-list; default =~/ROMs=) :: Directories with one folder per system (snes, gba, psx, n64, ...); ROMs inside become items launched through that system's emulator. A path; =~/= is expanded.
+
+- =emulation.systems= (string-list; default empty list) :: "SYSTEM = COMMAND" overrides or additions; {rom} is the ROM's path and {core:NAME} a RetroArch core: "snes = bsnes {rom}", "gba = retroarch -L {core:mgba} {rom}".  Optionally "SYSTEM [EXT,EXT] = ...".
+
+- =emulation.cores_dirs= (string-list; default =~/.config/retroarch/cores,~/.var/app/org.libretro.RetroArch/config/retroarch/cores,/usr/lib64/libretro,/usr/lib/libretro=) :: Where RetroArch cores ({core:NAME}) are looked up. A path; =~/= is expanded.
+
+- =emulation.retroarch= (string; default =retroarch=) :: The RetroArch command used by the built-in presets ("flatpak run org.libretro.RetroArch" for the flatpak).
 
 * =logging=
 Diagnostics.

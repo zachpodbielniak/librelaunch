@@ -145,6 +145,9 @@ static const LaunchConfigOption options[] = {
 	LIST("providers.wine.runner_dirs", providers.wine_runner_dirs,
 	     "~/.local/share/Steam/compatibilitytools.d,~/.local/share/lutris/runners/wine", F_PATH,
 	     "Directories searched for Wine and Proton builds."),
+	STR("providers.wine.default_runner", providers.wine_default_runner, "wine", F_NONE,
+	    "Runner of Windows programs whose profile names none: wine, wine:NAME,\n"
+	    "proton, proton:NAME, umu or umu:PROTON (see `librelaunch runners`)."),
 
 	SECTION("launch", "How things are started and tracked."),
 	BOOL("launch.systemd_scope", launch.systemd_scope, "true", F_NONE,
@@ -199,6 +202,22 @@ static const LaunchConfigOption options[] = {
 	     "Serve $XDG_RUNTIME_DIR/librelaunch/control.sock (same user only)."),
 	STR("control.name", control.name, "", F_RESTART,
 	    "An instance name; adds $XDG_RUNTIME_DIR/librelaunch/NAME.sock for librelaunchctl -i NAME."),
+
+	SECTION("emulation", "Emulator systems for the emulator provider."),
+	LIST("emulation.rom_dirs", emulation.rom_dirs, "~/ROMs", F_PATH,
+	     "Directories with one folder per system (snes, gba, psx, n64, ...); ROMs\n"
+	     "inside become items launched through that system's emulator."),
+	LIST("emulation.systems", emulation.systems, "", F_NONE,
+	     "\"SYSTEM = COMMAND\" overrides or additions; {rom} is the ROM's path and\n"
+	     "{core:NAME} a RetroArch core: \"snes = bsnes {rom}\",\n"
+	     "\"gba = retroarch -L {core:mgba} {rom}\".  Optionally \"SYSTEM [EXT,EXT] = ...\"."),
+	LIST("emulation.cores_dirs", emulation.cores_dirs,
+	     "~/.config/retroarch/cores,~/.var/app/org.libretro.RetroArch/config/retroarch/cores,"
+	     "/usr/lib64/libretro,/usr/lib/libretro", F_PATH,
+	     "Where RetroArch cores ({core:NAME}) are looked up."),
+	STR("emulation.retroarch", emulation.retroarch, "retroarch", F_NONE,
+	    "The RetroArch command used by the built-in presets\n"
+	    "(\"flatpak run org.libretro.RetroArch\" for the flatpak)."),
 
 	SECTION("logging", "Diagnostics."),
 	ENUM("logging.level", logging.level, "warning", "error|warning|message|info|debug", F_NONE,

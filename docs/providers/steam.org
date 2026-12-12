@@ -1,0 +1,32 @@
+#+title: The steam provider
+#+description: Installed Steam games, read from Steam's own files
+
+The =steam= provider imports the games installed in your Steam libraries without an account, API key or network: it reads Steam's files. The item reference is the app id.
+
+* What it reads
+| File | For |
+|------+-----|
+| =ROOT/steamapps/libraryfolders.vdf= | every library folder (other drives included) |
+| =LIBRARY/steamapps/appmanifest_ID.acf= | one installed app: id, name, =StateFlags= |
+| =ROOT/appcache/librarycache/ID/library_600x900.jpg= | the cover (older layout: =ID_library_600x900.jpg=) |
+| =ROOT/appcache/librarycache/ID/library_hero.jpg= | the hero banner |
+
+=ROOT= is =providers.steam.root=, or the first of =~/.steam/steam=, =~/.local/share/Steam= and the flatpak's =~/.var/app/com.valvesoftware.Steam/.local/share/Steam= that has a =steamapps= folder. The files are Valve's KeyValues text format, parsed by =launch_vdf_parse()= (=src/provider/launch-vdf.h=), which returns a nested =a{sv}= GVariant usable from any GI language.
+
+Only fully installed apps (=StateFlags= bit 4) are imported. Proton builds, the Steam Linux Runtime, Steamworks redistributables and SteamVR are tools, not games: they are skipped (Proton builds show up as [[file:../launching/runners.org][runners]] instead). Rescans keep your edits (title, tags, favourites, notes).
+
+* Launching
+| Steam is | Command |
+|----------+---------|
+| the flatpak | =flatpak run com.valvesoftware.Steam -applaunch ID= |
+| native (=steam= in =$PATH=) | =steam -applaunch ID= |
+| neither found | =xdg-open steam://rungameid/ID= |
+
+Steam starts the game itself, so the session follows the game: Steam runs every game under a =reaper ... AppId=ID= process, and the session lasts while any process with =AppId=ID= in its command line runs. Stopping the session signals those processes, never the Steam client. A profile's extra arguments go after the app id; for in-game launch options use Steam's own per-game settings.
+
+* Options
+| Option | Default |
+|--------+---------|
+| =providers.steam.enabled= | =true= |
+| =providers.steam.root= | detected |
+| =launch.external_tracking= | =true=: follow the game's processes |

@@ -115,6 +115,8 @@ typedef struct
  * @wine_enabled: `providers.wine.enabled`
  * @wine_prefixes: `providers.wine.prefixes` ("" for the data dir)
  * @wine_runner_dirs: (array zero-terminated=1): `providers.wine.runner_dirs`
+ * @wine_default_runner: `providers.wine.default_runner`, the runner of
+ *   Windows items whose profile names none
  *
  * The `providers` section, flattened: one member per provider option.
  */
@@ -138,6 +140,7 @@ typedef struct
 	gboolean   wine_enabled;
 	gchar     *wine_prefixes;
 	gchar    **wine_runner_dirs;
+	gchar     *wine_default_runner;
 } LaunchConfigProviders;
 
 /**
@@ -236,6 +239,26 @@ typedef struct
 	gchar *file;
 } LaunchConfigLogging;
 
+/**
+ * LaunchConfigEmulation:
+ * @rom_dirs: (array zero-terminated=1): `emulation.rom_dirs`, directories
+ *   holding one folder per system (snes/, gba/, psx/, ...)
+ * @systems: (array zero-terminated=1): `emulation.systems`, "SYSTEM =
+ *   COMMAND" overrides and additions
+ * @cores_dirs: (array zero-terminated=1): `emulation.cores_dirs`, where
+ *   RetroArch cores are looked up for `{core:NAME}`
+ * @retroarch: `emulation.retroarch`, the RetroArch command
+ *
+ * The `emulation` section.
+ */
+typedef struct
+{
+	gchar **rom_dirs;
+	gchar **systems;
+	gchar **cores_dirs;
+	gchar  *retroarch;
+} LaunchConfigEmulation;
+
 #define LAUNCH_TYPE_CONFIG (launch_config_get_type ())
 G_DECLARE_FINAL_TYPE(LaunchConfig, launch_config, LAUNCH, CONFIG, GObject)
 
@@ -250,6 +273,7 @@ G_DECLARE_FINAL_TYPE(LaunchConfig, launch_config, LAUNCH, CONFIG, GObject)
  * @plugins: the `plugins` section
  * @control: the `control` section
  * @logging: the `logging` section
+ * @emulation: the `emulation` section
  *
  * The effective configuration.  Read members directly from C; from other
  * languages use launch_config_get_string() and friends.  Change values
@@ -272,6 +296,7 @@ struct _LaunchConfig
 	LaunchConfigPlugins    plugins;
 	LaunchConfigControl    control;
 	LaunchConfigLogging    logging;
+	LaunchConfigEmulation  emulation;
 };
 
 /**

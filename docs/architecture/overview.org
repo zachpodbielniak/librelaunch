@@ -35,7 +35,8 @@ Every write has exactly one owner. Records (items, profiles, tags, notes, links,
 | =launch-service.h= | =LaunchService=, the operation layer: see [[file:launch-pipeline.org][the launch pipeline]] |
 | =launch-command.h=, =launch-session.h= | commands and sessions |
 | =launch-query.h= | LQL over the library: see [[file:../library/lql.org][LQL]] |
-| =launch-provider.h=, =launch-provider-registry.h=, =launch-builtin-providers.h=, =launch-importer.h= | providers: see [[file:../providers/index.org][providers]] |
+| =launch-provider.h=, =launch-provider-registry.h=, =launch-builtin-providers.h=, =launch-importer.h=, =launch-vdf.h= | providers and Valve's KeyValues parser: see [[file:../providers/index.org][providers]] |
+| =launch-runner.h=, =launch-process.h= | Wine/Proton/umu runners and process matching for external tracking: see [[file:../launching/runners.org][runners]] |
 | =launch-keymap.h=, =launch-commands.h= | key names, doom/emacs/vim keymaps, the named-command registry and the minibuffer model: see [[file:../configuration/keybindings.org][keybindings]] |
 | =launch-control-server.h=, =launch-control-client.h=, =launch-control-provider.h=, =launch-json.h= | the control socket, its client, modules that add methods, the shared JSON form of the model: see [[file:../control/protocol.org][the control protocol]] and [[file:process-model.org][the process model]] |
 | =launch-theme.h= | colour themes shared by graphical frontends: see [[file:../configuration/themes.org][themes]] |

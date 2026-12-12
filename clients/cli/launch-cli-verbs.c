@@ -1179,6 +1179,7 @@ verb_profile(
 	g_autofree gchar *sandbox = NULL;
 	g_autofree gchar *gpu = NULL;
 	g_autofree gchar *runner = NULL;
+	g_autofree gchar *provider_data = NULL;
 	g_autofree gchar *via = NULL;
 	g_autofree gchar *pre = NULL;
 	g_autofree gchar *post = NULL;
@@ -1203,7 +1204,9 @@ verb_profile(
 		{ "cwd", 0, 0, G_OPTION_ARG_STRING, &cwd, "Working directory", "DIR" },
 		{ "sandbox", 0, 0, G_OPTION_ARG_STRING, &sandbox, "nonet, firejail, bwrap:ARGS, ...", "S" },
 		{ "gpu", 0, 0, G_OPTION_ARG_STRING, &gpu, "dgpu or ''", "GPU" },
-		{ "runner", 0, 0, G_OPTION_ARG_STRING, &runner, "wine:ID, proton:ID, umu:ID", "R" },
+		{ "runner", 0, 0, G_OPTION_ARG_STRING, &runner, "wine, wine:NAME, proton[:NAME], umu[:PROTON] (see runners)", "R" },
+		{ "provider-data", 0, 0, G_OPTION_ARG_STRING, &provider_data,
+		  "Provider options; source builds: \"recipe=meson binary=app options='-Dx=1'\"", "DATA" },
 		{ "via", 0, 0, G_OPTION_ARG_STRING, &via, "Launch through this item (an emulator)", "ITEM" },
 		{ "pre", 0, 0, G_OPTION_ARG_STRING, &pre, "Shell command before launching", "SH" },
 		{ "post", 0, 0, G_OPTION_ARG_STRING, &post, "Shell command after it exits", "SH" },
@@ -1285,6 +1288,8 @@ verb_profile(
 		launch_profile_set_gpu(profile, gpu);
 	if (runner != NULL)
 		launch_profile_set_runner(profile, runner);
+	if (provider_data != NULL)
+		launch_profile_set_provider_data(profile, provider_data);
 	if (pre != NULL)
 		launch_profile_set_pre_launch(profile, pre);
 	if (post != NULL)
@@ -1606,6 +1611,132 @@ verb_providers(
 	return CLI_OK;
 }
 
+/* runners: Wine, Proton and umu builds found on this machine */
+static gint
+verb_runners(
+	CliContext  *cli,
+	gint         argc,
+	gchar      **argv
+){
+	g_autoptr(GPtrArray) runners = NULL;
+	guint i;
+
+	if (!cli_parse(verb("runners"), NULL,
+	               "Lists what a profile's --runner can name.\n\n"
+	               "Examples:\n  librelaunch runners\n"
+	               "  librelaunch profile set Game.exe default --runner proton:GE-Proton9-20",
+	               &argc, &argv))
+		return CLI_USAGE;
+	runners = launch_runner_list(cli->config);
+	for (i = 0; i < runners->len; i++)
+	{
+		LaunchRunner *runner = g_ptr_array_index(runners, i);
+
+		g_print("%-36s %-7s %s\n", runner->id, launch_enum_to_nick(LAUNCH_TYPE_RUNNER_KIND, runner->kind), runner->path);
+	}
+	if (runners->len == 0)
+		g_printerr("librelaunch: no Wine, Proton or umu-launcher found (see providers.wine.runner_dirs)\n");
+	return CLI_OK;
+}
+
+/* systems: the emulator provider's systems */
+static gint
+verb_systems(
+	CliContext  *cli,
+	gint         argc,
+	gchar      **argv
+){
+	g_auto(GStrv) systems = NULL;
+	guint i;
+
+	if (!cli_parse(verb("systems"), NULL,
+	               "Lists the emulator systems: a folder of that name in emulation.rom_dirs is scanned.\n\n"
+	               "Examples:\n  librelaunch systems\n  librelaunch scan emulator",
+	               &argc, &argv))
+		return CLI_USAGE;
+	systems = launch_emulator_list_systems(cli->config);
+	for (i = 0; systems[i] != NULL; i++)
+		g_print("%s\n", systems[i]);
+	return CLI_OK;
+}
+
+typedef struct
+{
+	GMainLoop *loop;
+	gboolean   ok;
+	gchar     *log_path;
+	GError    *error;
+} BuildWait;
+
+static void
+on_built(
+	GObject      *source,
+	GAsyncResult *result,
+	gpointer      user_data
+){
+	BuildWait *wait = user_data;
+
+	(void)source;
+	wait->ok = launch_source_build_finish(result, &wait->log_path, &wait->error);
+	g_main_loop_quit(wait->loop);
+}
+
+/* build ITEM: clone or update and build a source item */
+static gint
+verb_build(
+	CliContext  *cli,
+	gint         argc,
+	gchar      **argv
+){
+	g_autofree gchar *profile_name = NULL;
+	g_autoptr(LaunchProfile) profile = NULL;
+	g_autoptr(GError) error = NULL;
+	gboolean update = FALSE;
+	LaunchItem *item;
+	BuildWait wait;
+	gint status;
+	GOptionEntry entries[] = {
+		{ "profile", 'p', 0, G_OPTION_ARG_STRING, &profile_name, "Build with this profile's options", "NAME" },
+		{ "update", 'u', 0, G_OPTION_ARG_NONE, &update, "Pull the latest source first", NULL },
+		{ NULL }
+	};
+
+	if (!cli_parse(verb("build"), entries,
+	               "Builds an item of the source provider (git URL or local directory); the log is in its work "
+	               "directory.\n\n"
+	               "Examples:\n  librelaunch add https://example.org/game.git --provider source --title Game\n"
+	               "  librelaunch profile set Game default --provider-data 'recipe=meson binary=game'\n"
+	               "  librelaunch build Game\n  librelaunch build Game --update -p debug",
+	               &argc, &argv))
+		return CLI_USAGE;
+	if (argc != 2)
+	{
+		g_printerr("librelaunch build: name one item\n");
+		return CLI_USAGE;
+	}
+	status = CLI_OK;
+	item = cli_lookup(cli, argv[1], &status);
+	if (item == NULL)
+		return status;
+	profile = launch_library_find_profile(cli->library, launch_item_get_id(item), profile_name, &error);
+	if (profile == NULL)
+		return cli_report(error);
+	memset(&wait, 0, sizeof(wait));
+	wait.loop = g_main_loop_new(NULL, FALSE);
+	launch_source_build_async(cli->config, item, profile, update, NULL, on_built, &wait);
+	g_main_loop_run(wait.loop);
+	g_main_loop_unref(wait.loop);
+	if (!wait.ok)
+	{
+		status = cli_report(wait.error);
+		g_clear_error(&wait.error);
+	}
+	else
+		g_printerr("librelaunch: built %s (log: %s)\n", launch_item_get_title(item), wait.log_path);
+	g_free(wait.log_path);
+	return status;
+}
+
 /* -- the table ---------------------------------------------------------------------------- */
 
 const CliVerb launch_cli_verbs[] = {
@@ -1631,5 +1762,8 @@ const CliVerb launch_cli_verbs[] = {
 	{ "export", "[FILE]", "Export the library as YAML", verb_export },
 	{ "import", "FILE", "Merge an export into the library", verb_import },
 	{ "providers", "", "List providers and their state", verb_providers },
+	{ "runners", "", "List Wine, Proton and umu runners", verb_runners },
+	{ "systems", "", "List emulator systems", verb_systems },
+	{ "build", "ITEM", "Build (or --update) a source item", verb_build },
 	{ NULL, NULL, NULL, NULL }
 };
