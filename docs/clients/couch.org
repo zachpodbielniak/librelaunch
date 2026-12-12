@@ -2,7 +2,7 @@
 #+description: Driving the GTK window from a gamepad: devices, buttons, bindings, couch mode
 
 * Overview
-The GTK window reads game controllers directly (Linux evdev, no SDL or libmanette) and turns their buttons into the same named commands keys and =M-x= run. Couch mode is the window made for a television: full screen, no sidebar, covers half again as large, a thick selection ring and a legend of what the face buttons do.
+The GTK window reads game controllers directly (Linux evdev, no SDL or libmanette) and turns their buttons into the same named commands keys and =M-x= run. Couch mode is the window made for a television: full screen, no sidebar, covers half again as large, a thick selection ring and a legend of what the face buttons do. The legend uses short names (/Play/, /Back/, /Details/, /Continue watching/; a command without one shows its description, shortened with an ellipsis when space runs out, the full text in its tooltip) and never makes the window wider than the screen: neither it nor the running-sessions bar sets a minimum width, shown or hidden.
 
 [[file:../images/couch.png]]
 

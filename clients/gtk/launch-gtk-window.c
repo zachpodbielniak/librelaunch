@@ -1313,6 +1313,26 @@ effective_card_size(
 	return CLAMP(self->config->ui.card_size * 3 / 2, 280, 480);
 }
 
+/*
+ * a horizontal bar that never sets the window's minimum width: a hidden
+ * GtkRevealer still measures its child at full width, so a legend or a
+ * sessions bar wider than the screen made the whole window wider than its
+ * monitor (a tiling compositor then cuts off the header's right end).  The
+ * bar is clipped to the window instead, and its labels ellipsize.
+ */
+static GtkWidget *
+bar_without_width_floor(
+	GtkWidget *child
+){
+	GtkWidget *scroller = gtk_scrolled_window_new();
+
+	gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroller), GTK_POLICY_EXTERNAL, GTK_POLICY_NEVER);
+	gtk_scrolled_window_set_propagate_natural_width(GTK_SCROLLED_WINDOW(scroller), TRUE);
+	gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(scroller), TRUE);
+	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroller), child);
+	return scroller;
+}
+
 /* the glyph a button is drawn with in the legend */
 static const gchar *
 button_glyph(
@@ -1335,6 +1355,29 @@ button_glyph(
 	if (g_strcmp0(button, "thumbl") == 0)
 		return "L3";
 	return button;
+}
+
+/* a word or two for the legend (a television is read from the sofa);
+ * commands not listed show their description */
+static const gchar *
+legend_name(
+	const gchar *command
+){
+	static const gchar * const names[][2] = {
+		{ "launch-item", "Play" }, { "go-back", "Back" }, { "open-item", "Details" },
+		{ "toggle-favorite", "Favorite" }, { "previous-view", "Previous view" }, { "next-view", "Next view" },
+		{ "execute-command", "Commands" }, { "show-continue", "Continue watching" },
+		{ "stop-session", "Stop" }, { "toggle-sidebar", "Sidebar" }, { "zoom-in", "Larger" },
+		{ "zoom-out", "Smaller" }, { "toggle-couch-mode", "Desktop" }, { "find-item", "Find" },
+	};
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS(names); i++)
+	{
+		if (g_strcmp0(names[i][0], command) == 0)
+			return names[i][1];
+	}
+	return NULL;
 }
 
 /* the button legend at the bottom: what the face buttons do now */
@@ -1372,7 +1415,12 @@ refresh_legend(
 		glyph = gtk_label_new(button_glyph(shown[i]));
 		gtk_widget_add_css_class(glyph, "launch-legend-glyph");
 		gtk_widget_add_css_class(glyph, shown[i]);
-		label = gtk_label_new(description != NULL ? description : command);
+		label = gtk_label_new(legend_name(command) != NULL ? legend_name(command)
+		                      : description != NULL ? description : command);
+		/* shortened, not cut off, when the window is narrow */
+		gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_END);
+		gtk_label_set_width_chars(GTK_LABEL(label), 6);
+		gtk_widget_set_tooltip_text(label, description != NULL ? description : command);
 		gtk_box_append(GTK_BOX(chip), glyph);
 		gtk_box_append(GTK_BOX(chip), label);
 		gtk_box_append(self->legend_box, chip);
@@ -3005,7 +3053,7 @@ launch_gtk_window_new(
 	gtk_box_append(GTK_BOX(sessions), GTK_WIDGET(self->sessions_box));
 	self->sessions_revealer = GTK_REVEALER(gtk_revealer_new());
 	gtk_revealer_set_transition_type(self->sessions_revealer, GTK_REVEALER_TRANSITION_TYPE_SLIDE_UP);
-	gtk_revealer_set_child(self->sessions_revealer, sessions);
+	gtk_revealer_set_child(self->sessions_revealer, bar_without_width_floor(sessions));
 
 	/* couch mode's button legend */
 	self->legend_box = GTK_BOX(gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 28));
@@ -3013,7 +3061,7 @@ launch_gtk_window_new(
 	gtk_widget_add_css_class(GTK_WIDGET(self->legend_box), "launch-legend");
 	self->legend_revealer = GTK_REVEALER(gtk_revealer_new());
 	gtk_revealer_set_transition_type(self->legend_revealer, GTK_REVEALER_TRANSITION_TYPE_SLIDE_UP);
-	gtk_revealer_set_child(self->legend_revealer, GTK_WIDGET(self->legend_box));
+	gtk_revealer_set_child(self->legend_revealer, bar_without_width_floor(GTK_WIDGET(self->legend_box)));
 
 	outer = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
 	gtk_box_append(GTK_BOX(outer), GTK_WIDGET(self->split));

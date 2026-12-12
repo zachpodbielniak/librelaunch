@@ -53,6 +53,7 @@ typedef struct
 	gint        plex_503s;
 	gint        unauthorized_images;
 	gboolean    hold_images;     /* image requests wait until released */
+	gboolean    blank_album;     /* jf1's album is named with spaces only (mis-tagged files) */
 	GCond       images_released;
 } Fakes;
 
@@ -242,8 +243,8 @@ jf1_item(
 		               "\"Overview\":\"A courier crew carries lanterns across a dark archipelago.\","
 		               "\"UserData\":{\"Played\":false,\"UnplayedItemCount\":2}");
 	if (g_strcmp0(id, "a1") == 0)
-		return jf_item("a1", "MusicAlbum", "Blue Hours", "\"AlbumArtist\":\"The Quiet Quartet\","
-		               "\"UserData\":{\"Played\":false}");
+		return jf_item("a1", "MusicAlbum", fakes.blank_album ? "   " : "Blue Hours",
+		               "\"AlbumArtist\":\"The Quiet Quartet\",\"UserData\":{\"Played\":false}");
 	if (g_strcmp0(id, "s1s1") == 0)
 		return jf_item("s1s1", "Season", "Season 1", "\"IndexNumber\":1,\"SeriesId\":\"s1\",\"SeriesName\":\"Lantern Run\","
 		               "\"UserData\":{\"UnplayedItemCount\":2}");
@@ -764,6 +765,7 @@ fakes_reset(
 	fakes.plex_503s = 0;
 	fakes.unauthorized_images = 0;
 	fakes.hold_images = FALSE;
+	fakes.blank_album = FALSE;
 	g_cond_broadcast(&fakes.images_released);
 	g_mutex_unlock(&fakes.lock);
 }
