@@ -285,4 +285,4 @@ The control socket forwards them as the =media= event topic.
 | mpv says "Failed to open" | The server could not serve the original file (missing file, permissions). Check the item in the server's own client. |
 | A certificate error | A self-signed server: =librelaunch media server edit SERVER --insecure= |
 | Items have no covers yet | Artwork downloads after the items, a few dozen pictures at a time; the covers fill in. =librelaunch media sync= shows how many are left. |
-| The window is slow while =librelaunch media sync= runs | The window reloads the library whenever another process writes it. Sync from the window (/Sync now/), or let the CLI finish. |
+| The window shows a CLI sync's items in batches | It waits for the CLI to stop writing before it reloads, and reloads at least every eight seconds while it continues; each reload touches only the rows that changed. |

@@ -31,6 +31,7 @@ struct _LaunchLibrary
 	gchar      **default_wrappers; /* for the default profile of new items */
 	gboolean     merge_duplicates; /* fold one title from several providers */
 	GHashTable  *aliases;          /* "provider\x1fref" -> item id */
+	GHashTable  *by_ref;           /* "provider\x1fref" (owned) -> LaunchItem, borrowed from @items */
 };
 
 enum

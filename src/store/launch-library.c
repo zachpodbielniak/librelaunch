@@ -138,6 +138,43 @@ position_of(
 	return G_MAXUINT;
 }
 
+static gchar *alias_key(const gchar *provider, const gchar *provider_ref);
+
+/* the provider index: launch_library_find_item() without a scan (a sync
+ * looks up every item it lists) */
+static void
+index_add(
+	LaunchLibrary *self,
+	LaunchItem    *item
+){
+	g_hash_table_replace(self->by_ref, alias_key(launch_item_get_provider(item), launch_item_get_provider_ref(item)),
+	                     item);
+}
+
+static void
+index_remove(
+	LaunchLibrary *self,
+	LaunchItem    *item
+){
+	g_autofree gchar *key = alias_key(launch_item_get_provider(item), launch_item_get_provider_ref(item));
+
+	/* only its own entry (another item may hold the key after a reload) */
+	if (g_hash_table_lookup(self->by_ref, key) == item)
+		g_hash_table_remove(self->by_ref, key);
+}
+
+/* the whole index again, from @items */
+static void
+index_rebuild(
+	LaunchLibrary *self
+){
+	guint i;
+
+	g_hash_table_remove_all(self->by_ref);
+	for (i = 0; i < self->items->len; i++)
+		index_add(self, g_ptr_array_index(self->items, i));
+}
+
 /* adds @item (a reference is taken) to the model and the index */
 static void
 model_insert(
@@ -149,6 +186,7 @@ model_insert(
 	pos = insertion_point(self, item);
 	g_ptr_array_insert(self->items, pos, g_object_ref(item));
 	g_hash_table_insert(self->by_id, g_strdup(launch_item_get_id(item)), item);
+	index_add(self, item);
 	g_list_model_items_changed(G_LIST_MODEL(self), pos, 0, 1);
 }
 
@@ -189,8 +227,9 @@ enum_from_text(
 	return launch_enum_from_nick(type, text, &value) ? value : fallback;
 }
 
-/* fills @item (new or canonical) from a row selected with ITEM_COLUMNS */
-static void
+/* fills @item (new or canonical) from a row selected with ITEM_COLUMNS;
+ * TRUE when a field changed */
+static gboolean
 item_from_row(
 	LaunchItem *item,
 	OrmRow     *row
@@ -199,11 +238,12 @@ item_from_row(
 	g_auto(GStrv) tags = NULL;
 	const gchar *fields_text;
 	const gchar *tags_text;
+	gboolean changed;
 
 	fields_text = orm_row_get_string(row, 18);
 	user_fields = fields_text != NULL && *fields_text != '\0' ? g_strsplit(fields_text, ",", -1)
 	                                                         : g_new0(gchar *, 1);
-	launch_item_load(item, orm_row_get_string(row, 0), orm_row_get_string(row, 1), orm_row_get_string(row, 2),
+	changed = launch_item_load(item, orm_row_get_string(row, 0), orm_row_get_string(row, 1), orm_row_get_string(row, 2),
 	                 enum_from_text(LAUNCH_TYPE_ITEM_KIND, orm_row_get_string(row, 3), LAUNCH_ITEM_KIND_APP),
 	                 orm_row_get_string(row, 4), orm_row_get_string(row, 5), orm_row_get_string(row, 6),
 	                 orm_row_get_string(row, 7), orm_row_get_integer(row, 8) != 0, orm_row_get_integer(row, 9) != 0,
@@ -215,7 +255,9 @@ item_from_row(
 
 	tags_text = orm_row_is_null(row, 19) ? NULL : orm_row_get_string(row, 19);
 	tags = tags_text != NULL && *tags_text != '\0' ? g_strsplit(tags_text, "\x1f", -1) : g_new0(gchar *, 1);
-	launch_item_load_tags(item, (const gchar * const *)tags);
+	if (launch_item_load_tags(item, (const gchar * const *)tags))
+		changed = TRUE;
+	return changed;
 }
 
 /* re-reads one item into its canonical object; FALSE if it is gone */
@@ -233,7 +275,10 @@ reload_item(
 		return FALSE;
 	if (!orm_result_next(result))
 		return FALSE;
+	index_remove(self, item);
 	item_from_row(item, orm_result_get_row(result));
+	if (self->by_id != NULL && g_hash_table_lookup(self->by_id, launch_item_get_id(item)) == item)
+		index_add(self, item);
 	return TRUE;
 }
 
@@ -353,6 +398,8 @@ launch_library_dispose(
 	/* borrowed index first, then its owner */
 	if (self->by_id != NULL)
 		g_hash_table_remove_all(self->by_id);
+	if (self->by_ref != NULL)
+		g_hash_table_remove_all(self->by_ref);
 	if (self->items != NULL)
 		g_ptr_array_set_size(self->items, 0);
 	g_clear_object(&self->collections);
@@ -368,6 +415,7 @@ launch_library_finalize(
 
 	self = LAUNCH_LIBRARY(object);
 	g_hash_table_unref(self->by_id);
+	g_hash_table_unref(self->by_ref);
 	g_hash_table_unref(self->aliases);
 	g_strfreev(self->default_wrappers);
 	g_ptr_array_unref(self->items);
@@ -445,18 +493,52 @@ launch_library_init(
 ){
 	self->items = g_ptr_array_new_with_free_func(g_object_unref);
 	self->by_id = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	self->by_ref = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	self->aliases = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);   /* owns its keys: refreshing an item replaces its id string */
 	self->collections = g_list_store_new(LAUNCH_TYPE_COLLECTION);
 }
 
 /* -- opening and reloading ------------------------------------------------------ */
 
+/* whether the items kept by a reload are in the same order in @old and
+ * @fresh (then the model can be told of the rows added and removed alone) */
+static gboolean
+same_kept_order(
+	GPtrArray  *old,
+	GPtrArray  *fresh,
+	GHashTable *kept
+){
+	guint i = 0;
+	guint j = 0;
+
+	for (;;)
+	{
+		while (i < old->len && !g_hash_table_contains(kept, g_ptr_array_index(old, i)))
+			i++;
+		while (j < fresh->len && !g_hash_table_contains(kept, g_ptr_array_index(fresh, j)))
+			j++;
+		if (i >= old->len || j >= fresh->len)
+			return i >= old->len && j >= fresh->len;
+		if (g_ptr_array_index(old, i) != g_ptr_array_index(fresh, j))
+			return FALSE;
+		i++;
+		j++;
+	}
+}
+
 /*
  * load_all_items:
  *
  * Reads every item.  Objects already in the model are reused (and updated
  * in place) so references held by views stay valid; new rows become new
- * objects; rows that disappeared are removed.  Emits the model changes.
+ * objects; rows that disappeared are removed.
+ *
+ * On a reload the model is told only what changed: the rows removed and
+ * added (in runs), and each row whose fields changed, which also gets
+ * ::item-changed.  Only when a changed row moved (a rename) is the whole
+ * model announced as replaced.  Another process writing the library (a
+ * CLI sync) therefore costs a view the rows it touched, not a re-sort of
+ * everything.
  */
 static gboolean
 load_all_items(
@@ -466,20 +548,22 @@ load_all_items(
 	g_autoptr(OrmResult) result = NULL;
 	g_autoptr(GPtrArray) fresh = NULL;
 	g_autoptr(GPtrArray) added = NULL;
-	g_autoptr(GPtrArray) old = NULL;
+	g_autoptr(GPtrArray) removed = NULL;
+	g_autoptr(GPtrArray) changed = NULL;
 	g_autoptr(GHashTable) kept = NULL;
 	gboolean reloading;
-	guint old_len;
 	guint i;
 
 	result = launch_store_query(self->store, error, "SELECT " ITEM_COLUMNS " FROM items i", NULL);
 	if (result == NULL)
 		return FALSE;
 
-	/* on a reload (not the first load), note what another process added */
+	/* read every row into the existing object, or a new one */
 	reloading = self->store_loaded;
 	fresh = g_ptr_array_new_with_free_func(g_object_unref);
 	added = g_ptr_array_new_with_free_func(g_object_unref);
+	removed = g_ptr_array_new_with_free_func(g_object_unref);
+	changed = g_ptr_array_new();
 	kept = g_hash_table_new(g_direct_hash, g_direct_equal);
 	while (orm_result_next(result))
 	{
@@ -492,43 +576,123 @@ load_all_items(
 		{
 			g_object_ref(item);
 			g_hash_table_add(kept, item);
+			if (item_from_row(item, row))
+				g_ptr_array_add(changed, item);
 		}
 		else
 		{
 			item = g_object_new(LAUNCH_TYPE_ITEM, NULL);
+			item_from_row(item, row);
 			if (reloading)
 				g_ptr_array_add(added, g_object_ref(item));
 		}
-		item_from_row(item, row);
 		g_ptr_array_add(fresh, item);
 	}
 	g_ptr_array_sort(fresh, compare_item_ptrs);
-
-	/* swap in the new array; announce a full replacement */
-	old_len = self->items->len;
-	old = g_steal_pointer(&self->items);
-	g_hash_table_remove_all(self->by_id);
-	self->items = g_steal_pointer(&fresh);
 	for (i = 0; i < self->items->len; i++)
 	{
 		LaunchItem *item = g_ptr_array_index(self->items, i);
 
-		g_hash_table_insert(self->by_id, g_strdup(launch_item_get_id(item)), item);
+		if (!g_hash_table_contains(kept, item))
+			g_ptr_array_add(removed, g_object_ref(item));
 	}
+
+	if (reloading && same_kept_order(self->items, fresh, kept))
+	{
+		g_autoptr(GHashTable) positions = NULL;
+
+		/* the rows that went, from the end, a run at a time */
+		i = self->items->len;
+		while (i > 0)
+		{
+			guint end;
+
+			if (g_hash_table_contains(kept, g_ptr_array_index(self->items, i - 1)))
+			{
+				i--;
+				continue;
+			}
+			end = i;
+			while (i > 0 && !g_hash_table_contains(kept, g_ptr_array_index(self->items, i - 1)))
+			{
+				g_hash_table_remove(self->by_id, launch_item_get_id(g_ptr_array_index(self->items, i - 1)));
+				i--;
+			}
+			g_ptr_array_remove_range(self->items, i, end - i);
+			g_list_model_items_changed(G_LIST_MODEL(self), i, end - i, 0);
+		}
+
+		/* the rows that came, at their final places, a run at a time */
+		i = 0;
+		while (i < fresh->len)
+		{
+			guint start;
+
+			if (g_hash_table_contains(kept, g_ptr_array_index(fresh, i)))
+			{
+				i++;
+				continue;
+			}
+			start = i;
+			while (i < fresh->len && !g_hash_table_contains(kept, g_ptr_array_index(fresh, i)))
+			{
+				LaunchItem *item = g_ptr_array_index(fresh, i);
+
+				g_ptr_array_insert(self->items, i, g_object_ref(item));
+				g_hash_table_insert(self->by_id, g_strdup(launch_item_get_id(item)), item);
+				i++;
+			}
+			g_list_model_items_changed(G_LIST_MODEL(self), start, 0, i - start);
+		}
+
+		/* the rows whose fields changed, in place */
+		if (changed->len > 0)
+		{
+			positions = g_hash_table_new(g_direct_hash, g_direct_equal);
+			for (i = 0; i < self->items->len; i++)
+				g_hash_table_insert(positions, g_ptr_array_index(self->items, i), GUINT_TO_POINTER(i));
+			for (i = 0; i < changed->len; i++)
+			{
+				guint pos = GPOINTER_TO_UINT(g_hash_table_lookup(positions, g_ptr_array_index(changed, i)));
+
+				g_list_model_items_changed(G_LIST_MODEL(self), pos, 1, 1);
+			}
+		}
+	}
+	else
+	{
+		g_autoptr(GPtrArray) old = NULL;
+		guint old_len = self->items->len;
+
+		/* the first load, or a row moved: swap in the new array whole */
+		old = g_steal_pointer(&self->items);
+		g_hash_table_remove_all(self->by_id);
+		self->items = g_steal_pointer(&fresh);
+		for (i = 0; i < self->items->len; i++)
+		{
+			LaunchItem *item = g_ptr_array_index(self->items, i);
+
+			g_hash_table_insert(self->by_id, g_strdup(launch_item_get_id(item)), item);
+		}
+		if (old_len > 0 || self->items->len > 0)
+			g_list_model_items_changed(G_LIST_MODEL(self), 0, old_len, self->items->len);
+	}
+	index_rebuild(self);
 	self->store_loaded = TRUE;
-	if (old_len > 0 || self->items->len > 0)
-		g_list_model_items_changed(G_LIST_MODEL(self), 0, old_len, self->items->len);
 
 	/* the per-item signals, so listeners (events, views) see the changes */
-	for (i = 0; i < old->len; i++)
+	if (reloading)
 	{
-		LaunchItem *item = g_ptr_array_index(old, i);
-
-		if (!g_hash_table_contains(kept, item))
-			g_signal_emit(self, launch_library_signals[LAUNCH_LIBRARY_SIGNAL_ITEM_REMOVED], 0, item);
+		for (i = 0; i < removed->len; i++)
+			g_signal_emit(self, launch_library_signals[LAUNCH_LIBRARY_SIGNAL_ITEM_REMOVED], 0,
+			              g_ptr_array_index(removed, i));
+		for (i = 0; i < added->len; i++)
+			g_signal_emit(self, launch_library_signals[LAUNCH_LIBRARY_SIGNAL_ITEM_ADDED], 0,
+			              g_ptr_array_index(added, i));
+		for (i = 0; i < changed->len; i++)
+			g_signal_emit(self, launch_library_signals[LAUNCH_LIBRARY_SIGNAL_ITEM_CHANGED], 0,
+			              g_ptr_array_index(changed, i));
 	}
-	for (i = 0; i < added->len; i++)
-		g_signal_emit(self, launch_library_signals[LAUNCH_LIBRARY_SIGNAL_ITEM_ADDED], 0, g_ptr_array_index(added, i));
 	return TRUE;
 }
 
@@ -684,6 +848,33 @@ launch_library_reload_if_changed(
 	return launch_library_reload(self, error);
 }
 
+/**
+ * launch_library_is_stale:
+ * @self: a #LaunchLibrary
+ * @version: (out) (optional): the database's change counter now; it moves
+ *   with every write another process commits
+ *
+ * Whether another process wrote the database since the last load, without
+ * reloading.  A caller polling for outside writes can wait until
+ * @version stops moving (a CLI sync writing thousands of rows) and reload
+ * once, instead of after every write.
+ *
+ * Returns: %TRUE when launch_library_reload_if_changed() would reload
+ */
+gboolean
+launch_library_is_stale(
+	LaunchLibrary *self,
+	gint64        *version
+){
+	gint64 now;
+
+	g_return_val_if_fail(LAUNCH_IS_LIBRARY(self), FALSE);
+	now = launch_store_data_version(self->store);
+	if (version != NULL)
+		*version = now;
+	return now != self->data_version;
+}
+
 /* -- items ----------------------------------------------------------------------- */
 
 /**
@@ -719,26 +910,20 @@ launch_library_find_item(
 	const gchar   *provider,
 	const gchar   *provider_ref
 ){
-	guint i;
+	g_autofree gchar *key = NULL;
+	LaunchItem *item;
+	const gchar *id;
 
 	g_return_val_if_fail(LAUNCH_IS_LIBRARY(self), NULL);
 	if (provider == NULL || provider_ref == NULL || *provider_ref == '\0')
 		return NULL;
-	for (i = 0; i < self->items->len; i++)
-	{
-		LaunchItem *item = g_ptr_array_index(self->items, i);
-
-		if (g_strcmp0(launch_item_get_provider(item), provider) == 0 &&
-		    g_strcmp0(launch_item_get_provider_ref(item), provider_ref) == 0)
-			return item;
-	}
+	key = alias_key(provider, provider_ref);
+	item = g_hash_table_lookup(self->by_ref, key);
+	if (item != NULL)
+		return item;
 	/* the same title from another provider, folded into an item */
-	{
-		g_autofree gchar *key = alias_key(provider, provider_ref);
-		const gchar *id = g_hash_table_lookup(self->aliases, key);
-
-		return id != NULL ? launch_library_get_item_by_id(self, id) : NULL;
-	}
+	id = g_hash_table_lookup(self->aliases, key);
+	return id != NULL ? launch_library_get_item_by_id(self, id) : NULL;
 }
 /**
  * launch_library_set_merge_duplicates:
@@ -1163,6 +1348,7 @@ launch_library_remove_item(
 
 	pos = position_of(self, item);
 	g_hash_table_remove(self->by_id, id);
+	index_remove(self, item);
 	g_ptr_array_remove_index(self->items, pos);
 	g_list_model_items_changed(G_LIST_MODEL(self), pos, 1, 0);
 	g_signal_emit(self, launch_library_signals[LAUNCH_LIBRARY_SIGNAL_ITEM_REMOVED], 0, item);

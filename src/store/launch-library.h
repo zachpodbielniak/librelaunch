@@ -52,6 +52,12 @@ launch_library_reload_if_changed(
 	GError        **error
 );
 
+gboolean
+launch_library_is_stale(
+	LaunchLibrary *self,
+	gint64        *version
+);
+
 /* -- items -- */
 
 LaunchItem *

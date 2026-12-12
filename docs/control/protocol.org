@@ -200,7 +200,7 @@ After =events.subscribe= the connection also receives notifications:
 | =media= | =played= | ={item_id, entry, played}= |
 | =media= | =servers-changed=, =continue-changed= | null |
 
-Events reach each connection in the order they happened. Changes another process made to the database (the CLI writes directly) are picked up within two seconds, or at once before the next request, and announced as =added= / =removed= item events.
+Events reach each connection in the order they happened. Changes another process made to the database (the CLI writes directly) are picked up about a second after it stops writing, or at once before the next request. While it keeps writing (a CLI sync of thousands of rows) they are picked up at least every eight seconds. They are announced as =added=, =removed= and =changed= item events, one per item touched.
 
 * The library API
 - =src/control/launch-control-server.h=: =LaunchControlServer= (start, stop, register methods, emit events) and =LaunchControlInvocation= (parameters, =return_value=, =return_error=).

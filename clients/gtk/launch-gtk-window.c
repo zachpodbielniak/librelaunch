@@ -53,6 +53,7 @@ struct _LaunchGtkWindow
 	GtkLabel             *heading;
 	GtkLabel             *subheading;
 	GtkButton            *view_button;
+	guint                 library_idle;     /* coalesced item signals: heading and sidebar */
 
 	ViewKind              view;
 	gchar                *view_arg;      /* collection id, tag, or query */
@@ -176,6 +177,46 @@ filter_item(
 	return launch_fuzzy_match(text, haystack);
 }
 
+/* an item's sort title as a collation key, kept on the item until its
+ * sort title changes (g_utf8_collate() would build both keys on every
+ * comparison: a library of thousands sorts many times faster) */
+typedef struct
+{
+	gchar *title;
+	gchar *key;
+} CollateKey;
+
+static void
+collate_key_free(
+	gpointer data
+){
+	CollateKey *ck = data;
+
+	g_free(ck->title);
+	g_free(ck->key);
+	g_free(ck);
+}
+
+static const gchar *
+collate_key(
+	LaunchItem *item
+){
+	static GQuark quark;
+	const gchar *title = launch_item_get_sort_title(item);
+	CollateKey *ck;
+
+	if (quark == 0)
+		quark = g_quark_from_static_string("launch-gtk-collate-key");
+	ck = g_object_get_qdata(G_OBJECT(item), quark);
+	if (ck != NULL && g_strcmp0(ck->title, title) == 0)
+		return ck->key;
+	ck = g_new0(CollateKey, 1);
+	ck->title = g_strdup(title);
+	ck->key = g_utf8_collate_key(title != NULL ? title : "", -1);
+	g_object_set_qdata_full(G_OBJECT(item), quark, ck, collate_key_free);
+	return ck->key;
+}
+
 static gint
 desc64(
 	gint64 a,
@@ -229,7 +270,7 @@ sort_items(
 		cmp = desc64(launch_item_get_rating(x), launch_item_get_rating(y));
 	if (cmp != 0)
 		return cmp;
-	return g_utf8_collate(launch_item_get_sort_title(x), launch_item_get_sort_title(y));
+	return strcmp(collate_key(x), collate_key(y));
 }
 
 static void
@@ -2316,6 +2357,15 @@ update_heading(
 	gtk_label_set_text(self->subheading, count);
 	gtk_stack_set_visible_child_name(self->views, n_visible(self) == 0 ? "empty"
 	                                 : g_strcmp0(self->config->ui.view, "list") == 0 ? "list" : "grid");
+	/* the layout button shows the layout it switches to */
+	if (self->view_button != NULL)
+	{
+		gboolean list = g_strcmp0(self->config->ui.view, "list") == 0;
+
+		gtk_button_set_icon_name(self->view_button, list ? "view-grid-symbolic" : "view-list-symbolic");
+		gtk_widget_set_tooltip_text(GTK_WIDGET(self->view_button), list ? "Show as a grid of covers (t v)"
+		                                                                : "Show as a list (t v)");
+	}
 }
 
 static void
@@ -2415,13 +2465,19 @@ on_session_event(
 
 /* -- library and config changes ------------------------------------------------------------ */
 
-static void
-on_library_changed(
+/* once per main-loop turn after any item signals: the counts and the
+ * sidebar (the views follow the library model's own row changes, so a
+ * reload of thousands of rows is not thousands of re-sorts) */
+static gboolean
+on_library_idle(
 	gpointer user_data
 ){
 	LaunchGtkWindow *self = user_data;
 
-	refilter(self);
+	self->library_idle = 0;
+	update_heading(self);
+	refresh_sidebar(self);
+	return G_SOURCE_REMOVE;
 }
 
 static void
@@ -2439,10 +2495,12 @@ on_item_signal(
 	LaunchItem    *item,
 	gpointer       user_data
 ){
+	LaunchGtkWindow *self = user_data;
+
 	(void)library;
 	(void)item;
-	on_library_changed(user_data);
-	refresh_sidebar(user_data);
+	if (self->library_idle == 0)
+		self->library_idle = g_idle_add(on_library_idle, self);
 }
 
 static void
@@ -2785,7 +2843,6 @@ build_library_page(
 	gtk_widget_set_tooltip_text(scan, "Scan for new items");
 	g_signal_connect(scan, "clicked", G_CALLBACK(on_scan_clicked), self);
 	self->view_button = GTK_BUTTON(gtk_button_new_from_icon_name("view-list-symbolic"));
-	gtk_widget_set_tooltip_text(GTK_WIDGET(self->view_button), "Grid or list");
 	g_signal_connect(self->view_button, "clicked", G_CALLBACK(on_view_clicked), self);
 	adw_header_bar_pack_end(ADW_HEADER_BAR(header), prefs);
 	{
@@ -2827,6 +2884,7 @@ launch_gtk_window_dispose(
 	self = LAUNCH_GTK_WINDOW(object);
 	g_clear_handle_id(&self->session_timer, g_source_remove);
 	g_clear_handle_id(&self->echo_timeout, g_source_remove);
+	g_clear_handle_id(&self->library_idle, g_source_remove);
 	if (self->library != NULL)
 		g_signal_handlers_disconnect_by_data(self->library, self);
 	if (self->service != NULL)

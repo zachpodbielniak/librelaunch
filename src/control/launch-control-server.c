@@ -45,6 +45,10 @@ typedef struct
 	GHashTable          *topics;    /* subscribed topics, or NULL */
 } Connection;
 
+/* polling for other processes' writes (see on_reload_tick()) */
+#define RELOAD_TICK_MS   (1000)
+#define RELOAD_MAX_WAIT  (8 * G_USEC_PER_SEC)
+
 struct _LaunchControlServer
 {
 	GObject          parent_instance;
@@ -58,6 +62,8 @@ struct _LaunchControlServer
 	gint64           started;
 	gpointer         events;
 	guint            reload_id;     /* polls for other processes' writes */
+	gint64           write_version; /* the database's change counter at the last tick */
+	gint64           writes_since;  /* monotonic time outside writes began, 0: none pending */
 };
 
 struct _LaunchControlInvocation
@@ -575,15 +581,40 @@ method_events_unsubscribe(
 
 /* -- the server object ---------------------------------------------------- */
 
-/* another process wrote the library: reload, which emits item events */
+/*
+ * another process wrote the library: reload, which emits item events.
+ * While it is still writing (the change counter moved since the last
+ * tick) the reload waits, but never more than RELOAD_MAX_WAIT: a CLI sync
+ * of thousands of rows is one reload when it ends, plus one every few
+ * seconds while it runs so its progress shows, not one per tick.
+ */
 static gboolean
 on_reload_tick(
 	gpointer user_data
 ){
 	LaunchControlServer *self = user_data;
+	LaunchLibrary *library = launch_app_get_library(self->app);
 	g_autoptr(GError) error = NULL;
+	gint64 version = 0;
+	gint64 now = g_get_monotonic_time();
 
-	if (!launch_library_reload_if_changed(launch_app_get_library(self->app), &error))
+	if (!launch_library_is_stale(library, &version))
+	{
+		self->writes_since = 0;
+		self->write_version = version;
+		return G_SOURCE_CONTINUE;
+	}
+	if (self->writes_since == 0)
+		self->writes_since = now;
+	if (version != self->write_version && now - self->writes_since < RELOAD_MAX_WAIT)
+	{
+		/* still being written: look again at the next tick */
+		self->write_version = version;
+		return G_SOURCE_CONTINUE;
+	}
+	self->write_version = version;
+	self->writes_since = 0;
+	if (!launch_library_reload_if_changed(library, &error))
 		g_warning("control: %s", error->message);
 	return G_SOURCE_CONTINUE;
 }
@@ -832,7 +863,7 @@ launch_control_server_start(
 	self->started = g_get_real_time() / G_USEC_PER_SEC;
 	if (self->events == NULL)
 		self->events = launch_control_events_connect(self);
-	self->reload_id = g_timeout_add_seconds(2, on_reload_tick, self);
+	self->reload_id = g_timeout_add(RELOAD_TICK_MS, on_reload_tick, self);
 	return TRUE;
 }
 

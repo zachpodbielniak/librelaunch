@@ -208,6 +208,152 @@ test_optimistic_conflict(
 	g_assert_cmpstr(launch_item_get_description(theirs), ==, "second try");
 }
 
+/* one items-changed emission */
+typedef struct
+{
+	guint position;
+	guint removed;
+	guint added;
+} Change;
+
+static void
+on_items_changed_record(
+	GListModel *model,
+	guint       position,
+	guint       removed,
+	guint       added,
+	gpointer    user_data
+){
+	Change change;
+
+	(void)model;
+	change.position = position;
+	change.removed = removed;
+	change.added = added;
+	g_array_append_val((GArray *)user_data, change);
+}
+
+static void
+on_item_count(
+	LaunchLibrary *library,
+	LaunchItem    *item,
+	gpointer       user_data
+){
+	(void)library;
+	(void)item;
+	(*(guint *)user_data)++;
+}
+
+static void
+assert_change(
+	GArray *changes,
+	guint   index,
+	guint   position,
+	guint   removed,
+	guint   added
+){
+	Change *change;
+
+	g_assert_cmpuint(index, <, changes->len);
+	change = &g_array_index(changes, Change, index);
+	g_assert_cmpuint(change->position, ==, position);
+	g_assert_cmpuint(change->removed, ==, removed);
+	g_assert_cmpuint(change->added, ==, added);
+}
+
+static const gchar *
+title_at(
+	LaunchLibrary *library,
+	guint          position
+){
+	g_autoptr(LaunchItem) item = g_list_model_get_item(G_LIST_MODEL(library), position);
+
+	return launch_item_get_title(item);
+}
+
+/* another process's writes reach the model as the rows they touched (a
+ * window re-sorts only those), with item signals; a row that moved falls
+ * back to a whole replacement; the provider index follows every change */
+static void
+test_outside_reload(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LaunchLibrary) other = NULL;
+	g_autoptr(GArray) changes = g_array_new(FALSE, FALSE, sizeof(Change));
+	LaunchItem *alpha;
+	LaunchItem *charlie;
+	LaunchItem *delta;
+	LaunchItem *theirs;
+	guint n_added = 0;
+	guint n_removed = 0;
+	guint n_changed = 0;
+	gint64 version = 0;
+
+	(void)data;
+	alpha = add(f->library, "Alpha", "/games/alpha");
+	charlie = add(f->library, "Charlie", "/games/charlie");
+	delta = add(f->library, "Delta", "/games/delta");
+	g_assert_false(launch_library_is_stale(f->library, NULL));
+	other = launch_library_open(f->path, &error);
+	g_assert_no_error(error);
+
+	/* the other process: one row added, one removed, one edited in place */
+	add(other, "Bravo", "/games/bravo");
+	g_assert_true(launch_library_remove_item(other, launch_item_get_id(delta), &error));
+	theirs = launch_library_get_item_by_id(other, launch_item_get_id(charlie));
+	launch_item_set_favorite(theirs, TRUE);
+	g_assert_true(launch_library_save_item(other, theirs, &error));
+	g_assert_no_error(error);
+
+	g_assert_true(launch_library_is_stale(f->library, &version));
+	g_assert_cmpint(version, !=, 0);
+	g_signal_connect(f->library, "items-changed", G_CALLBACK(on_items_changed_record), changes);
+	g_signal_connect(f->library, "item-added", G_CALLBACK(on_item_count), &n_added);
+	g_signal_connect(f->library, "item-removed", G_CALLBACK(on_item_count), &n_removed);
+	g_signal_connect(f->library, "item-changed", G_CALLBACK(on_item_count), &n_changed);
+	g_assert_true(launch_library_reload_if_changed(f->library, &error));
+	g_assert_no_error(error);
+	g_assert_false(launch_library_is_stale(f->library, NULL));
+
+	/* Delta went (position 2), Bravo came (position 1), Charlie changed
+	 * where it is now (position 2): never the whole model */
+	g_assert_cmpuint(changes->len, ==, 3);
+	assert_change(changes, 0, 2, 1, 0);
+	assert_change(changes, 1, 1, 0, 1);
+	assert_change(changes, 2, 2, 1, 1);
+	g_assert_cmpuint(n_added, ==, 1);
+	g_assert_cmpuint(n_removed, ==, 1);
+	g_assert_cmpuint(n_changed, ==, 1);
+	g_assert_cmpuint(g_list_model_get_n_items(G_LIST_MODEL(f->library)), ==, 3);
+	g_assert_cmpstr(title_at(f->library, 0), ==, "Alpha");
+	g_assert_cmpstr(title_at(f->library, 1), ==, "Bravo");
+	g_assert_cmpstr(title_at(f->library, 2), ==, "Charlie");
+	/* the same objects, updated in place */
+	g_assert_true(launch_library_find_item(f->library, "path", "/games/charlie") == charlie);
+	g_assert_true(launch_item_get_favorite(charlie));
+	g_assert_nonnull(launch_library_find_item(f->library, "path", "/games/bravo"));
+	g_assert_null(launch_library_find_item(f->library, "path", "/games/delta"));
+
+	/* nothing written: nothing announced */
+	g_array_set_size(changes, 0);
+	g_assert_true(launch_library_reload_if_changed(f->library, &error));
+	g_assert_cmpuint(changes->len, ==, 0);
+
+	/* a rename moves a row: announced as a whole replacement, still right */
+	theirs = launch_library_get_item_by_id(other, launch_item_get_id(alpha));
+	launch_item_set_title(theirs, "Zulu");
+	g_assert_true(launch_library_save_item(other, theirs, &error));
+	g_assert_true(launch_library_reload_if_changed(f->library, &error));
+	g_assert_cmpuint(changes->len, ==, 1);
+	assert_change(changes, 0, 0, 3, 3);
+	g_assert_cmpstr(title_at(f->library, 0), ==, "Bravo");
+	g_assert_cmpstr(title_at(f->library, 2), ==, "Zulu");
+	g_assert_true(launch_library_find_item(f->library, "path", "/games/alpha") == alpha);
+	g_assert_cmpuint(n_changed, ==, 2);
+}
+
 /* a copy can be edited and saved without touching the shared object */
 static void
 test_copy_edit(
@@ -596,6 +742,7 @@ main(
 	ADD("/library/add-and-model", test_add_and_model);
 	ADD("/library/save-and-reopen", test_save_and_reopen);
 	ADD("/library/optimistic-conflict", test_optimistic_conflict);
+	ADD("/library/outside-reload", test_outside_reload);
 	ADD("/library/copy-edit", test_copy_edit);
 	ADD("/library/tags", test_tags);
 	ADD("/library/search", test_search);
