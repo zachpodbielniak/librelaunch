@@ -42,5 +42,8 @@ A profile editor (every field, the live command, delete, make default), session 
 * DONE M11 Emacs and more stores (v0.12.0)
 =librelaunch.el= (completion with annotations, the library table, LQL queries, history, org =librelaunch:= links, =make emacs-check=); the =heroic= (Epic, GOG, Amazon, side-loaded), =itch= (butler.db verdicts) and =bottles= (bottle.yml programs) providers; any =.exe= command gets the default Wine runner.
 
-* TODO M12 and later
-A terminal UI.
+* DONE M12 Terminal UI (v0.13.0)
+=librelaunch --frontend tui=: the library in a terminal with the shared keymaps, commands, minibuffer and which-key, fuzzy and LQL search, the item page, the mouse and game controllers, themed in 24-bit colour; scripted snapshots for tests.
+
+* TODO Later
+Save-game backup locations, achievements, a web client.

@@ -6,7 +6,7 @@ librelaunch launches your apps and games, whatever they are and wherever they ca
 It is written in gnu89 C on GLib/GObject, library first: everything is in =librelaunch-1.0= (GIR namespace =Launch-1.0=), so any program, in C or any GI language, can embed it.
 
 #+begin_quote
-*Status:* early development. The library, the CLI, the GTK client, the daemon, =librelaunchctl= and MCP work today (every provider: system, path, flatpak, AppImage, Steam, Lutris, emulators, Wine/Proton/umu, source builds; sessions, LQL, the control socket); metadata and artwork from seven sources, and opt-in plugins in Lua, Tallow or C. A full-screen couch mode for game controllers, a profile editor and LQL search in the window, Heroic / itch.io / Bottles providers and an Emacs package are in; a terminal UI comes next. See [[file:roadmap.org][roadmap.org]].
+*Status:* early development. The library, the CLI, the GTK client, the daemon, =librelaunchctl= and MCP work today (every provider: system, path, flatpak, AppImage, Steam, Lutris, emulators, Wine/Proton/umu, source builds; sessions, LQL, the control socket); metadata and artwork from seven sources, and opt-in plugins in Lua, Tallow or C. A full-screen couch mode for game controllers, a profile editor and LQL search in the window, Heroic / itch.io / Bottles providers, an Emacs package and a terminal UI are in. See [[file:roadmap.org][roadmap.org]].
 #+end_quote
 
 [[file:docs/images/grid.png]]
@@ -56,6 +56,7 @@ librelaunch                                   # the GTK client
 librelaunch --picker                          # quick-launch window
 librelaunch pick                              # choose with fzf, launch
 librelaunch launch 'Half-Life 2' -p gamescope # a named profile
+librelaunch --frontend tui                    # the library in a terminal
 librelaunch --daemon                          # headless; owns the control socket
 librelaunchctl watch session                  # follow launches from another terminal
 #+end_src
@@ -64,7 +65,7 @@ librelaunchctl watch session                  # follow launches from another ter
 | Path | What |
 |------+------|
 | =src/= | =librelaunch-1.0=: the whole launcher as a library |
-| =clients/= | the GTK, CLI and daemon frontends (presentation only) |
+| =clients/= | the GTK, CLI, terminal UI and daemon frontends (presentation only), and =librelaunch.el= |
 | =tools/librelaunchctl/= | the control-socket client and MCP server |
 | =deps/= | yaml-glib, orm-glib, liblql, crispy, tallow, mcp-glib (submodules pinned to tags) |
 | =docs/= | org-mode documentation; start at [[file:docs/index.org][docs/index.org]] |

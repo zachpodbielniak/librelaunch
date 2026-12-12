@@ -1,0 +1,78 @@
+#+title: The terminal UI
+#+description: librelaunch --frontend tui: the library in a terminal, with the same keys, minibuffer and gamepad
+
+* Overview
+=librelaunch --frontend tui= (or =ui.frontend: tui=) shows the library in a terminal: a list with a detail pane, the same keymaps (doom, emacs, vim), named commands, minibuffer and which-key as the GTK window, the mouse, and game controllers. It needs no toolkit and no curses: the terminal is put in raw mode and drawn on the alternate screen with ANSI sequences, in the theme's colours (24-bit) when the theme defines them (=system= uses the terminal's own). It works over SSH and inside Emacs's =vterm=.
+
+Launches go to a running instance (the GTK window or =librelaunch --daemon=) when there is one, which tracks them; otherwise this process tracks them, shows them running (=●=), and says when they exit.
+
+* The screen
+#+begin_example
+ librelaunch · Library · 24 items                                                               
+     TITLE                                  KIND   PROVIDER     PLAYED  TAGS                    
+    Ashen Crown                             game   path               #rpg #strategy            
+    Clockwork Harbor                        game   path               #city-builder #strategy   
+▸ ★ Deepwell                                game   path        1h 35m #horror #roguelike        
+  ★ Ember and Oak                           game   path               #cozy #rpg                
+    Frostbound                              game   path               #open-world #survival     
+    Glass Orchard                           game   path               #indie #puzzle            
+  ★ Hollow Lanterns                         game   path       31h 20m #indie #metroidvania      
+    Image Studio                            app    path               #creative                 
+    Iron Tide                               game   path               #strategy #war            
+    Mail                                    app    path               #internet                 
+    Moonlit Arcade                          game   path           12m #arcade #retro            
+    Music Box                               app    path               #creative                 
+    Neon Courier                            game   path           37m #racing #synthwave        
+────────────────────────────────────────────────────────────────────────────────────────────────
+ Deepwell                                                                                       
+ Every descent is shorter than the last. Nobody has reached the bottom.                         
+ $ ~/bin/Deepwell.sh                                                                            
+ game · path · played 1h 35m · launched 1× · rating 8/10                                        
+                                                                                                
+ RET launch · SPC . find · : commands · / search · C-q quit                                     
+#+end_example
+
+| Part | Shows |
+|------+-------|
+| header | the view (library, favourites, a collection, a tag, a provider, a query), how many items, the search |
+| list | =▸= the selection, =●= running, =★= favourite; title, kind, provider, playtime, tags; sorted by =ui.sort= |
+| detail | the selected item: description, the exact default command (=$HOME= as =~=), kind, provider, playtime, launches, rating |
+| which-key | the continuations of a pending key sequence (=SPC= in doom) |
+| minibuffer | prompt, input and up to ten candidates (=M-x=, find, profile, view, tag, note, link, query) |
+| bottom line | the search line, a pending sequence, a message, or the main keys |
+
+=open-item= (=o=, =RET= in emacs =C-c o=) turns the detail into the whole page: every profile with its command, notes, and the recent sessions with their exit statuses. =describe-bindings= (=?=, =SPC h b=) lists every command with its keys. =ESC=, =C-g= or =go-back= return.
+
+* Keys
+The keymap is the GTK window's ([[file:../configuration/keybindings.org][keybindings]]), including =keys.bindings=. The terminal adds:
+
+| Key | Command |
+|-----+---------|
+| =PgDn= / =PgUp= | =page-down= / =page-up= |
+| =Home= / =End= | =first-item= / =last-item= |
+| =?= | =describe-bindings= |
+| =C-d= / =C-u= (doom, vim) | =page-down= / =page-up= |
+| =Z Z= (doom, vim) | =quit= |
+| =C-v= / =M-v= (emacs) | =page-down= / =page-up= |
+
+=/= (=focus-search=) opens the search line: words filter as in the GTK window, and a leading =|= makes it an LQL pipeline over =items=, shown in the query's order (=| filter playtime_h > 10 | sort rating DESC=); =RET= keeps the search, =ESC= clears it. In the emacs profile typing a letter starts a search.
+
+Commands that only make sense in a window (=toggle-view=, =toggle-sidebar=, =zoom-in=, =zoom-out=, =preferences=) say so.
+
+* Mouse
+A click selects a row, a double click launches it, and the wheel moves the selection. Most terminals send the mouse reports used (SGR, mode 1006); hold Shift to select text the usual way.
+
+* Game controllers
+With =gamepad.enabled=, controllers drive the TUI exactly as they drive the window ([[file:couch.org][couch mode]]): the d-pad moves, =south= launches, =east= goes back, =start= opens =M-x=; in the minibuffer the d-pad moves through the candidates.
+
+* Scripted runs
+With standard input not a terminal and =$LAUNCH_TUI_SNAPSHOT= set to a file, the TUI reads key bytes (keys, escape sequences, mouse reports) until the end of its input, then writes the last frame there as plain text and exits; =$LAUNCH_TUI_SIZE= sets the size (=COLSxROWS=, default 100x30). =tests/test-tui.c= drives it this way, and the frame above was made with:
+
+#+begin_src bash
+printf 'jj' | LAUNCH_TUI_SNAPSHOT=frame.txt LAUNCH_TUI_SIZE=96x22 librelaunch --frontend tui
+#+end_src
+
+Without a terminal and without a snapshot file it refuses to start.
+
+* Source
+=clients/tui/launch-tui.c=: the =LaunchFrontend= subclass, the input decoder (UTF-8, =ESC= prefixes as Meta, CSI keys with xterm modifiers, SGR mouse), the renderer, and the commands.

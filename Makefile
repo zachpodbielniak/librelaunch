@@ -134,6 +134,7 @@ GENERATED_HEADERS = $(OUTDIR)/launch-version-generated.h $(OUTDIR)/launch-defaul
 CLIENT_SOURCES = clients/main.c \
 	$(wildcard clients/cli/*.c) \
 	$(wildcard clients/daemon/*.c) \
+	$(wildcard clients/tui/*.c) \
 	$(if $(filter 1,$(GTK)),$(wildcard clients/gtk/*.c))
 
 # -- librelaunchctl (control-socket client; no librelaunch library) ---------
@@ -149,6 +150,7 @@ CLIENT_OBJECTS = $(patsubst clients/%.c,$(OBJDIR)/clients/%.o,$(CLIENT_SOURCES))
 # main.c registers only the frontends whose sources are built
 CLIENT_ALL_CFLAGS += $(if $(wildcard clients/cli/*.c),-DLAUNCH_HAVE_CLI_FRONTEND=1) \
                      $(if $(wildcard clients/daemon/*.c),-DLAUNCH_HAVE_DAEMON_FRONTEND=1) \
+                     $(if $(wildcard clients/tui/*.c),-DLAUNCH_HAVE_TUI_FRONTEND=1) \
                      $(if $(and $(filter 1,$(GTK)),$(wildcard clients/gtk/*.c)),-DLAUNCH_HAVE_GTK_FRONTEND=1)
 CTL_OBJECTS    = $(patsubst tools/librelaunchctl/%.c,$(OBJDIR)/ctl/%.o,$(CTL_SOURCES))
 TEST_SOURCES   = $(wildcard tests/test-*.c)
@@ -376,6 +378,7 @@ emacs-check: $(BIN_TARGET)
 # Tests that drive the real binaries need them built first.
 $(OUTDIR)/tests/test-main: $(BIN_TARGET)
 $(OUTDIR)/tests/test-cli: $(BIN_TARGET)
+$(OUTDIR)/tests/test-tui: $(BIN_TARGET)
 $(OUTDIR)/tests/test-ctl: $(BIN_TARGET) $(CTL_TARGET)
 $(OUTDIR)/tests/test-control: $(BIN_TARGET)
 

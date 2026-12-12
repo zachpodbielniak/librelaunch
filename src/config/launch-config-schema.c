@@ -50,7 +50,7 @@ G_DEFINE_FLAGS_TYPE(LaunchConfigFlags, launch_config_flags,
 
 static const LaunchConfigOption options[] = {
 	SECTION("ui", "How librelaunch looks and which frontend starts by default."),
-	ENUM("ui.frontend", ui.frontend, "gtk", "gtk|cli|daemon", F_NONE,
+	ENUM("ui.frontend", ui.frontend, "gtk", "gtk|cli|daemon|tui", F_NONE,
 	     "Frontend run when `librelaunch` gets no verb and no --frontend.\n"
 	     "Without a display, gtk falls back to cli."),
 	STR("ui.theme", ui.theme, "catppuccin-mocha", F_NONE,
