@@ -35,7 +35,7 @@ Tests never touch the network, a display, the session bus, or real Steam / Lutri
 - records and kinds; backends as providers; =media.disabled=;
 - servers: the token only in the secret store, never in the database;
 - every sign-in: a wrong password is =AUTH=; an API key with its user; Quick Connect polled; the plex.tv PIN, discovery and the address that answers, skipping a dead local one and never trying the relay;
-- syncs: two servers of a backend kept apart, paging past 200, incremental syncs asking for both kinds of change, full syncs pruning, a Plex 503 retried, an unreachable server failing alone, the user's own field values kept, artwork with Plex's token header;
+- syncs: two servers of a backend kept apart, paging past 200, incremental syncs asking for both kinds of change, full syncs pruning, a Plex 503 retried, an unreachable server failing alone, the user's own field values kept, artwork with Plex's token header; items stored while the fake holds every image back (the window's sliced merge past 200 items), the artwork arriving after in several steps, cached artwork attached in the merge with no image requested, and syncs asked for during a sync queued and each answered;
 - seasons, episodes and tracks; =S01E02=; continue watching across servers, cached;
 - LQL's =media_servers= source and media columns;
 - previews that ask no server; the player's real arguments, through =tests/helpers/fake-mpv=: resume points, the 0600 option file with the token, never the token in argv, playlists, Plex parts, another player;

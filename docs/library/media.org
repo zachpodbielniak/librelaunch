@@ -94,7 +94,7 @@ Episodes and tracks are not library items, so a big server does not flood the gr
 
 Each item gets:
 - its title and description;
-- a cover (the poster), a hero image (the backdrop) and a logo where the server has one. These are downloaded into the art cache (see [[file:artwork.org][Artwork]]). Plex images need the token, which is sent as a header, never put in the cached URL;
+- a cover (the poster), a hero image (the backdrop) and a logo where the server has one. These are downloaded into the art cache (see [[file:artwork.org][Artwork]]) after the items are stored (see [[*Artwork after the items][Artwork after the items]]). Plex images need the token, which is sent as a header, never put in the cached URL;
 - metadata fields, stored with the backend as their source. A value you set yourself is never replaced.
 
 | Field | Meaning |
@@ -108,7 +108,7 @@ Each item gets:
 A watched movie or show becomes =completed= and one in progress becomes =playing=, but only from no status (or =backlog=, or =playing= for =completed=). =abandoned= and =wishlist= are never changed. Playtime stays the time librelaunch measured.
 
 * Syncing
-A sync lists each enabled server on a worker thread and merges the result into the library on the main context.
+A sync lists each enabled server on a worker thread and merges the result into the library on the main context. In the window the merge runs in slices of 200 items between redraws, so a first sync of thousands of items never stops the window answering. A sync asked for while another runs (a /Sync now/ during the hourly sync, a new server added meanwhile) waits for it and then runs; every caller hears back.
 
 | Kind | What it asks | When |
 |------+--------------+------|
@@ -118,6 +118,16 @@ A sync lists each enabled server on a worker thread and merges the result into t
 One server failing (unreachable, signed out) does not stop the others. Its items stay, and the failure is logged. A sync fails only when every server fails. A refused token is =LAUNCH_ERROR_AUTH= ("sign in again").
 
 =media.disabled= turns a backend off (for example =media.disabled: [plex]=), and a server's own switch turns one server off. Their items stay playable. Naming a server (=librelaunch media sync Parents=) syncs it even when it is off.
+
+** Artwork after the items
+A library of thousands of items has thousands of pictures, so a sync never waits for them:
+1. The listing is merged at once. A picture already in the art cache (from an earlier sync) is attached in the merge itself.
+2. The pictures still missing are queued and downloaded in the background, six at a time, in steps of 48. Each step is stored on its items as soon as it arrives, so covers fill in while you browse.
+3. A picture is queued once, however many syncs ask for it. One that fails to download is asked for again by the next sync that lists its item.
+
+The manager emits =artwork-fetched= (server, stored, remaining) after each step, and =launch_media_manager_is_fetching_artwork()= says whether any is left. =librelaunch media sync= stores the items, then waits for the artwork, and on a terminal shows each server's counts and how many pictures are left. A picture you chose yourself is never replaced.
+
+For scale: a Jellyfin server with 6,316 items lists and merges in about 20 seconds; its 19,000 pictures then take a few minutes on a home connection.
 
 * Shows, seasons and episodes
 A show's page lists its seasons. The first season with unwatched episodes is open, and the others load their episodes when you open them. Each episode shows its number, title and state:
@@ -254,7 +264,8 @@ launch_media_manager_play(media, item, entry->ref, -1, &error);
 
 The manager emits these signals:
 - =servers-changed=;
-- =synced= (server, added, updated, removed);
+- =synced= (server, added, updated, removed): the items are stored;
+- =artwork-fetched= (server, stored, remaining): a step of the background artwork;
 - =progress= (item, entry, position, duration, paused);
 - =played= (item, entry, played);
 - =continue-changed=.
@@ -273,3 +284,5 @@ The control socket forwards them as the =media= event topic.
 | "media.player is not a command" | Fix =media.player= (it is parsed like a shell command line) |
 | mpv says "Failed to open" | The server could not serve the original file (missing file, permissions). Check the item in the server's own client. |
 | A certificate error | A self-signed server: =librelaunch media server edit SERVER --insecure= |
+| Items have no covers yet | Artwork downloads after the items, a few dozen pictures at a time; the covers fill in. =librelaunch media sync= shows how many are left. |
+| The window is slow while =librelaunch media sync= runs | The window reloads the library whenever another process writes it. Sync from the window (/Sync now/), or let the CLI finish. |

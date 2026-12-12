@@ -34,6 +34,9 @@
 #define ALBUM_PLAYLIST         (300)
 #define SYNC_SLACK             (120)
 #define FULL_SYNC_SECONDS      (24 * 60 * 60)
+#define ART_WORKERS            (6)  /* artwork downloads at once */
+#define ART_CHUNK              (48) /* artwork downloaded before it is stored */
+#define MERGE_SLICE            (200) /* scan results merged per main-loop turn */
 
 struct _LaunchMediaManager
 {
@@ -50,6 +53,11 @@ struct _LaunchMediaManager
 	guint               sync_timer;
 	gint64              last_full;      /* real time of the last full scheduled sync */
 	gboolean            syncing;
+	GQueue             *sync_queue;     /* QueuedSync: requests made while a sync ran */
+	GQueue             *art_queue;      /* ArtBatch: artwork still to download, oldest first */
+	GHashTable         *art_wanted;     /* URLs queued or downloading, so none is fetched twice */
+	GCancellable       *art_cancellable;
+	gboolean            art_running;    /* a chunk is downloading */
 };
 
 enum
@@ -59,12 +67,16 @@ enum
 	SIGNAL_PROGRESS,
 	SIGNAL_PLAYED,
 	SIGNAL_CONTINUE_CHANGED,
+	SIGNAL_ARTWORK_FETCHED,
 	N_SIGNALS
 };
 
 static guint signals[N_SIGNALS];
 
 G_DEFINE_FINAL_TYPE(LaunchMediaManager, launch_media_manager, G_TYPE_OBJECT)
+
+static void art_batch_free(gpointer data);
+static void queued_sync_free(gpointer data);
 
 /* one running session of a media item */
 typedef struct
@@ -143,6 +155,15 @@ launch_media_manager_dispose(
 	g_clear_pointer(&self->sessions, g_hash_table_unref);
 	g_clear_pointer(&self->continue_cache, g_ptr_array_unref);
 	g_clear_pointer(&self->backends, g_ptr_array_unref);
+	/* artwork not yet downloaded is fetched again by the next sync */
+	if (self->art_cancellable != NULL)
+		g_cancellable_cancel(self->art_cancellable);
+	g_clear_object(&self->art_cancellable);
+	if (self->art_queue != NULL)
+		g_queue_free_full(g_steal_pointer(&self->art_queue), art_batch_free);
+	g_clear_pointer(&self->art_wanted, g_hash_table_unref);
+	if (self->sync_queue != NULL)
+		g_queue_free_full(g_steal_pointer(&self->sync_queue), queued_sync_free);
 	g_clear_object(&self->library);
 	g_clear_object(&self->config);
 	G_OBJECT_CLASS(launch_media_manager_parent_class)->dispose(object);
@@ -215,6 +236,21 @@ launch_media_manager_class_init(
 	 */
 	signals[SIGNAL_CONTINUE_CHANGED] = g_signal_new("continue-changed", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0,
 	                                                NULL, NULL, NULL, G_TYPE_NONE, 0);
+
+	/**
+	 * LaunchMediaManager::artwork-fetched:
+	 * @self: the manager
+	 * @server_id: the server the artwork came from
+	 * @stored: pictures downloaded and stored by this step
+	 * @remaining: pictures still to download, from every server
+	 *
+	 * A sync stores its items first and downloads their artwork after,
+	 * a few dozen pictures at a time; this is emitted after each step
+	 * (@remaining 0: all done).
+	 */
+	signals[SIGNAL_ARTWORK_FETCHED] = g_signal_new("artwork-fetched", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0,
+	                                               NULL, NULL, NULL, G_TYPE_NONE, 3, G_TYPE_STRING, G_TYPE_UINT,
+	                                               G_TYPE_UINT);
 }
 
 static void
@@ -225,6 +261,10 @@ launch_media_manager_init(
 	self->pending = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
 	                                      (GDestroyNotify)launch_media_playback_unref);
 	self->sessions = g_hash_table_new_full(g_direct_hash, g_direct_equal, g_object_unref, session_state_free);
+	self->sync_queue = g_queue_new();
+	self->art_queue = g_queue_new();
+	self->art_wanted = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	self->art_cancellable = g_cancellable_new();
 }
 
 /**
@@ -982,8 +1022,65 @@ typedef struct
 	gint64              since;    /* 0: everything (a full sync) */
 	gint64              started;  /* real time the listing began, Unix seconds */
 	GPtrArray          *results;  /* LaunchScanResult, references prefixed */
+	GPtrArray          *art;      /* ArtWant: pictures not in the cache yet */
+	gchar             **image_headers; /* for downloading them (may hold the token) */
 	GError             *error;
 } SyncJob;
+
+/* one picture to download for an item, after the sync stored the item */
+typedef struct
+{
+	gchar             *ref;   /* the item's provider reference (prefixed) */
+	LaunchArtworkKind  kind;
+	gchar             *url;
+	gchar             *path;  /* the cached file, once downloaded */
+} ArtWant;
+
+/* a server's pictures still to download */
+typedef struct
+{
+	LaunchMediaServer  *server;
+	gchar             **headers;
+	GPtrArray          *wants;  /* ArtWant */
+} ArtBatch;
+
+/* request headers may carry a token: wiped before they are freed */
+static void
+headers_free(
+	gchar **headers
+){
+	guint i;
+
+	for (i = 0; headers != NULL && headers[i] != NULL; i++)
+		memset(headers[i], 0, strlen(headers[i]));
+	g_strfreev(headers);
+}
+
+static void
+art_want_free(
+	gpointer data
+){
+	ArtWant *want = data;
+
+	if (want == NULL)
+		return;
+	g_free(want->ref);
+	g_free(want->url);
+	g_free(want->path);
+	g_free(want);
+}
+
+static void
+art_batch_free(
+	gpointer data
+){
+	ArtBatch *batch = data;
+
+	launch_media_server_free(batch->server);
+	headers_free(batch->headers);
+	g_ptr_array_unref(batch->wants);
+	g_free(batch);
+}
 
 typedef struct
 {
@@ -992,6 +1089,14 @@ typedef struct
 	guint      added;
 	guint      updated;
 	guint      removed;
+	/* the merge, which may run in slices (see sync_merge_step()) */
+	guint      job_index;     /* the job being merged */
+	guint      result_index;  /* its next scan result */
+	guint      job_added;
+	guint      job_updated;
+	guint      failed;        /* jobs that failed */
+	GString   *failures;      /* their messages */
+	GError    *first;         /* the first failure (its code is kept) */
 } SyncData;
 
 static void
@@ -1006,6 +1111,8 @@ sync_job_free(
 		memset(job->token, 0, strlen(job->token));
 	g_free(job->token);
 	g_clear_pointer(&job->results, g_ptr_array_unref);
+	g_clear_pointer(&job->art, g_ptr_array_unref);
+	headers_free(job->image_headers);
 	g_clear_error(&job->error);
 	g_free(job);
 }
@@ -1017,6 +1124,9 @@ sync_data_free(
 	SyncData *sync = data;
 
 	g_ptr_array_unref(sync->jobs);
+	if (sync->failures != NULL)
+		g_string_free(sync->failures, TRUE);
+	g_clear_error(&sync->first);
 	g_free(sync);
 }
 
@@ -1099,7 +1209,37 @@ fetch_art(
 	return path;
 }
 
-/* the worker: list each server and fetch its artwork */
+/* a picture of a scan result: the cached file when it was downloaded
+ * before, else NULL and the URL set aside for after the merge (a sync
+ * never waits for artwork) */
+static void
+take_art(
+	SyncJob            *job,
+	const gchar        *ref,
+	gchar             **slot,
+	LaunchArtworkKind   kind
+){
+	ArtWant *want;
+	gchar *cached;
+
+	if (*slot == NULL)
+		return;
+	/* the URL holds no token (that is a header), so it is the cache key */
+	cached = launch_art_cache_get_path(*slot);
+	if (cached != NULL)
+	{
+		g_free(*slot);
+		*slot = cached;
+		return;
+	}
+	want = g_new0(ArtWant, 1);
+	want->ref = g_strdup(ref);
+	want->kind = kind;
+	want->url = g_steal_pointer(slot);
+	g_ptr_array_add(job->art, want);
+}
+
+/* the worker: list each server; artwork comes later (art_pump()) */
 static void
 sync_fetch(
 	SyncData     *sync,
@@ -1110,8 +1250,6 @@ sync_fetch(
 	for (i = 0; i < sync->jobs->len; i++)
 	{
 		SyncJob *job = g_ptr_array_index(sync->jobs, i);
-		g_autoptr(SoupSession) session = NULL;
-		g_auto(GStrv) image_headers = NULL;
 		guint r;
 
 		if (job->error != NULL)
@@ -1125,29 +1263,268 @@ sync_fetch(
 				g_set_error(&job->error, LAUNCH_ERROR, LAUNCH_ERROR_PROVIDER, "the scan returned nothing");
 			continue;
 		}
-		session = launch_media_http_session(job->server);
-		image_headers = launch_media_backend_get_image_headers(job->backend, job->server, job->token);
+		job->art = g_ptr_array_new_with_free_func(art_want_free);
+		job->image_headers = launch_media_backend_get_image_headers(job->backend, job->server, job->token);
 		for (r = 0; r < job->results->len; r++)
 		{
 			LaunchScanResult *result = g_ptr_array_index(job->results, r);
 			gchar *prefixed = g_strdup_printf("%s:%s", job->server->id, result->provider_ref);
-			gchar *local;
 
 			g_free(result->provider_ref);
 			result->provider_ref = prefixed;
 			launch_scan_result_set_field(result, "server", job->server->name);
-
-			local = fetch_art(session, result->cover, (const gchar * const *)image_headers, cancellable);
-			g_free(result->cover);
-			result->cover = local;
-			local = fetch_art(session, result->hero, (const gchar * const *)image_headers, cancellable);
-			g_free(result->hero);
-			result->hero = local;
-			local = fetch_art(session, result->logo, (const gchar * const *)image_headers, cancellable);
-			g_free(result->logo);
-			result->logo = local;
+			take_art(job, prefixed, &result->cover, LAUNCH_ARTWORK_COVER);
+			take_art(job, prefixed, &result->hero, LAUNCH_ARTWORK_HERO);
+			take_art(job, prefixed, &result->logo, LAUNCH_ARTWORK_LOGO);
 		}
 	}
+}
+
+/* -- artwork after a sync ------------------------------------------------------- */
+
+/* a step of artwork: one server's next pictures, downloaded together */
+typedef struct
+{
+	LaunchMediaServer  *server;
+	gchar             **headers;
+	GPtrArray          *wants;      /* ArtWant */
+	gint                next;       /* the next want a worker takes (atomic) */
+	GCancellable       *cancellable;
+} ArtChunk;
+
+static void
+art_chunk_free(
+	gpointer data
+){
+	ArtChunk *chunk = data;
+
+	launch_media_server_free(chunk->server);
+	headers_free(chunk->headers);
+	g_ptr_array_unref(chunk->wants);
+	g_clear_object(&chunk->cancellable);
+	g_free(chunk);
+}
+
+/* a sync's pictures join the queue; a URL already queued is skipped */
+static void
+art_enqueue(
+	LaunchMediaManager *self,
+	SyncJob            *job
+){
+	ArtBatch *batch;
+	guint i;
+
+	if (job->art == NULL || job->art->len == 0)
+		return;
+	batch = g_new0(ArtBatch, 1);
+	batch->server = launch_media_server_copy(job->server);
+	batch->headers = g_strdupv(job->image_headers);
+	batch->wants = g_ptr_array_new_with_free_func(art_want_free);
+	for (i = 0; i < job->art->len; i++)
+	{
+		ArtWant *want = g_ptr_array_index(job->art, i);
+
+		if (g_hash_table_contains(self->art_wanted, want->url))
+			continue;
+		/* moved to the batch: the job's slot is left empty */
+		g_hash_table_add(self->art_wanted, g_strdup(want->url));
+		g_ptr_array_add(batch->wants, want);
+		job->art->pdata[i] = NULL;
+	}
+	if (batch->wants->len == 0)
+	{
+		art_batch_free(batch);
+		return;
+	}
+	g_queue_push_tail(self->art_queue, batch);
+}
+
+/* how many pictures are still queued */
+static guint
+art_remaining(
+	LaunchMediaManager *self
+){
+	GList *link;
+	guint n = 0;
+
+	for (link = self->art_queue->head; link != NULL; link = link->next)
+		n += ((ArtBatch *)link->data)->wants->len;
+	return n;
+}
+
+/* the next step: up to ART_CHUNK pictures of the oldest server, or NULL */
+static ArtChunk *
+art_take_chunk(
+	LaunchMediaManager *self
+){
+	ArtBatch *batch = g_queue_peek_head(self->art_queue);
+	ArtChunk *chunk;
+	guint n;
+	guint i;
+
+	if (batch == NULL)
+		return NULL;
+	chunk = g_new0(ArtChunk, 1);
+	chunk->server = launch_media_server_copy(batch->server);
+	chunk->headers = g_strdupv(batch->headers);
+	chunk->wants = g_ptr_array_new_with_free_func(art_want_free);
+	chunk->cancellable = g_object_ref(self->art_cancellable);
+	n = MIN(batch->wants->len, ART_CHUNK);
+	for (i = 0; i < n; i++)
+		g_ptr_array_add(chunk->wants, g_ptr_array_steal_index(batch->wants, 0));
+	if (batch->wants->len == 0)
+		art_batch_free(g_queue_pop_head(self->art_queue));
+	return chunk;
+}
+
+/* one download thread: takes wants until none is left (its own session:
+ * a synchronous #SoupSession belongs to one thread) */
+static gpointer
+art_worker(
+	gpointer data
+){
+	ArtChunk *chunk = data;
+	g_autoptr(SoupSession) session = launch_media_http_session(chunk->server);
+	gint i;
+
+	while ((i = g_atomic_int_add(&chunk->next, 1)) < (gint)chunk->wants->len)
+	{
+		ArtWant *want = g_ptr_array_index(chunk->wants, i);
+
+		if (g_cancellable_is_cancelled(chunk->cancellable))
+			break;
+		want->path = fetch_art(session, want->url, (const gchar * const *)chunk->headers, chunk->cancellable);
+	}
+	return NULL;
+}
+
+/* downloads a step's pictures, ART_WORKERS at a time; blocks until done */
+static void
+art_download(
+	ArtChunk *chunk
+){
+	GThread *threads[ART_WORKERS];
+	guint n = MIN((guint)ART_WORKERS, chunk->wants->len);
+	guint i;
+
+	for (i = 0; i < n; i++)
+		threads[i] = g_thread_new("launch-media-art", art_worker, chunk);
+	for (i = 0; i < n; i++)
+		g_thread_join(threads[i]);
+}
+
+/* on the main context: records a downloaded step on its items (a picture
+ * the user chose is kept: launch_library_set_artwork() sees to that) */
+static void
+art_store(
+	LaunchMediaManager *self,
+	ArtChunk           *chunk
+){
+	guint stored = 0;
+	guint i;
+
+	for (i = 0; i < chunk->wants->len; i++)
+	{
+		ArtWant *want = g_ptr_array_index(chunk->wants, i);
+		LaunchItem *item;
+
+		g_hash_table_remove(self->art_wanted, want->url);
+		if (want->path == NULL)
+			continue;
+		item = launch_library_find_item(self->library, chunk->server->backend, want->ref);
+		if (item == NULL)
+			continue;
+		if (launch_library_set_artwork(self->library, launch_item_get_id(item), want->kind, want->path, NULL,
+		                               chunk->server->backend, NULL))
+			stored++;
+	}
+	g_signal_emit(self, signals[SIGNAL_ARTWORK_FETCHED], 0, chunk->server->id, stored, art_remaining(self));
+}
+
+static void art_pump(LaunchMediaManager *self);
+
+static void
+art_thread(
+	GTask        *task,
+	gpointer      source,
+	gpointer      task_data,
+	GCancellable *cancellable
+){
+	(void)source;
+	(void)cancellable;
+	art_download(task_data);
+	g_task_return_boolean(task, TRUE);
+}
+
+/* a step is downloaded: store it, then the next one */
+static void
+on_art_downloaded(
+	GObject      *source,
+	GAsyncResult *result,
+	gpointer      user_data
+){
+	LaunchMediaManager *self = LAUNCH_MEDIA_MANAGER(source);
+	ArtChunk *chunk = g_task_get_task_data(G_TASK(result));
+
+	(void)user_data;
+	self->art_running = FALSE;
+	/* disposed meanwhile: the next sync fetches what is missing */
+	if (self->library == NULL || g_cancellable_is_cancelled(chunk->cancellable))
+		return;
+	art_store(self, chunk);
+	art_pump(self);
+}
+
+/* downloads queued artwork in the background, a step at a time */
+static void
+art_pump(
+	LaunchMediaManager *self
+){
+	g_autoptr(GTask) task = NULL;
+	ArtChunk *chunk;
+
+	if (self->art_running || self->art_queue == NULL)
+		return;
+	chunk = art_take_chunk(self);
+	if (chunk == NULL)
+		return;
+	self->art_running = TRUE;
+	task = g_task_new(self, NULL, on_art_downloaded, NULL);
+	g_task_set_task_data(task, chunk, art_chunk_free);
+	g_task_run_in_thread(task, art_thread);
+}
+
+/* the blocking variant, for command-line tools: everything queued, now */
+static void
+art_drain(
+	LaunchMediaManager *self
+){
+	ArtChunk *chunk;
+
+	/* a background step in flight owns its own pictures: only the rest */
+	while ((chunk = art_take_chunk(self)) != NULL)
+	{
+		art_download(chunk);
+		art_store(self, chunk);
+		art_chunk_free(chunk);
+	}
+}
+
+/**
+ * launch_media_manager_is_fetching_artwork:
+ * @self: a #LaunchMediaManager
+ *
+ * A sync stores its items at once and downloads their artwork afterwards
+ * (see #LaunchMediaManager::artwork-fetched).
+ *
+ * Returns: whether artwork is still downloading or queued
+ */
+gboolean
+launch_media_manager_is_fetching_artwork(
+	LaunchMediaManager *self
+){
+	g_return_val_if_fail(LAUNCH_IS_MEDIA_MANAGER(self), FALSE);
+	return self->art_running || !g_queue_is_empty(self->art_queue);
 }
 
 /* the value of a scan field, or NULL */
@@ -1186,47 +1563,29 @@ apply_status(
 		g_debug("media: cannot set the status of %s: %s", launch_item_get_title(item), error->message);
 }
 
-/* merges one job into the library; FALSE with @error when it failed */
+/* the end of a job's merge: prune (full listings), status, sync time */
 static gboolean
-sync_merge_job(
+sync_merge_job_finish(
 	LaunchMediaManager  *self,
 	SyncData            *sync,
 	SyncJob             *job,
 	GError             **error
 ){
-	g_autoptr(GHashTable) present = NULL;
 	g_autoptr(LaunchMediaServer) current = NULL;
-	guint added;
-	guint updated;
+	guint removed = 0;
 	guint i;
 
-	if (job->error != NULL)
-	{
-		g_propagate_prefixed_error(error, g_steal_pointer(&job->error), "%s: ", job->server->name);
-		return FALSE;
-	}
-	if (!launch_library_merge_scan(self->library, job->server->backend, job->results, &added, &updated, error))
-		return FALSE;
-	sync->added += added;
-	sync->updated += updated;
-
-	present = g_hash_table_new(g_str_hash, g_str_equal);
-	for (i = 0; i < job->results->len; i++)
-	{
-		LaunchScanResult *result = g_ptr_array_index(job->results, i);
-		LaunchItem *item = launch_library_find_item(self->library, job->server->backend, result->provider_ref);
-
-		g_hash_table_add(present, result->provider_ref);
-		if (item != NULL)
-			apply_status(self, item, result);
-	}
+	/* the items are stored: their missing artwork is downloaded next */
+	art_enqueue(self, job);
 
 	/* a full listing is the whole server: what it lacks is gone */
 	if (job->since == 0)
 	{
+		g_autoptr(GHashTable) present = g_hash_table_new(g_str_hash, g_str_equal);
 		g_autoptr(GPtrArray) items = server_items(self, job->server);
-		guint removed = 0;
 
+		for (i = 0; i < job->results->len; i++)
+			g_hash_table_add(present, ((LaunchScanResult *)g_ptr_array_index(job->results, i))->provider_ref);
 		for (i = 0; i < items->len; i++)
 		{
 			LaunchItem *item = g_ptr_array_index(items, i);
@@ -1240,10 +1599,8 @@ sync_merge_job(
 				g_message("media: cannot remove %s: %s", launch_item_get_title(item), local->message);
 		}
 		sync->removed += removed;
-		g_signal_emit(self, signals[SIGNAL_SYNCED], 0, job->server->id, added, updated, removed);
 	}
-	else
-		g_signal_emit(self, signals[SIGNAL_SYNCED], 0, job->server->id, added, updated, 0u);
+	g_signal_emit(self, signals[SIGNAL_SYNCED], 0, job->server->id, sync->job_added, sync->job_updated, removed);
 
 	/* remember when this listing began: the next sync asks from there */
 	current = launch_library_get_media_server(self->library, job->server->id);
@@ -1256,43 +1613,121 @@ sync_merge_job(
 	return TRUE;
 }
 
-/* merges every job; an error only when every server failed */
+/* a job failed: remembered, and the merge goes on with the next one */
+static void
+sync_merge_fail(
+	SyncData *sync,
+	GError   *error
+){
+	if (sync->failures == NULL)
+		sync->failures = g_string_new(NULL);
+	sync->failed++;
+	g_string_append_printf(sync->failures, "%s%s", sync->failures->len > 0 ? "; " : "", error->message);
+	if (sync->first == NULL)
+		sync->first = g_error_copy(error);
+}
+
+/*
+ * merges up to @budget scan results into the library (G_MAXUINT: all of
+ * them); TRUE once every job is merged.  The window merges a large sync
+ * in slices from an idle source, so it never stops answering for long.
+ */
+static gboolean
+sync_merge_step(
+	LaunchMediaManager *self,
+	SyncData           *sync,
+	guint               budget
+){
+	while (sync->job_index < sync->jobs->len && budget > 0)
+	{
+		SyncJob *job = g_ptr_array_index(sync->jobs, sync->job_index);
+		g_autoptr(GError) error = NULL;
+		g_autoptr(GPtrArray) slice = NULL;
+		guint end;
+		guint added = 0;
+		guint updated = 0;
+		guint i;
+
+		if (job->error != NULL)
+		{
+			g_prefix_error(&job->error, "%s: ", job->server->name);
+			sync_merge_fail(sync, job->error);
+			sync->job_index++;
+			continue;
+		}
+
+		/* the next slice of this job: stored, then its watched state */
+		end = MIN(job->results->len, sync->result_index + MIN(budget, job->results->len - sync->result_index));
+		slice = g_ptr_array_new();
+		for (i = sync->result_index; i < end; i++)
+			g_ptr_array_add(slice, g_ptr_array_index(job->results, i));
+		if (slice->len > 0 &&
+		    !launch_library_merge_scan(self->library, job->server->backend, slice, &added, &updated, &error))
+		{
+			g_prefix_error(&error, "%s: ", job->server->name);
+			sync_merge_fail(sync, error);
+			sync->job_index++;
+			sync->result_index = 0;
+			sync->job_added = sync->job_updated = 0;
+			continue;
+		}
+		for (i = 0; i < slice->len; i++)
+		{
+			LaunchScanResult *result = g_ptr_array_index(slice, i);
+			LaunchItem *item = launch_library_find_item(self->library, job->server->backend, result->provider_ref);
+
+			if (item != NULL)
+				apply_status(self, item, result);
+		}
+		sync->added += added;
+		sync->updated += updated;
+		sync->job_added += added;
+		sync->job_updated += updated;
+		budget = budget == G_MAXUINT ? budget : budget - slice->len;
+		sync->result_index = end;
+		if (sync->result_index < job->results->len)
+			continue;
+
+		/* the whole job is in */
+		if (!sync_merge_job_finish(self, sync, job, &error))
+			sync_merge_fail(sync, error);
+		sync->job_index++;
+		sync->result_index = 0;
+		sync->job_added = sync->job_updated = 0;
+	}
+	return sync->job_index >= sync->jobs->len;
+}
+
+/* after the last step: an error only when every server failed */
+static gboolean
+sync_merge_end(
+	LaunchMediaManager  *self,
+	SyncData            *sync,
+	GError             **error
+){
+	g_clear_pointer(&self->continue_cache, g_ptr_array_unref);
+	if (sync->jobs->len > 0)
+		g_signal_emit(self, signals[SIGNAL_CONTINUE_CHANGED], 0);
+	if (sync->failed > 0 && sync->failed == sync->jobs->len)
+	{
+		/* keep the first failure's code (AUTH tells the caller to sign in) */
+		g_set_error_literal(error, sync->first->domain, sync->first->code, sync->failures->str);
+		return FALSE;
+	}
+	if (sync->failed > 0)
+		g_message("media sync: %s", sync->failures->str);
+	return TRUE;
+}
+
+/* merges every job at once (the blocking sync) */
 static gboolean
 sync_merge(
 	LaunchMediaManager  *self,
 	SyncData            *sync,
 	GError             **error
 ){
-	g_autoptr(GString) failures = g_string_new(NULL);
-	GError *first = NULL;
-	guint failed = 0;
-	guint i;
-
-	for (i = 0; i < sync->jobs->len; i++)
-	{
-		g_autoptr(GError) local = NULL;
-
-		if (sync_merge_job(self, sync, g_ptr_array_index(sync->jobs, i), &local))
-			continue;
-		failed++;
-		g_string_append_printf(failures, "%s%s", failures->len > 0 ? "; " : "", local->message);
-		if (first == NULL)
-			first = g_error_copy(local);
-	}
-	g_clear_pointer(&self->continue_cache, g_ptr_array_unref);
-	if (sync->jobs->len > 0)
-		g_signal_emit(self, signals[SIGNAL_CONTINUE_CHANGED], 0);
-	if (failed > 0 && failed == sync->jobs->len)
-	{
-		/* keep the first failure's code (AUTH tells the caller to sign in) */
-		g_set_error_literal(error, first->domain, first->code, failures->str);
-		g_error_free(first);
-		return FALSE;
-	}
-	if (failed > 0)
-		g_message("media sync: %s", failures->str);
-	g_clear_error(&first);
-	return TRUE;
+	sync_merge_step(self, sync, G_MAXUINT);
+	return sync_merge_end(self, sync, error);
 }
 
 /**
@@ -1309,7 +1744,10 @@ sync_merge(
  * @error: return location for a #GError
  *
  * Syncs blocking the calling (main) thread: for command-line tools.
- * Clients use launch_media_manager_sync_async().
+ * Clients use launch_media_manager_sync_async().  The items are stored
+ * as soon as the servers have listed them; their artwork is downloaded
+ * after (several pictures at once) and is in the library when this
+ * returns.
  *
  * Returns: %TRUE unless every server failed
  */
@@ -1333,6 +1771,7 @@ launch_media_manager_sync(
 		return FALSE;
 	sync_fetch(sync, cancellable);
 	ok = sync_merge(self, sync, error);
+	art_drain(self);
 	if (added != NULL)
 		*added = sync->added;
 	if (updated != NULL)
@@ -1355,7 +1794,139 @@ sync_thread(
 	g_task_return_boolean(task, TRUE);
 }
 
-/* back on the main context: merge, then finish the caller's task */
+/* a sync asked for while another ran: started when that one is merged */
+typedef struct
+{
+	gchar    *server_id;
+	gboolean  full;
+	GTask    *outer;
+} QueuedSync;
+
+static void
+queued_sync_free(
+	gpointer data
+){
+	QueuedSync *queued = data;
+
+	g_free(queued->server_id);
+	/* never started (the manager went away): the caller still hears back */
+	if (queued->outer != NULL)
+	{
+		g_task_return_new_error(queued->outer, G_IO_ERROR, G_IO_ERROR_CANCELLED, "the media manager was disposed");
+		g_object_unref(queued->outer);
+	}
+	g_free(queued);
+}
+
+static void on_sync_fetched(GObject *source, GAsyncResult *result, gpointer user_data);
+
+/* lists the servers on a worker for @outer (which it takes); FALSE when
+ * nothing could start, @outer then has its error */
+static gboolean
+sync_start(
+	LaunchMediaManager *self,
+	const gchar        *server_id,
+	gboolean            full,
+	GTask              *outer
+){
+	g_autoptr(GTask) worker = NULL;
+	g_autoptr(GError) error = NULL;
+	SyncData *sync;
+
+	sync = sync_prepare(self, server_id, full, &error);
+	if (sync == NULL)
+	{
+		g_task_return_error(outer, g_steal_pointer(&error));
+		g_object_unref(outer);
+		return FALSE;
+	}
+	self->syncing = TRUE;
+	worker = g_task_new(self, g_task_get_cancellable(outer), on_sync_fetched, outer);
+	g_task_set_task_data(worker, sync, sync_data_free);
+	g_task_run_in_thread(worker, sync_thread);
+	return TRUE;
+}
+
+/* the next queued sync, if any (skipping those that cannot start) */
+static void
+sync_next(
+	LaunchMediaManager *self
+){
+	QueuedSync *queued;
+
+	while (!self->syncing && (queued = g_queue_pop_head(self->sync_queue)) != NULL)
+	{
+		GTask *outer = g_steal_pointer(&queued->outer);
+
+		sync_start(self, queued->server_id, queued->full, outer);
+		queued_sync_free(queued);
+	}
+}
+
+/* a fetched sync being merged on the main context, a slice per idle */
+typedef struct
+{
+	LaunchMediaManager *self;
+	GTask              *worker;  /* owns the SyncData */
+	GTask              *outer;   /* the caller's */
+} MergeIdle;
+
+static void
+merge_idle_free(
+	gpointer data
+){
+	MergeIdle *merge = data;
+
+	g_object_unref(merge->self);
+	g_object_unref(merge->worker);
+	g_clear_object(&merge->outer);
+	g_free(merge);
+}
+
+/* one slice; at the end: start the artwork and the next queued sync, then
+ * finish the caller's task (whose callback may ask again: that request
+ * queues behind the one started here) */
+static gboolean
+on_merge_idle(
+	gpointer user_data
+){
+	MergeIdle *merge = user_data;
+	LaunchMediaManager *self = merge->self;
+	SyncData *sync = g_task_get_task_data(merge->worker);
+	g_autoptr(GTask) outer = NULL;
+	g_autoptr(GError) error = NULL;
+	guint *counts;
+
+	/* disposed meanwhile: nothing to merge into */
+	if (self->library == NULL)
+	{
+		self->syncing = FALSE;
+		g_task_return_new_error(merge->outer, G_IO_ERROR, G_IO_ERROR_CANCELLED, "the media manager was disposed");
+		return G_SOURCE_REMOVE;
+	}
+	if (!sync_merge_step(self, sync, MERGE_SLICE))
+		return G_SOURCE_CONTINUE;
+
+	outer = g_steal_pointer(&merge->outer);
+	self->syncing = FALSE;
+	if (!sync_merge_end(self, sync, &error))
+	{
+		art_pump(self);
+		sync_next(self);
+		g_task_return_error(outer, g_steal_pointer(&error));
+		return G_SOURCE_REMOVE;
+	}
+	art_pump(self);
+	sync_next(self);
+	counts = g_new0(guint, 3);
+	counts[0] = sync->added;
+	counts[1] = sync->updated;
+	counts[2] = sync->removed;
+	g_task_return_pointer(outer, counts, g_free);
+	return G_SOURCE_REMOVE;
+}
+
+/* back on the main context with the listings: merge them in slices */
 static void
 on_sync_fetched(
 	GObject      *source,
@@ -1365,20 +1936,27 @@ on_sync_fetched(
 	LaunchMediaManager *self = LAUNCH_MEDIA_MANAGER(source);
 	g_autoptr(GTask) outer = user_data;
 	g_autoptr(GError) error = NULL;
-	SyncData *sync = g_task_get_task_data(G_TASK(result));
-	guint *counts;
+	MergeIdle *merge;
 
-	self->syncing = FALSE;
-	if (!g_task_propagate_boolean(G_TASK(result), &error) || !sync_merge(self, sync, &error))
+	if (!g_task_propagate_boolean(G_TASK(result), &error))
 	{
+		self->syncing = FALSE;
+		sync_next(self);
 		g_task_return_error(outer, g_steal_pointer(&error));
 		return;
 	}
-	counts = g_new0(guint, 3);
-	counts[0] = sync->added;
-	counts[1] = sync->updated;
-	counts[2] = sync->removed;
-	g_task_return_pointer(outer, counts, g_free);
+	merge = g_new0(MergeIdle, 1);
+	merge->self = g_object_ref(self);
+	merge->worker = g_object_ref(G_TASK(result));
+	merge->outer = g_steal_pointer(&outer);
+	/* on the context the caller's task returns to (this callback's) */
+	{
+		g_autoptr(GSource) idle = g_idle_source_new();
+
+		g_source_set_priority(idle, G_PRIORITY_DEFAULT_IDLE);
+		g_source_set_callback(idle, on_merge_idle, merge, merge_idle_free);
+		g_source_attach(idle, g_task_get_context(merge->outer));
+	}
 }
 
 /**
@@ -1391,6 +1969,9 @@ on_sync_fetched(
  * @user_data: data for @callback
  *
  * Lists the servers on a worker thread and merges on the main context.
+ * @callback runs once the items are stored; their artwork keeps
+ * downloading in the background (#LaunchMediaManager::artwork-fetched).
+ * Asked for while another sync runs, this one starts when that one ends.
  */
 void
 launch_media_manager_sync_async(
@@ -1401,25 +1982,22 @@ launch_media_manager_sync_async(
 	GAsyncReadyCallback  callback,
 	gpointer             user_data
 ){
-	g_autoptr(GTask) worker = NULL;
-	g_autoptr(GError) error = NULL;
 	GTask *outer;
-	SyncData *sync;
 
 	g_return_if_fail(LAUNCH_IS_MEDIA_MANAGER(self));
 	outer = g_task_new(self, cancellable, callback, user_data);
 	g_task_set_source_tag(outer, launch_media_manager_sync_async);
-	sync = sync_prepare(self, server_id, full, &error);
-	if (sync == NULL)
+	if (self->syncing)
 	{
-		g_task_return_error(outer, g_steal_pointer(&error));
-		g_object_unref(outer);
+		QueuedSync *queued = g_new0(QueuedSync, 1);
+
+		queued->server_id = g_strdup(server_id);
+		queued->full = full;
+		queued->outer = outer;
+		g_queue_push_tail(self->sync_queue, queued);
 		return;
 	}
-	self->syncing = TRUE;
-	worker = g_task_new(self, cancellable, on_sync_fetched, outer);
-	g_task_set_task_data(worker, sync, sync_data_free);
-	g_task_run_in_thread(worker, sync_thread);
+	sync_start(self, server_id, full, outer);
 }
 
 /**

@@ -195,6 +195,7 @@ After =events.subscribe= the connection also receives notifications:
 | =metadata= | =fetched= | ={item_id, changes}= |
 | =saves= | =backed-up=, =restored= | the backup: ={id, item_id, path, created, size, files, format, reason}= |
 | =media= | =synced= | ={server, added, updated, removed}= |
+| =media= | =artwork= | ={server, stored, remaining}=: a step of a sync's background artwork (=remaining= 0: done) |
 | =media= | =progress= | ={item_id, entry, position, duration, paused}= (as reported to the server) |
 | =media= | =played= | ={item_id, entry, played}= |
 | =media= | =servers-changed=, =continue-changed= | null |

@@ -634,6 +634,171 @@ test_sync_async(
 	g_assert_error(error, LAUNCH_ERROR, LAUNCH_ERROR_NOT_SUPPORTED);
 }
 
+/* empties the art cache, so the next sync has every picture to download
+ * (the tests of one binary share a sandboxed $XDG_CACHE_HOME) */
+static void
+clear_art_cache(
+	void
+){
+	g_autofree gchar *dir = launch_art_cache_get_dir();
+	g_autoptr(GDir) listing = g_dir_open(dir, 0, NULL);
+	const gchar *name;
+
+	while (listing != NULL && (name = g_dir_read_name(listing)) != NULL)
+	{
+		g_autofree gchar *path = g_build_filename(dir, name, NULL);
+
+		g_unlink(path);
+	}
+}
+
+static guint artwork_steps;
+
+/* every queued picture is in: stop waiting */
+static void
+on_artwork_fetched(
+	LaunchMediaManager *media,
+	const gchar        *server_id,
+	guint               stored,
+	guint               remaining,
+	gpointer            user_data
+){
+	Fixture *f = user_data;
+
+	(void)server_id;
+	(void)stored;
+	artwork_steps++;
+	if (remaining == 0 && !launch_media_manager_is_fetching_artwork(media))
+		g_main_loop_quit(f->loop);
+}
+
+/* a sync finished: quit (its counts were checked by the caller's data) */
+static void
+on_sync_quit(
+	GObject      *source,
+	GAsyncResult *result,
+	gpointer      user_data
+){
+	Fixture *f = user_data;
+	g_autoptr(GError) error = NULL;
+
+	g_assert_true(launch_media_manager_sync_finish(LAUNCH_MEDIA_MANAGER(source), result, NULL, NULL, NULL, &error));
+	g_assert_no_error(error);
+	g_main_loop_quit(f->loop);
+}
+
+/* a sync stores its items before any picture has arrived (a library of
+ * thousands is browsable in seconds); the artwork follows in the
+ * background, and a picture already cached is used at once */
+static void
+test_sync_artwork_after(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autofree gchar *jf1 = NULL;
+	g_autofree gchar *jf2 = NULL;
+	g_autoptr(LaunchArtwork) before = NULL;
+	g_autoptr(LaunchArtwork) after = NULL;
+	g_autoptr(LaunchArtwork) filler = NULL;
+	g_autoptr(LaunchArtwork) again = NULL;
+	g_autofree gchar *filler_ref = NULL;
+	LaunchItem *arrival;
+	guint images;
+
+	(void)data;
+	clear_art_cache();
+	jf1 = add_server(f, "jellyfin", "jf1", "Living room");
+	jf2 = add_server(f, "jellyfin", "jf2", "Parents");
+	g_signal_connect(f->media, "artwork-fetched", G_CALLBACK(on_artwork_fetched), f);
+
+	/* the images do not answer: the sync must still finish, with items */
+	g_mutex_lock(&fakes.lock);
+	fakes.hold_images = TRUE;
+	g_mutex_unlock(&fakes.lock);
+	launch_media_manager_sync_async(f->media, NULL, TRUE, NULL, on_sync_quit, f);
+	g_main_loop_run(f->loop);
+	arrival = media_item(f, "jellyfin", jf1, "m1");
+	g_assert_nonnull(arrival);
+	/* jf2 lists more than one merge slice: all of it is in */
+	g_assert_nonnull(media_item(f, "jellyfin", jf2, "f229"));
+	before = launch_library_get_artwork(f->library, launch_item_get_id(arrival), LAUNCH_ARTWORK_COVER);
+	g_assert_null(before);
+	g_assert_true(launch_media_manager_is_fetching_artwork(f->media));
+
+	/* let the pictures through: they arrive in steps, onto the items */
+	artwork_steps = 0;
+	g_mutex_lock(&fakes.lock);
+	fakes.hold_images = FALSE;
+	g_cond_broadcast(&fakes.images_released);
+	g_mutex_unlock(&fakes.lock);
+	g_main_loop_run(f->loop);
+	g_assert_false(launch_media_manager_is_fetching_artwork(f->media));
+	g_assert_cmpuint(artwork_steps, >, 1);
+	after = launch_library_get_artwork(f->library, launch_item_get_id(arrival), LAUNCH_ARTWORK_COVER);
+	g_assert_nonnull(after);
+	g_assert_true(g_file_test(after->path, G_FILE_TEST_IS_REGULAR));
+	filler_ref = g_strdup("f229");
+	filler = launch_library_get_artwork(f->library,
+	                                    launch_item_get_id(media_item(f, "jellyfin", jf2, filler_ref)),
+	                                    LAUNCH_ARTWORK_HERO);
+	g_assert_nonnull(filler);
+
+	/* a new item whose pictures are cached gets them in the merge itself:
+	 * remove one and sync again, no image is asked for */
+	g_assert_true(launch_library_remove_item(f->library, launch_item_get_id(arrival), NULL));
+	images = count_requests("/Images/", NULL);
+	launch_media_manager_sync_async(f->media, jf1, TRUE, NULL, on_sync_quit, f);
+	g_main_loop_run(f->loop);
+	arrival = media_item(f, "jellyfin", jf1, "m1");
+	g_assert_nonnull(arrival);
+	again = launch_library_get_artwork(f->library, launch_item_get_id(arrival), LAUNCH_ARTWORK_COVER);
+	g_assert_nonnull(again);
+	g_assert_false(launch_media_manager_is_fetching_artwork(f->media));
+	g_assert_cmpuint(count_requests("/Images/", NULL), ==, images);
+}
+
+static guint queued_done;
+
+static void
+on_queued_synced(
+	GObject      *source,
+	GAsyncResult *result,
+	gpointer      user_data
+){
+	Fixture *f = user_data;
+	g_autoptr(GError) error = NULL;
+
+	g_assert_true(launch_media_manager_sync_finish(LAUNCH_MEDIA_MANAGER(source), result, NULL, NULL, NULL, &error));
+	g_assert_no_error(error);
+	if (++queued_done == 3)
+		g_main_loop_quit(f->loop);
+}
+
+/* syncs asked for while one runs wait their turn: each runs, one at a
+ * time, and every caller hears back */
+static void
+test_sync_queued(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autofree gchar *jf1 = NULL;
+
+	(void)data;
+	jf1 = add_server(f, "jellyfin", "jf1", "Living room");
+	g_mutex_lock(&fakes.lock);
+	g_ptr_array_set_size(fakes.requests, 0);
+	g_mutex_unlock(&fakes.lock);
+	queued_done = 0;
+	launch_media_manager_sync_async(f->media, NULL, TRUE, NULL, on_queued_synced, f);
+	launch_media_manager_sync_async(f->media, jf1, FALSE, NULL, on_queued_synced, f);
+	launch_media_manager_sync_async(f->media, "Living room", TRUE, NULL, on_queued_synced, f);
+	g_main_loop_run(f->loop);
+	g_assert_cmpuint(queued_done, ==, 3);
+	/* three listings (the incremental one makes two passes) */
+	g_assert_cmpuint(count_requests("/jf1/Items", "startIndex=0", NULL), ==, 4);
+	g_assert_nonnull(media_item(f, "jellyfin", jf1, "m1"));
+}
+
 /* -- browsing -------------------------------------------------------------------- */
 
 static void
@@ -1324,6 +1489,8 @@ main(
 	ADD("/media/plex/login", test_plex_login);
 	ADD("/media/sync", test_sync);
 	ADD("/media/sync-async", test_sync_async);
+	ADD("/media/sync-artwork-after", test_sync_artwork_after);
+	ADD("/media/sync-queued", test_sync_queued);
 	ADD("/media/children-and-continue", test_children_and_continue);
 	ADD("/media/query", test_query);
 	ADD("/media/commands", test_commands);

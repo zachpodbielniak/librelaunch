@@ -13,6 +13,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 #include "launch-cli-private.h"
 
 /* how long a code sign-in is waited for when the server names no expiry */
@@ -301,7 +302,43 @@ list_servers(
 	return CLI_OK;
 }
 
-/* prints a sync's outcome */
+/* on a terminal: a server's items are stored (artwork comes after) */
+static void
+on_cli_synced(
+	LaunchMediaManager *media,
+	const gchar        *server_id,
+	guint               added,
+	guint               updated,
+	guint               removed,
+	gpointer            user_data
+){
+	g_autoptr(LaunchMediaServer) server = launch_media_manager_find_server(media, server_id);
+
+	(void)user_data;
+	g_printerr("%s: %u added, %u updated, %u removed\n", server != NULL ? server->name : server_id, added, updated,
+	           removed);
+}
+
+/* on a terminal: how much artwork is left, on one line */
+static void
+on_cli_artwork(
+	LaunchMediaManager *media,
+	const gchar        *server_id,
+	guint               stored,
+	guint               remaining,
+	gpointer            user_data
+){
+	(void)media;
+	(void)server_id;
+	(void)stored;
+	(void)user_data;
+	if (remaining > 0)
+		g_printerr("\rartwork: %u to download   ", remaining);
+	else
+		g_printerr("\rartwork: done                \n");
+}
+
+/* prints a sync's outcome (and its progress, on a terminal) */
 static gint
 run_sync(
 	CliContext  *cli,
@@ -309,12 +346,24 @@ run_sync(
 	gboolean     full
 ){
 	g_autoptr(GError) error = NULL;
+	LaunchMediaManager *media = launch_app_get_media(cli->app);
+	gulong synced_id = 0;
+	gulong artwork_id = 0;
 	guint added = 0;
 	guint updated = 0;
 	guint removed = 0;
+	gboolean ok;
 
-	if (!launch_media_manager_sync(launch_app_get_media(cli->app), server_id, full, NULL, &added, &updated, &removed,
-	                               &error))
+	/* the items are stored first, then the artwork downloads: say so */
+	if (isatty(STDERR_FILENO))
+	{
+		synced_id = g_signal_connect(media, "synced", G_CALLBACK(on_cli_synced), NULL);
+		artwork_id = g_signal_connect(media, "artwork-fetched", G_CALLBACK(on_cli_artwork), NULL);
+	}
+	ok = launch_media_manager_sync(media, server_id, full, NULL, &added, &updated, &removed, &error);
+	g_clear_signal_handler(&synced_id, media);
+	g_clear_signal_handler(&artwork_id, media);
+	if (!ok)
 		return cli_report(error);
 	g_print("%u added, %u updated, %u removed\n", added, updated, removed);
 	return CLI_OK;
