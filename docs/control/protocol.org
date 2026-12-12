@@ -48,6 +48,8 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"instance.info"}' \
 | 6 | =not-supported= | the feature is not built in |
 | 8 | =launch= | the process could not be started |
 | 13 | =denied= | a confirmation is needed (security options) |
+| 12 | =network= | a server (metadata source, media server) did not answer |
+| 15 | =auth= | a media server refused the credentials: sign in again |
 
 The library's =LaunchControlClient= turns 1000 + N back into the same =LaunchError=; =librelaunchctl= turns it into its exit status.
 
@@ -132,6 +134,31 @@ A session object: =id=, =item_id=, =title=, =profile_id=, =pid=, =scope= (the sy
 | =systems.list= | | the emulator provider's systems |
 | =build= | =item=, [=profile=, =update=] | ={item_id, ok, log}= when a source item's build finished |
 
+** Media servers
+See [[file:../library/media.org][media servers]]. Servers are named by id or name. Tokens never appear in an answer.
+
+| Method | Params | Result |
+|--------+--------+--------|
+| =media.backends= | | =[{id, name, capabilities}]= (=password=, =token=, =quick-connect=, =pin=, =discover=, …) |
+| =media.servers= | [=backend=] | =[{id, backend, name, url, user, user_id, machine_id, verify_tls, enabled, last_sync, added}]= |
+| =media.server_add= | =backend=, =url=, [=name=], =method= (=password= or =token=), [=user=, =secret=, =insecure=, =sync= (default =true=)] | the server; signs in on a worker, then syncs it in the background |
+| =media.login_begin= | =backend=, [=url=, =name=], =method= (=quick-connect= or =pin=), [=insecure=, =sync=] | ={login, code, link, interval, expires}=: show the code or link |
+| =media.login_poll= | =login= | ={status: "pending"}= (poll again after =interval=), the server added (Quick Connect), or ={status: "choose", servers: [{name, machine_id, owned}]}= (plex.tv) |
+| =media.login_choose= | =login=, =server= (name or machine id) | the server added (its reachable address chosen) |
+| =media.server_update= | =server=, [=name=, =url=, =enabled=, =verify_tls=] | the server |
+| =media.server_remove= | =server= | ={id, removed_items}= |
+| =media.server_test= | =server= | ="Jellyfin 12.4.0 on nas, signed in as zach"= |
+| =media.sync= | [=server=, =full=] | ={added, updated, removed}= when merged |
+| =media.continue= | [=refresh=] | entries, newest first (below) |
+| =media.children= | =item=, [=ref= (a season)] | a show's seasons, a season's episodes, an album's tracks |
+| =media.play= | =item=, [=entry=, =start= (ms; -1 resumes)] | the session (the player started; the instance reports progress) |
+| =media.set_played= | =item=, [=entry=, =played= (default =true=)] | =true= |
+
+An entry is ={server, ref, kind, title, label, series, series_ref, parent_ref, index, parent_index, year, duration, position, played, play_count, last_played, unplayed, image}=:
+- =kind= is =movie=, =show=, =season=, =episode=, =album= or =track=;
+- =duration= and =position= are in milliseconds;
+- =label= reads "Show · S01E02 · Title".
+
 ** Added by the GTK client
 | Method | Params | Result |
 |--------+--------+--------|
@@ -167,12 +194,16 @@ After =events.subscribe= the connection also receives notifications:
 | =build= | =started= (data: the item), =finished= | ={item_id, ok, log}= |
 | =metadata= | =fetched= | ={item_id, changes}= |
 | =saves= | =backed-up=, =restored= | the backup: ={id, item_id, path, created, size, files, format, reason}= |
+| =media= | =synced= | ={server, added, updated, removed}= |
+| =media= | =progress= | ={item_id, entry, position, duration, paused}= (as reported to the server) |
+| =media= | =played= | ={item_id, entry, played}= |
+| =media= | =servers-changed=, =continue-changed= | null |
 
 Events reach each connection in the order they happened. Changes another process made to the database (the CLI writes directly) are picked up within two seconds, or at once before the next request, and announced as =added= / =removed= item events.
 
 * The library API
 - =src/control/launch-control-server.h=: =LaunchControlServer= (start, stop, register methods, emit events) and =LaunchControlInvocation= (parameters, =return_value=, =return_error=).
-- =src/control/launch-control-client.h=: =LaunchControlClient= (blocking connect, call, subscribe, next event) and =launch_control_forward_launch()=, which the CLI and picker use to hand a launch to the primary instance.
+- =src/control/launch-control-client.h=: =LaunchControlClient= (blocking connect, call, subscribe, next event) and =launch_control_forward_launch()=, which the CLI and picker use to hand a launch to the primary instance. =launch_control_forward_session()= does the same for any method answering with a session (=media.play=).
 - =src/control/launch-control-provider.h=: =LaunchControlProvider=, for modules that add methods.
 - =src/control/launch-json.h=: the JSON form of items, profiles, sessions, notes, links, metadata and collections shared by the socket, MCP and the CLI.
 - =LaunchApp=: =launch_app_start_control()= makes the process primary (or fails with =conflict=); =launch_app_get_control()= returns the server.

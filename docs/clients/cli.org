@@ -36,6 +36,7 @@ Item arguments accept an id, an id prefix of 8+ characters, or a title (case-ins
 | =plugin ACTION= | =list=, =info ID=, =enable ID [--grant CAP] [--yes]= (asks first), =disable ID=, =run ID COMMAND [ARG]=, =new lua/tallow/crispy ID=; see [[file:../plugins/index.org][plugins]] |
 | =desktop ITEM= | write a =.desktop= entry so the desktop's menus start the item through librelaunch (=--remove= deletes it); see [[file:../library/items-and-profiles.org][desktop entries]] |
 | =saves ACTION= | save games: =locate ITEM...= (or =--all=), =list [ITEM]=, =backup ITEM...= / =--all= (=--changed=, =--format=FMT=, =--reason=), =restore ITEM...= (=--backup ID=, =--no-safety=, =--dry-run=), =path ITEM [add\|remove PATH]=, =prune [ITEM]=, =delete ID...=, =update-manifest= (=--force=), =routine=; see [[file:../library/saves.org][save-game backups]] |
+| =media ACTION= | media servers (Jellyfin, Plex; any number of each): =backends=, =servers=, =server add BACKEND [URL]= (=--user U --password-stdin=, =--token-stdin=, =--quick-connect=, =--pin [--server NAME]=, =--name=, =--insecure=, =--no-sync=), =server login\|edit\|enable\|disable\|test\|remove SERVER= (=remove= needs =--yes=), =sync [SERVER] [--full]=, =continue [--refresh]=, =episodes ITEM [--season N]=, =play ITEM [--episode S01E02\|N\|REF] [--start S\|--from-start] [--detach]=, =watched ITEM [--episode E] [--unwatched]=; =--format json= for lists. Secrets are read from stdin only. See [[file:../library/media.org][media servers]] |
 | =gowl ACTION= | the gowl compositor: =status=, =rule ITEM [tag=N monitor=NAME fullscreen=yes\|no\|default floating=…]= (=--clear=), =rules=; see [[file:gowl.org][gowl]] |
 | =build ITEM= | clones (git) and builds a source item with its profile's options (=-p PROFILE=, =--update= pulls first), see [[file:../providers/source.org][source]] |
 
@@ -51,6 +52,8 @@ Item arguments accept an id, an id prefix of 8+ characters, or a title (case-ins
 | 3 | not found (an item, profile, collection; =search= with no hits; =pick= cancelled) |
 | 4 | conflict (an ambiguous title, a duplicate, a record changed elsewhere) |
 
+A media server that refuses the credentials (=LAUNCH_ERROR_AUTH=) is status 1 with "sign in again" in the message.
+
 * fzf recipes
 #+begin_src bash
 # the built-in picker
@@ -64,6 +67,15 @@ librelaunch pick --detach --query 'items | filter kind == "game" | sort last_pla
 
 # pick a profile too
 id=$(librelaunch pick --print) && librelaunch launch "$id" -p "$(librelaunch profile list "$id" | cut -f1 | tr -d ' *' | fzf)"
+#+end_src
+
+#+begin_src bash
+# continue watching, with fzf: play the chosen episode or movie
+librelaunch media continue --format json \
+  | yq -p json -r '.[] | [.item_id, .ref, .kind, .label] | @tsv' \
+  | fzf --delimiter='\t' --with-nth=4 \
+  | { IFS=$'\t' read -r item ref kind _; [ "$kind" = movie ] && librelaunch media play "$item" \
+      || librelaunch media play "$item" --episode "$ref"; }
 #+end_src
 
 A gowl or desktop keybinding running =librelaunch pick --detach= in a terminal, or =librelaunch --picker= (the GTK quick launcher, /planned/), makes a keyboard launcher.

@@ -41,6 +41,12 @@ Add =-i NAME= or =-S PATH= before =mcp= for another instance.
 | =list_save_backups= | =saves.list= | [=item=] |
 | =backup_saves= | =saves.backup= | [=items=, =all=, =changed=] |
 | =restore_saves= | =saves.restore= | =items=, [=backup=] |
+| =list_media_servers= | =media.servers= | [=backend=] |
+| =sync_media= | =media.sync= | [=server=, =full=] |
+| =media_continue= | =media.continue= | [=refresh=] |
+| =media_episodes= | =media.children= | =item=, [=ref=] |
+| =play_media= | =media.play= | =item=, [=entry=, =start=] |
+| =mark_watched= | =media.set_played= | =item=, [=entry=, =played=] |
 | =get_config= | =config.get= | [=key=] |
 
-Results are the method's JSON, indented, as text content; errors come back as tool results with =isError= set and the instance's message. There is deliberately no tool to set options: changing configuration (including what plugins may do) stays with you.
+Results are the method's JSON, indented, as text content; errors come back as tool results with =isError= set and the instance's message. There is deliberately no tool to set options: changing configuration (including what plugins may do) stays with you. For the same reason there is no tool to add, sign in to or remove a media server: an agent can list, sync, browse and play what you added.

@@ -39,6 +39,8 @@ src/            librelaunch-1.0 (umbrella header src/librelaunch.h)
   store/        orm-glib engine + migrations, LaunchLibrary (GListModel)
   keys/ theme/  keymaps (doom/emacs/vim), commands, minibuffer; CSS palettes
   lql/ plugin/ control/   LQL sources; plugin runtimes; control socket server/client
+  media/        LaunchMediaManager, LaunchMediaBackend (Jellyfin, Plex), the mpv bridge
+  saves/ gowl/  save-game backups; the gowl compositor integration
 clients/        main.c + gtk/ cli/ daemon/ (presentation only)
 tools/          librelaunchctl/, launch-genconfig.c
 data/           default-config.yaml (generated), default-config.c, themes/, plugins/
@@ -52,7 +54,7 @@ docs/           org-mode documentation, by topic
 - The schema (`src/config/launch-config-schema.c`, the field table) is the single source of truth for every option: key, type, default, bounds, choices, flags, documentation. `data/default-config.yaml`, `data/default-config.c` and `docs/configuration/options.org` are generated from it by `make config-files`; never hand-edit them. The `/config/no-drift` test fails when they disagree with the schema.
 - An option is added in one place (a schema row plus its `LaunchConfig` struct member) and regenerated. New struct members are appended so compiled `config.c` files keep working.
 - Writes from the UI go through `launch_config_set_*()`, which validate against the schema, preserve comments and unknown keys, write atomically to the user's file (never `/etc`) and refuse to overwrite a file changed underneath.
-- Secrets (metadata API keys) are never config options. They come from libsecret, the environment or `secrets.yaml` (mode 0600).
+- Secrets (metadata API keys, media-server tokens) are never config options. They come from libsecret, the environment or `secrets.yaml` (mode 0600). Media-server tokens are `media-<server id>`; servers themselves live in the library database, not the configuration.
 - `config.c` is trusted local code compiled with crispy; a compile or load failure warns and keeps the YAML result.
 
 ## Code style
@@ -96,6 +98,13 @@ docs/           org-mode documentation, by topic
 - The control socket lives in `$XDG_RUNTIME_DIR/librelaunch/` (directory 0700, socket 0600) and closes connections from other users (`SO_PEERCRED`). It is local-only.
 - Plugins are opt-in (`plugins.enable` is empty by default). Lua and Tallow plugins run sandboxed with step and memory limits and per-capability grants; crispy plugins and `config.c` are trusted native code and are documented as such.
 - Build hardening flags in `config.mk` are never removed.
+- Media-server tokens never reach a command line, a log, the database or a control-socket answer: mpv gets them in a 0600 option file (`--include`), deleted when playback ends; the CLI reads secrets from stdin only. A new media backend keeps tokens out of image and stream URLs (headers), so the art cache key does not hold one.
+
+## Media backends
+
+- A new kind of media server is one `src/media/launch-media-<name>.c` implementing `LaunchMediaBackend`, added in `launch_media_manager_new()` (or by a plugin), plus its fake in `tests/media-fakes.h` and tests in `tests/test-media.c`. Do not add per-backend code to the clients, the CLI or the control methods: they work through the manager.
+- Backends are called from worker threads with a copy of the server record: no mutable state, no library access. Anything touching the library runs in the manager on the main context.
+- A media item's command is the player and a `librelaunch-media:` placeholder; resolving streams belongs in the launch hook, never in `build_command` (previews must not ask a server).
 
 ## Versioning
 

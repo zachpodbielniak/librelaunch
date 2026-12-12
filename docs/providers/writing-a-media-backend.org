@@ -1,0 +1,101 @@
+#+title: Writing a media backend
+#+description: Adding a kind of media server (Emby, Navidrome, Kodi...): the LaunchMediaBackend contract, a skeleton, registration and tests
+
+* Overview
+A media backend teaches librelaunch one kind of media server. Jellyfin and Plex are the built-in ones; Emby, Navidrome/Subsonic or Kodi would each be one more. A backend is one GObject implementing =LaunchMediaBackend= (=launch-media-backend.h=), added to the manager:
+
+#+begin_src c
+launch_media_manager_add_backend(launch_app_get_media(app), my_backend, &error);
+#+end_src
+
+That one call gives the backend:
+- a provider with its id, so its items launch, appear under PROVIDERS and can be filtered;
+- servers: any number, added, signed in and removed in every client;
+- syncing (incremental and full), artwork, continue watching, seasons and episodes;
+- playback with mpv and progress reports;
+- the CLI's =media= verb, the =media.*= control methods, MCP tools, the TUI and Emacs commands, LQL columns.
+
+None of these need code of their own. Built-in backends are added in =launch_media_manager_new()=. A native plugin (see [[file:../plugins/crispy.org][native C plugins]]) can add one at load time.
+
+* The contract
+All methods except =get_id=, =get_name= and =get_capabilities= block on the network. The manager calls them from worker threads, one copy of the server record per call, so a backend keeps no mutable state of its own (or guards it). Every call is given the =LaunchMediaServer= and its token. The token comes from the secret store; a backend never stores one.
+
+| Method | Required | Returns | Notes |
+|--------+----------+---------+-------|
+| =get_id= | yes | ="emby"= | Also the provider id and the =backend= column. Never change it once released. |
+| =get_name= | no | ="Emby"= | Defaults to the id. |
+| =get_capabilities= | no | flags | =VIDEO=, =MUSIC=, =CONTINUE=, =PASSWORD=, =TOKEN=, =QUICK_CONNECT=, =PIN=, =DISCOVER=. Clients offer sign-in methods from these. Defaults to video and token. |
+| =login_begin= | for codes | =gboolean= | For =QUICK_CONNECT= and =PIN= sign-ins: fill =login->code=, =link=, =handle=, =interval=, =expires=. Others need no first step. |
+| =login_finish= | yes | =LaunchMediaLoginStatus= | Password or token: sign in and return the token. Codes: poll; return =PENDING= until approved. Fill =server->user_id=, =user_name=, =machine_id= and (when empty) =name=. A refused password is =LAUNCH_ERROR_AUTH=. |
+| =discover= | with =DISCOVER= | =LaunchMediaDiscovered= array | The servers an account reaches, each with its own token and its addresses best first. |
+| =get_info= | yes | ="Emby 4.9 on nas"= | Needs the token: it is the "test" of a server. |
+| =scan= | yes | =LaunchScanResult= array | Movies, shows, albums. =provider_ref= is your own id (the manager prefixes the server id); =kind= is =MOVIE=, =SHOW= or =ALBUM=; =cover=, =hero= and =logo= are http(s) URLs (downloaded for you); fields via =launch_scan_result_set_field()= (=year=, =genres=, =media_position=, =media_duration=, =media_played=, …, see [[file:../library/media.org][Media servers]]). With =since= > 0 return only what changed after it (metadata and watched state). |
+| =list_children= | yes | =LaunchMediaEntry= array | Seasons of a show, episodes of a season, tracks of an album, in order. |
+| =list_continue= | no | =LaunchMediaEntry= array | What to resume and what is next, most recent first; set =last_played=. |
+| =next_up= | no | =LaunchMediaEntry= | The episode a show's launch plays. The default walks =list_children= for the first unwatched episode. Answering =LAUNCH_ERROR_NOT_FOUND= falls back to that default. |
+| =get_stream= | yes | =LaunchMediaStream= | =url= without a token; =headers= with it ("Name: value"); =token_url= for players without headers; =start= (resume point, 0 when watched), =duration=, =title= (=launch_media_entry_get_label()=), =session_id=, =audio=. The entry passed may hold only its =ref=: read the rest from the server. |
+| =report= | no | =gboolean= | =STARTED=, =PROGRESS= (with =paused=) and =STOPPED=, positions in milliseconds. Without it nothing is reported. |
+| =set_played= | no | =gboolean= | Mark an entry (or a whole show or album) watched or not. |
+| =get_image_headers= | no | =gchar **= | Headers image URLs need (a token). Keep the token out of the URL so the art cache key does not change with it. |
+
+Errors use =LAUNCH_ERROR=: =AUTH= for refused credentials, =NETWORK= for the rest, =NOT_FOUND= for 404. =launch-media-private.h= has the helpers the built-in backends share: =launch_media_http_call()= (statuses, 503 retries, TLS opt-out), JSON accessors and =launch_media_random_hex()=. Out-of-tree backends use their own HTTP (libsoup).
+
+* A skeleton
+#+begin_src c
+#include <librelaunch.h>
+
+struct _DemoBackend { GObject parent_instance; };
+G_DECLARE_FINAL_TYPE(DemoBackend, demo_backend, DEMO, BACKEND, GObject)
+static void demo_backend_iface_init(LaunchMediaBackendInterface *iface);
+G_DEFINE_FINAL_TYPE_WITH_CODE(DemoBackend, demo_backend, G_TYPE_OBJECT,
+                              G_IMPLEMENT_INTERFACE(LAUNCH_TYPE_MEDIA_BACKEND, demo_backend_iface_init))
+
+static const gchar *
+demo_get_id(
+	LaunchMediaBackend *backend
+){
+	(void)backend;
+	return "demo";
+}
+
+/* a token sign-in: check it with get_info, return it */
+static LaunchMediaLoginStatus
+demo_login_finish(
+	LaunchMediaBackend  *backend,
+	LaunchMediaServer   *server,
+	LaunchMediaLogin    *login,
+	gchar              **token,
+	GCancellable        *cancellable,
+	GError             **error
+){
+	g_autofree gchar *info = launch_media_backend_get_info(backend, server, login->secret, cancellable, error);
+
+	if (info == NULL)
+		return LAUNCH_MEDIA_LOGIN_FAILED;
+	*token = g_strdup(login->secret);
+	return LAUNCH_MEDIA_LOGIN_DONE;
+}
+
+/* ... get_info, scan, list_children, get_stream, report, set_played ... */
+
+static void
+demo_backend_iface_init(
+	LaunchMediaBackendInterface *iface
+){
+	iface->get_id = demo_get_id;
+	iface->login_finish = demo_login_finish;
+	iface->get_info = demo_get_info;
+	iface->scan = demo_scan;
+	iface->list_children = demo_list_children;
+	iface->get_stream = demo_get_stream;
+}
+#+end_src
+
+* Testing a backend
+The built-in backends are tested against fake servers, with no network: =tests/media-fakes.h= runs libsoup servers on their own thread and records every request. Copy that pattern:
+1. Add the fake server's answers for the paths your backend asks. Record each request, so tests can check what was asked (parameters, headers, report bodies) as well as what came back.
+2. In a GTest fixture, create a =LaunchConfig=, a library in a scratch directory, a =LaunchService= and a =LaunchMediaManager=. Then =launch_media_manager_add_backend()= yours.
+3. Sign in, =add_server=, =launch_media_manager_sync()=, and check the items, their kinds, references (=SERVER:ID=) and fields.
+4. Play with =tests/helpers/fake-mpv= as =media.player= (a symlink named =mpv=). It logs its arguments and the =--include= file, and plays a script over mpv's JSON IPC (=FAKE_MPV_SCRIPT="file 0;pos 61;pause;resume;pos 6600;end"=). Then check the report requests the fake server recorded.
+
+See =tests/test-media.c= and [[file:../development/testing.org][Testing]].

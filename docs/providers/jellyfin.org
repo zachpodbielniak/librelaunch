@@ -1,0 +1,57 @@
+#+title: Jellyfin
+#+description: The jellyfin media-server backend: sign-in, the endpoints it uses, version notes and limits
+
+* Overview
+The =jellyfin= backend (=src/media/launch-media-jellyfin.c=) speaks to Jellyfin 10.8 and newer, 12.x included. It is both a media backend and the provider of its items (provider id =jellyfin=). How servers are added, synced and played is in [[file:../library/media.org][Media servers]]; this page is the backend's own detail.
+
+Capabilities: video, music, continue watching, password, token, Quick Connect.
+
+* Authentication
+Every request carries one header:
+
+#+begin_example
+Authorization: MediaBrowser Client="librelaunch", Device="HOST", DeviceId="ID", Version="0.15.0", Token="TOKEN"
+#+end_example
+
+Values are percent-escaped and quoted. =DeviceId= is the server record's device id: 32 hex digits, one per server you added, so two servers never share a session. Jellyfin 12.0 turned off the older =X-Emby-Token= header and the =api_key= query parameter by default; librelaunch uses neither.
+
+| Sign-in | Requests |
+|---------+----------|
+| Password | =POST /Users/AuthenticateByName= {Username, Pw} → =AccessToken=, =User.Id=, =ServerId= |
+| API key or token | =GET /Users/Me= (a user's token). If refused, =GET /Users= picks the user named (an API key acts for a user; with one user on the server, that one). |
+| Quick Connect | =GET /QuickConnect/Enabled=; =POST /QuickConnect/Initiate= → =Code=, =Secret=; =GET /QuickConnect/Connect?secret== polled every 2 s until =Authenticated=; =POST /Users/AuthenticateWithQuickConnect= {Secret}. 12.0 removed the GET form of Initiate. Codes are kept 10 minutes. |
+| Naming | =GET /System/Info/Public= (no token) names a server added without a name |
+| Test | =GET /System/Info= (needs the token): "Jellyfin VERSION on NAME, signed in as USER" |
+
+* Endpoints
+| Use | Request |
+|-----+---------|
+| Library | =GET /Items?recursive=true&includeItemTypes=Movie,Series,MusicAlbum&fields=Overview,Genres,DateLastSaved,ProductionYear,CommunityRating,ProviderIds,AlbumArtist&enableUserData=true&enableTotalRecordCount=true&sortBy=SortName&startIndex=N&limit=200&userId=U=, paged until =TotalRecordCount=. =includeItemTypes= is always sent: since 12.0 =recursive= applies only with it. |
+| Changes | the same with =minDateLastSaved=ISO= (metadata), then with =minDateLastSavedForUser=ISO= (watched state) |
+| Children | =GET /Items?parentId=ID&fields=…&enableUserData=true&sortBy=ParentIndexNumber,IndexNumber,SortName= (a show's seasons, a season's episodes, an album's tracks) |
+| Next episode | =GET /Shows/NextUp?seriesId=ID&limit=1&enableResumable=true= |
+| Continue | =GET /UserItems/Resume?mediaTypes=Video&limit=24=, then =GET /Shows/NextUp?limit=24= |
+| An item to play | =GET /Items/ID?fields=MediaSources= (resume point, length, the first media source) |
+| Stream | =/Videos/ID/stream?static=true&mediaSourceId=SOURCE&playSessionId=S= or =/Audio/ID/stream?static=true&…= (the original file, token in the header) |
+| Reports | =POST /Sessions/Playing=, =/Sessions/Playing/Progress=, =/Sessions/Playing/Stopped= with {ItemId, MediaSourceId, PlaySessionId, PositionTicks, IsPaused, CanSeek, PlayMethod: DirectPlay}; 1 tick = 100 ns |
+| Watched | =POST /UserPlayedItems/ID?userId=U=; unwatched: =DELETE= |
+| Images | =/Items/ID/Images/Primary?tag=T&maxHeight=900=, =/Images/Backdrop/0?tag=T=, =/Images/Logo?tag=T= (no token needed; the tag changes when the image does, so cached copies stay right) |
+
+The routes under =/Users/{id}/…= that older clients use are gone from the 12.x API and are not used.
+
+* Item mapping
+| Jellyfin =Type= | Item kind | Entry kind |
+|-----------------+-----------+------------|
+| =Movie= | =movie= | =movie= |
+| =Series= | =show= | =show= |
+| =Season= | (not an item) | =season= |
+| =Episode= | (not an item) | =episode= (=SeriesName=, =SeasonId=, =IndexNumber=, =ParentIndexNumber=) |
+| =MusicAlbum= | =album= | =album= |
+| =Audio= | (not an item) | =track= |
+
+=UserData.PlaybackPositionTicks= becomes the resume point. =Played=, =PlayCount=, =LastPlayedDate= and =UnplayedItemCount= become the watched fields.
+
+* Limits
+- Playback is the original file. librelaunch does not ask Jellyfin to transcode, so a file mpv cannot read will not play, and a slow connection gets the full bitrate.
+- Live TV, photos, books and collections ("boxsets") are not imported.
+- Signing in with a password needs the account's password once. To avoid that, use Quick Connect or an API key.

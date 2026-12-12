@@ -48,5 +48,17 @@ A profile editor (every field, the live command, delete, make default), session 
 * DONE M13 Save games, compatibility, gowl (v0.14.0)
 Save-game backup and restore (=LaunchSaves=: the Ludusavi manifest streamed, per-provider prefixes and install folders, hand-added folders; zip, tar and tar.zst/gz/xz/bz2 through libarchive; several games at once in every client; after-exit and before-launch backups, the scheduled routine and a systemd timer; change fingerprints, retention, safety backups, hostile-archive checks; schema migration 3); the =protondb= and =steam-compat= metadata sources (Steam Deck, SteamOS, Steam Machine, Steam Frame and future devices); =LaunchGowl= places launched windows under gowl (rules per item, game defaults, follow and return, the floating picker).
 
+* DONE M14 Media servers (v0.15.0)
+Jellyfin and Plex, any number of servers of each:
+- =LaunchMediaBackend= (one file per kind of server), =LaunchMediaManager= and one generic provider per backend; servers in schema migration 4, tokens in the secret store;
+- sign-in with a password, a token, Quick Connect or the plex.tv PIN with discovery;
+- incremental and full syncs with pruning, and artwork with authenticated headers;
+- shows and albums with live seasons, episodes and tracks; the new item kinds =movie=, =show= and =album=;
+- playback in mpv through a launch hook (previews ask no server; tokens only in a 0600 option file) and a bridge over mpv's IPC that reports start, progress, pause, seek, stop and watched;
+- continue watching across servers;
+- the CLI =media= verb, =media.*= control methods and events, MCP tools, LQL's =media_servers= source and media columns, the TUI, Emacs and GTK (a Playback/Episodes section, the Media servers dialog, the MEDIA sidebar, couch L3).
+
+Later: Plex's JWT sign-in, transcoding for players and links that need it, more backends (Emby, Navidrome/Subsonic, Kodi).
+
 * TODO Later
 Achievements, a web client, the htmx-glib web client for a phone, playtime reports into org.

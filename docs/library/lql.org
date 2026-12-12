@@ -11,7 +11,7 @@ Each query starts with one of these source commands. Their column names are part
 |--------+------+-------|
 | =id= | string | |
 | =title=, =sort_title= | string | |
-| =kind= | string | app, game, rom, tool, link |
+| =kind= | string | app, game, rom, tool, link, movie, show, album |
 | =provider=, =provider_ref= | string | |
 | =description= | string | |
 | =favorite=, =hidden= | boolean | |
@@ -26,6 +26,11 @@ Each query starts with one of these source commands. Their column names are part
 | =deck=, =steamos=, =machine=, =frame= | string | Steam's verdict (=verified=, =playable=, =unsupported=); null when not rated |
 | =backups= | int | how many save backups it has |
 | =last_backup= | timestamp | its newest save backup; null when none |
+| =server= | string | a media item's server (its name); null for other items |
+| =watched= | boolean | a media item is watched; null for other items (test with =not watched=: LQL has no =false= literal) |
+| =position= | int | where a media item was left, seconds |
+| =duration= | int | its length, seconds |
+| =year= | int | the release year, when a source or server knows it |
 
 ** =sessions=
 =id=, =item_id=, =title=, =profile_id=, =started=, =ended= (null while running), =duration= (seconds; null while running), =exit_status=, =scope= (the systemd unit, when one was used), =log= (the output file).
@@ -36,12 +41,17 @@ Each query starts with one of these source commands. Their column names are part
 ** =collections=
 =id=, =name=, =description=, =smart= (boolean), =query=.
 
+** =media_servers=
+=id=, =backend= (=jellyfin=, =plex=), =name=, =url=, =user=, =enabled=, =verify_tls=, =last_sync= (timestamp), =items= (how many items it brought). Never a token. See [[file:media.org][media servers]].
+
 ** =backups=
 =id=, =item_id=, =title=, =created=, =size= (bytes), =files=, =format=, =reason= (=manual=, =after-exit=, =before-launch=, =scheduled=, =before-restore=), =path=. See [[file:saves.org][save-game backups]].
 
 * Examples
 #+begin_src bash
 librelaunch query 'items | filter kind == "game" and backups == 0'          # never backed up
+librelaunch query 'items | filter not watched and position > 0 | sort title' # media to continue
+librelaunch query 'media_servers | sort last_sync'                            # least recently synced first
 librelaunch query 'items | filter frame == "verified" | fields title'       # ready for the Steam Frame
 librelaunch query 'backups | summarize mb = sum(size) / 1048576, by: title'  # space per game
 #+end_src

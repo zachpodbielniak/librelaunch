@@ -5,7 +5,7 @@
 Almost all of librelaunch is the library =librelaunch-1.0= (GIR namespace =Launch-1.0=, symbol prefix =launch_=, umbrella header =librelaunch.h=). The executables are thin: =clients/main.c= parses global options and hands control to a =LaunchFrontend=; =librelaunchctl= speaks the control protocol over a socket. Another program can embed the same library (from C or any GI language) and get the same library, launching and organization features without the frontends.
 
 * Composition root
-=LaunchApp= (=src/core/launch-app.h=) owns every long-lived service of a process: the configuration, the library store, the launch service, the command registry, the plugin manager, the control server and the frontend registry. Nothing is a hidden process-wide singleton, so tests build an isolated =LaunchApp= per case.
+=LaunchApp= (=src/core/launch-app.h=) owns every long-lived service of a process: the configuration, the library store, the launch service, the command registry, the plugin manager, the save-game backups, the gowl integration, the media-server manager, the control server and the frontend registry. Nothing is a hidden process-wide singleton, so tests build an isolated =LaunchApp= per case.
 
 * One operation layer
 Every write has exactly one owner. Records (items, profiles, tags, notes, links, metadata, artwork, collections) are written only through =LaunchLibrary=; operations (launch, stop, scan, fetch metadata) only through =LaunchService=. Each operation defines its input, result, errors, cancellation, durable effects and emitted events once. The GTK client, the CLI verbs, control-socket methods, MCP tools, keymap commands and plugin hooks all translate into these calls, so they cannot disagree about validation or bypass events.
@@ -15,7 +15,7 @@ Every write has exactly one owner. Records (items, profiles, tags, notes, links,
 |------+----------|
 | Final GObject | concrete leaves: =LaunchApp=, =LaunchItem=, =LaunchProfile=, =LaunchSession=, =LaunchService= |
 | Abstract/derivable GObject | real specialization points: =LaunchFrontend=, =LaunchProvider= |
-| GInterface | behaviour shared by unrelated types: =LaunchImporter=, =LaunchInfoProvider=, =LaunchPluginRuntime=, =LaunchControlProvider= |
+| GInterface | behaviour shared by unrelated types: =LaunchImporter=, =LaunchInfoProvider=, =LaunchPluginRuntime=, =LaunchControlProvider=, =LaunchMediaBackend= |
 | Boxed | values crossing signals, collections and GI: =LaunchCommand=, =LaunchScanResult=, =LaunchMetadataRecord= |
 | Signals | observable events: item added/changed/removed, session started/exited, config =changed::KEY= |
 
@@ -42,8 +42,17 @@ Every write has exactly one owner. Records (items, profiles, tags, notes, links,
 | =launch-keymap.h=, =launch-commands.h= | key names, doom/emacs/vim keymaps, the named-command registry and the minibuffer model: see [[file:../configuration/keybindings.org][keybindings]] |
 | =launch-control-server.h=, =launch-control-client.h=, =launch-control-provider.h=, =launch-json.h= | the control socket, its client, modules that add methods, the shared JSON form of the model: see [[file:../control/protocol.org][the control protocol]] and [[file:process-model.org][the process model]] |
 | =launch-theme.h= | colour themes shared by graphical frontends: see [[file:../configuration/themes.org][themes]] |
+| =launch-media-types.h=, =launch-media-backend.h=, =launch-media-manager.h= | media servers: the records, the backend interface (Jellyfin, Plex, yours), the manager (servers, sync, continue watching, playback and the mpv bridge): see [[file:../library/media.org][media servers]] |
 | =launch-frontend.h= | =LaunchFrontend=, see [[file:frontends.org][frontends]] |
 | =launch-frontend-registry.h= | =LaunchFrontendRegistry= and the selection rule |
+
+* Media servers
+Media servers follow the same shape. =LaunchMediaManager= is the one owner of servers, syncs and playback. Each =LaunchMediaBackend= is registered with it and gets one instance of a generic provider (=src/provider/launch-provider-media.c=), so its items launch through the ordinary pipeline.
+- *Previews stay instant.* The provider's command is the player and a placeholder. A launch hook, which runs only on a real launch, asks the server for the streams and replaces the placeholder.
+- *Network work stays off the main context.* Syncs, continue watching and children run on worker threads and are merged back on it.
+- *Progress is reported from the launching process.* The manager follows the sessions it started (=session-started= / =session-ended=) and, for mpv, a =LaunchMediaPlayer= bridge watches the IPC socket and sends progress reports from one worker thread, in order.
+
+See [[file:../library/media.org][media servers]] and [[file:../providers/writing-a-media-backend.org][writing a media backend]].
 
 * Where to go next
 - [[file:frontends.org][Frontends]] for how a frontend is chosen.
