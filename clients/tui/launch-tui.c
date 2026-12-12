@@ -724,6 +724,16 @@ detail_lines(
 	}
 }
 
+static gint
+compare_names(
+	gconstpointer a,
+	gconstpointer b,
+	gpointer      user_data
+){
+	(void)user_data;
+	return g_strcmp0(*(const gchar * const *)a, *(const gchar * const *)b);
+}
+
 /* every command with its keys (describe-bindings) */
 static void
 bindings_lines(
@@ -735,6 +745,8 @@ bindings_lines(
 	g_auto(GStrv) names = launch_commands_list(tui->commands);
 	gint i;
 
+	/* alphabetical: the registry's order is a hash table's */
+	g_qsort_with_data(names, (gint)g_strv_length(names), sizeof(gchar *), compare_names, NULL);
 	for (i = 0; i < lines; i++)
 	{
 		g_autofree gchar *keys = NULL;
