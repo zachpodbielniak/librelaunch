@@ -64,8 +64,9 @@ clock_text(
 /* prints entries as lines, or JSON */
 static void
 print_entries(
-	GPtrArray *entries,
-	gboolean   json
+	LaunchMediaManager *media,
+	GPtrArray          *entries,
+	gboolean            json
 ){
 	guint i;
 
@@ -75,7 +76,16 @@ print_entries(
 		g_autoptr(JsonNode) node = json_node_new(JSON_NODE_ARRAY);
 
 		for (i = 0; i < entries->len; i++)
-			json_array_add_element(array, launch_media_entry_to_json(g_ptr_array_index(entries, i)));
+		{
+			LaunchMediaEntry *entry = g_ptr_array_index(entries, i);
+			JsonNode *one = launch_media_entry_to_json(entry);
+			LaunchItem *item = launch_media_manager_get_entry_item(media, entry);
+
+			/* the library item it belongs to, for `media play ITEM --episode REF` */
+			json_object_set_string_member(json_node_get_object(one), "item_id",
+			                              item != NULL ? launch_item_get_id(item) : NULL);
+			json_array_add_element(array, one);
+		}
 		json_node_take_array(node, array);
 		cli_print_json(node);
 		return;
@@ -663,7 +673,7 @@ cli_verb_media(
 		if (entries_found == NULL)
 			status = cli_report(error);
 		else
-			print_entries(entries_found, json);
+			print_entries(media, entries_found, json);
 	}
 	else if (g_strcmp0(action, "episodes") == 0 || g_strcmp0(action, "play") == 0 || g_strcmp0(action, "watched") == 0)
 	{
@@ -726,10 +736,10 @@ cli_verb_media(
 					for (e = 0; e < episodes->len; e++)
 						g_ptr_array_add(all, launch_media_entry_copy(g_ptr_array_index(episodes, e)));
 				}
-				print_entries(all, json);
+				print_entries(media, all, json);
 			}
 			else
-				print_entries(children, json);
+				print_entries(media, children, json);
 		}
 		else if (g_strcmp0(action, "play") == 0)
 		{

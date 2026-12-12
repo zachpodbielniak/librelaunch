@@ -119,6 +119,29 @@
   (should (assoc "librelaunch" org-link-parameters))
   (should (eq (org-link-get-parameter "librelaunch" :follow) #'librelaunch--org-follow)))
 
+(ert-deftest librelaunch-test-media-candidates ()
+  "Media entries complete by label (seasons left out) and annotate their state."
+  (let* ((entries (list '((ref . "e1") (kind . "episode") (label . "Firefly · S01E01 · Serenity")
+                          (played . t) (duration . 2600000))
+                        '((ref . "e2") (kind . "episode") (label . "Firefly · S01E02 · The Train Job")
+                          (position . 30000) (duration . 2600000))
+                        '((ref . "s1") (kind . "season") (label . "Season 1"))
+                        '((ref . "x") (kind . "episode") (label . "Firefly · S01E02 · The Train Job"))))
+         (table (librelaunch--media-candidates entries)))
+    (should (gethash "Firefly · S01E01 · Serenity" table))
+    (should-not (gethash "Season 1" table))
+    (should (gethash "Firefly · S01E02 · The Train Job [x]" table))
+    (should (equal (librelaunch--media-state (nth 0 entries)) "watched"))
+    (should (equal (librelaunch--media-state (nth 1 entries)) "0:30/43:20"))
+    (should (equal (librelaunch--clock 3723000) "1:02:03"))))
+
+(ert-deftest librelaunch-test-media-empty ()
+  "Without media servers the media commands answer with nothing."
+  (librelaunch-test--setup)
+  (should-not (librelaunch--json "media" "servers"))
+  (should-not (librelaunch--json "media" "continue"))
+  (should-error (librelaunch-media-continue) :type 'user-error))
+
 (provide 'librelaunch-test)
 
 ;;; librelaunch-test.el ends here
