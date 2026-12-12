@@ -25,6 +25,11 @@ launch_daemon_frontend_new(
 	void
 );
 
+LaunchFrontend *
+launch_tui_frontend_new(
+	void
+);
+
 #ifdef LAUNCH_HAVE_GTK_FRONTEND
 LaunchFrontend *
 launch_gtk_frontend_new(

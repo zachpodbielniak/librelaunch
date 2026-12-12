@@ -6,7 +6,7 @@ Generated from =src/config/launch-config-schema.c= by =make config-files=; do no
 * =ui=
 How librelaunch looks and which frontend starts by default.
 
-- =ui.frontend= (one of: gtk, cli, daemon; default =gtk=) :: Frontend run when `librelaunch` gets no verb and no --frontend. Without a display, gtk falls back to cli.
+- =ui.frontend= (one of: gtk, cli, daemon, tui; default =gtk=) :: Frontend run when `librelaunch` gets no verb and no --frontend. Without a display, gtk falls back to cli.
 
 - =ui.theme= (string; default =catppuccin-mocha=) :: Colour theme: system, light, dark, catppuccin-mocha, catppuccin-latte, gruvbox-dark, nord, dracula, tokyo-night, or the name of a CSS file in ~/.config/librelaunch/themes/.
 

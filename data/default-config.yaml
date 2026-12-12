@@ -11,7 +11,7 @@
 ui:
   # Frontend run when `librelaunch` gets no verb and no --frontend.
   # Without a display, gtk falls back to cli.
-  # one of: gtk|cli|daemon
+  # one of: gtk|cli|daemon|tui
   frontend: gtk
 
   # Colour theme: system, light, dark, catppuccin-mocha, catppuccin-latte,

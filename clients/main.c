@@ -103,7 +103,8 @@ static GOptionEntry entries[] = {
  * register_builtin_frontends:
  *
  * Registers the frontends compiled into this binary, in fallback order:
- * GTK first (the default), then the CLI, then the explicit-only daemon.
+ * GTK first (the default), then the CLI, then the explicit-only daemon
+ * and terminal UI.
  */
 static void
 register_builtin_frontends(
@@ -124,6 +125,9 @@ register_builtin_frontends(
 #endif
 #ifdef LAUNCH_HAVE_DAEMON_FRONTEND
 	g_ptr_array_add(frontends, launch_daemon_frontend_new());
+#endif
+#ifdef LAUNCH_HAVE_TUI_FRONTEND
+	g_ptr_array_add(frontends, launch_tui_frontend_new());
 #endif
 
 	for (i = 0; i < frontends->len; i++)

@@ -2,7 +2,7 @@
 #+description: LaunchFrontend, the registry, and how `librelaunch` picks one
 
 * One binary, several frontends
-=librelaunch= can run as the GTK client, as a CLI, or headless as a daemon. Each is a subclass of the abstract =LaunchFrontend= (=launch-frontend.h=); =clients/main.c= registers the ones compiled in with the =LaunchFrontendRegistry= owned by =LaunchApp=, then runs exactly one.
+=librelaunch= can run as the GTK client, as a CLI, as a terminal UI ([[file:../clients/tui.org][tui]]), or headless as a daemon. Each is a subclass of the abstract =LaunchFrontend= (=launch-frontend.h=); =clients/main.c= registers the ones compiled in with the =LaunchFrontendRegistry= owned by =LaunchApp=, then runs exactly one.
 
 * The LaunchFrontend contract
 | vfunc | Required | Default |
@@ -15,7 +15,7 @@
 | =get_explicit_only= | no | =FALSE= |
 | =handles_verb= | no | =FALSE= |
 
-A frontend is presentation only. =run= receives the =LaunchApp= and the arguments left after global option parsing. =is_available= reports with a =GError= why it cannot run (the GTK frontend without a display). =handles_verb= lets a bare first argument select a frontend: =librelaunch list= runs the CLI without =--frontend=cli=. Explicit-only frontends (the daemon) never start as a fallback.
+A frontend is presentation only. =run= receives the =LaunchApp= and the arguments left after global option parsing. =is_available= reports with a =GError= why it cannot run (the GTK frontend without a display). =handles_verb= lets a bare first argument select a frontend: =librelaunch list= runs the CLI without =--frontend=cli=. Explicit-only frontends (the daemon, the terminal UI) never start as a fallback.
 
 * Selection rule
 =launch_frontend_registry_select()= applies, in order:
