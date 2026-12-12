@@ -1291,6 +1291,8 @@ button_glyph(
 		return "LB";
 	if (g_strcmp0(button, "r1") == 0)
 		return "RB";
+	if (g_strcmp0(button, "thumbl") == 0)
+		return "L3";
 	return button;
 }
 
@@ -1299,7 +1301,7 @@ static void
 refresh_legend(
 	LaunchGtkWindow *self
 ){
-	static const gchar * const shown[] = { "south", "east", "north", "west", "l1", "r1", "start", NULL };
+	static const gchar * const shown[] = { "south", "east", "north", "west", "l1", "r1", "start", "thumbl", NULL };
 	GtkWidget *child;
 	guint i;
 
@@ -1315,6 +1317,14 @@ refresh_legend(
 
 		if (command == NULL)
 			continue;
+		/* "continue watching" only means something with media servers */
+		if (g_strcmp0(command, "show-continue") == 0)
+		{
+			g_autoptr(GPtrArray) servers = launch_media_manager_list_servers(launch_app_get_media(self->app), NULL);
+
+			if (servers->len == 0)
+				continue;
+		}
 		description = launch_commands_get_description(self->commands, command);
 		chip = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
 		gtk_widget_add_css_class(chip, "launch-legend-chip");
