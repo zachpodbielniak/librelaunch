@@ -159,7 +159,22 @@ fake_thread(
 	g_socket_service_stop(fake.service);
 	g_socket_listener_close(G_SOCKET_LISTENER(fake.service));
 	g_clear_object(&fake.service);
+	/* end the client's pending read, then let every cancelled operation finish */
+	g_mutex_lock(&fake.lock);
+	if (fake.client != NULL)
+		g_io_stream_close(G_IO_STREAM(fake.client), NULL, NULL);
 	g_clear_object(&fake.client);
+	g_mutex_unlock(&fake.lock);
+	{
+		guint i;
+
+		for (i = 0; i < 50; i++)
+		{
+			while (g_main_context_iteration(fake.context, FALSE))
+				;
+			g_usleep(1000);
+		}
+	}
 	g_main_context_pop_thread_default(fake.context);
 	return NULL;
 }

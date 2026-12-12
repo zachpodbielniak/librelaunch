@@ -230,7 +230,11 @@ test_cli_saves(
 	g_assert_nonnull(strstr(out, "Save Beta"));
 	g_clear_pointer(&out, g_free);
 	g_assert_cmpint(cli(&out, NULL, "query", "backups | filter format == \"zip\"", "--format=tsv", NULL), ==, 0);
-	g_assert_cmpuint(g_strv_length(g_strsplit(out, "\n", -1)), >=, 3);
+	{
+		g_auto(GStrv) rows = g_strsplit(out, "\n", -1);
+
+		g_assert_cmpuint(g_strv_length(rows), >=, 3);
+	}
 	g_clear_pointer(&out, g_free);
 
 	/* restore (dry run, then for real without the safety backup) */
