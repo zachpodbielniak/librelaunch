@@ -27,7 +27,9 @@ Almost all of librelaunch is the library =librelaunch-1.0= (GIR namespace =Launc
 | =launch-version.h= | =LAUNCH_CHECK_VERSION=, runtime version and feature string |
 | =launch-error.h= | the =LAUNCH_ERROR= domain and =LaunchError= codes (append-only) |
 | =launch-enums.h= | enum GTypes and nick helpers (=launch_enum_to_nick= / =launch_enum_from_nick=) |
-| =launch-app.h= | =LaunchApp=, the composition root |
+| =launch-app.h= | =LaunchApp=, the composition root (owns the =LaunchConfig=) |
+| =launch-config.h= | =LaunchConfig=: the public configuration struct, loading, setters, saving, =config.c= |
+| =launch-config-schema.h= | the option schema, validation and the generated-file renderers |
 | =launch-frontend.h= | =LaunchFrontend=, see [[file:frontends.org][frontends]] |
 | =launch-frontend-registry.h= | =LaunchFrontendRegistry= and the selection rule |
 

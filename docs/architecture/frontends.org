@@ -26,4 +26,4 @@ A frontend is presentation only. =run= receives the =LaunchApp= and the argument
 Before step 1, =main.c= checks the first non-option argument: a verb claimed by a frontend selects it; an unknown word is a usage error (exit status 2), never a silent GUI start.
 
 * Global options
-Parsed with =GOptionContext= in strict-POSIX mode, so parsing stops at the first non-option and a verb's own options (=launch X -p Y=) reach its frontend untouched: =--frontend/-f=, =--daemon/-d=, =--list-frontends=, =--version/-V=, =--license=, =--help= (with examples). Configuration options arrive with the config milestone.
+Parsed with =GOptionContext= in strict-POSIX mode, so parsing stops at the first non-option and a verb's own options (=launch X -p Y=) reach its frontend untouched: =--frontend/-f=, =--daemon/-d=, =--list-frontends=, =--version/-V=, =--license=, =--help= (with examples), and the configuration options =--config/-c=, =--c-config=, =--no-c-config=, =--recompile=, =--generate-yaml-config=, =--generate-c-config= (see [[file:../configuration/index.org][configuration]]). The configured =ui.frontend= takes part in the selection rule above.

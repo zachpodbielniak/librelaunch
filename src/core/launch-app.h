@@ -21,7 +21,12 @@ G_DECLARE_FINAL_TYPE(LaunchApp, launch_app, LAUNCH, APP, GObject)
 
 LaunchApp *
 launch_app_new(
-	void
+	LaunchConfig *config
+);
+
+LaunchConfig *
+launch_app_get_config(
+	LaunchApp *self
 );
 
 LaunchFrontendRegistry *

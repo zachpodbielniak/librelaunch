@@ -47,6 +47,8 @@ static const gchar help_description[] =
 	"  librelaunch query 'items | filter favorite | sort last_played desc'\n"
 	"  librelaunch --daemon                run headless (see librelaunchctl)\n"
 	"  librelaunch --generate-yaml-config > ~/.config/librelaunch/config.yaml\n"
+	"  librelaunch --generate-c-config > ~/.config/librelaunch/config.c\n"
+	"  librelaunch --recompile             check that config.c compiles\n"
 	"\n"
 	"Configuration is read from $LAUNCH_CONFIG, --config, then\n"
 	"$XDG_CONFIG_HOME/librelaunch/config.yaml and the system directories;\n"
@@ -61,6 +63,12 @@ static gboolean  opt_daemon = FALSE;
 static gboolean  opt_list_frontends = FALSE;
 static gboolean  opt_version = FALSE;
 static gboolean  opt_license = FALSE;
+static gchar    *opt_config = NULL;
+static gchar    *opt_c_config = NULL;
+static gboolean  opt_no_c_config = FALSE;
+static gboolean  opt_recompile = FALSE;
+static gboolean  opt_generate_yaml = FALSE;
+static gboolean  opt_generate_c = FALSE;
 
 static GOptionEntry entries[] = {
 	{ "frontend", 'f', 0, G_OPTION_ARG_STRING, &opt_frontend,
@@ -73,6 +81,18 @@ static GOptionEntry entries[] = {
 	  "Print version and build features and exit", NULL },
 	{ "license", 0, 0, G_OPTION_ARG_NONE, &opt_license,
 	  "Print the license (AGPL-3.0-or-later) and exit", NULL },
+	{ "config", 'c', 0, G_OPTION_ARG_FILENAME, &opt_config,
+	  "Use this YAML configuration file", "FILE" },
+	{ "c-config", 0, 0, G_OPTION_ARG_FILENAME, &opt_c_config,
+	  "Use this C configuration file (compiled with crispy)", "FILE" },
+	{ "no-c-config", 0, 0, G_OPTION_ARG_NONE, &opt_no_c_config,
+	  "Do not compile or apply a config.c", NULL },
+	{ "recompile", 0, 0, G_OPTION_ARG_NONE, &opt_recompile,
+	  "Recompile config.c even if cached, report the result and exit", NULL },
+	{ "generate-yaml-config", 0, 0, G_OPTION_ARG_NONE, &opt_generate_yaml,
+	  "Print the default YAML configuration and exit", NULL },
+	{ "generate-c-config", 0, 0, G_OPTION_ARG_NONE, &opt_generate_c,
+	  "Print the C configuration template and exit", NULL },
 	{ NULL }
 };
 
@@ -145,6 +165,74 @@ list_frontends(
 }
 
 /*
+ * load_config:
+ *
+ * YAML (embedded defaults, then --config or the search path), then an
+ * optional config.c.  Warnings go to stderr; only a missing --config file
+ * or an unparsable YAML file is fatal.  A config.c that fails to compile
+ * warns and the YAML result stays in effect.
+ */
+static LaunchConfig *
+load_config(
+	GError **error
+){
+	g_autoptr(LaunchConfig) config = NULL;
+	g_autofree gchar *c_path = NULL;
+	g_auto(GStrv) warnings = NULL;
+	guint i;
+
+	config = launch_config_load(opt_config, error);
+	if (config == NULL)
+		return NULL;
+
+	if (!opt_no_c_config)
+	{
+		c_path = opt_c_config != NULL ? g_strdup(opt_c_config) : launch_config_find_c_path();
+		if (c_path != NULL)
+		{
+			g_autoptr(GError) c_error = NULL;
+
+			if (!launch_config_apply_c_file(config, c_path, FALSE, &c_error))
+				g_printerr("librelaunch: config.c not applied: %s\n", c_error->message);
+		}
+	}
+
+	warnings = launch_config_get_warnings(config);
+	for (i = 0; warnings[i] != NULL; i++)
+		g_printerr("librelaunch: config: %s\n", warnings[i]);
+	return g_steal_pointer(&config);
+}
+
+/*
+ * recompile_c_config:
+ *
+ * `--recompile`: force a fresh compile of config.c and report.
+ */
+static gint
+recompile_c_config(
+	void
+){
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *so_path = NULL;
+	g_autoptr(GError) error = NULL;
+
+	path = opt_c_config != NULL ? g_strdup(opt_c_config) : launch_config_find_c_path();
+	if (path == NULL)
+	{
+		g_printerr("librelaunch: no config.c found (see --generate-c-config)\n");
+		return EXIT_FAILURE;
+	}
+	so_path = launch_config_compile_c_file(path, TRUE, &error);
+	if (so_path == NULL)
+	{
+		g_printerr("librelaunch: %s\n", error->message);
+		return EXIT_FAILURE;
+	}
+	g_print("compiled %s -> %s\n", path, so_path);
+	return EXIT_SUCCESS;
+}
+
+/*
  * print_version:
  *
  * `--version`: version, git commit and the optional features compiled in.
@@ -167,6 +255,7 @@ main(
 ){
 	g_autoptr(GOptionContext) context = NULL;
 	g_autoptr(LaunchApp) app = NULL;
+	g_autoptr(LaunchConfig) config = NULL;
 	g_autoptr(GError) error = NULL;
 	g_autofree gchar *notice = NULL;
 	LaunchFrontend *frontend;
@@ -204,7 +293,27 @@ main(
 		return EXIT_SUCCESS;
 	}
 
-	app = launch_app_new();
+	if (opt_generate_yaml)
+	{
+		g_print("%s", launch_config_get_default_yaml());
+		return EXIT_SUCCESS;
+	}
+	if (opt_generate_c)
+	{
+		g_print("%s", launch_config_get_default_c());
+		return EXIT_SUCCESS;
+	}
+	if (opt_recompile)
+		return recompile_c_config();
+
+	config = load_config(&error);
+	if (config == NULL)
+	{
+		g_printerr("librelaunch: %s\n", error->message);
+		return EXIT_FAILURE;
+	}
+
+	app = launch_app_new(config);
 	register_builtin_frontends(app);
 	registry = launch_app_get_frontends(app);
 
@@ -229,7 +338,7 @@ main(
 		}
 	}
 	if (frontend == NULL)
-		frontend = launch_frontend_registry_select(registry, opt_frontend, NULL, &notice, &error);
+		frontend = launch_frontend_registry_select(registry, opt_frontend, config->ui.frontend, &notice, &error);
 	if (frontend == NULL)
 	{
 		g_printerr("librelaunch: %s\n", error->message);

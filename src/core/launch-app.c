@@ -19,6 +19,7 @@ struct _LaunchApp
 {
 	GObject                 parent_instance;
 
+	LaunchConfig           *config;
 	LaunchFrontendRegistry *frontends;
 };
 
@@ -32,6 +33,7 @@ launch_app_dispose(
 
 	self = LAUNCH_APP(object);
 	g_clear_object(&self->frontends);
+	g_clear_object(&self->config);
 	G_OBJECT_CLASS(launch_app_parent_class)->dispose(object);
 }
 
@@ -51,14 +53,36 @@ launch_app_init(
 
 /**
  * launch_app_new:
+ * @config: (nullable): the configuration to run with; %NULL uses the
+ *   built-in defaults (tests, embedders that configure in code)
  *
  * Returns: (transfer full): a new application core
  */
 LaunchApp *
 launch_app_new(
-	void
+	LaunchConfig *config
 ){
-	return g_object_new(LAUNCH_TYPE_APP, NULL);
+	LaunchApp *self;
+
+	g_return_val_if_fail(config == NULL || LAUNCH_IS_CONFIG(config), NULL);
+
+	self = g_object_new(LAUNCH_TYPE_APP, NULL);
+	self->config = config != NULL ? g_object_ref(config) : launch_config_new();
+	return self;
+}
+
+/**
+ * launch_app_get_config:
+ * @self: a #LaunchApp
+ *
+ * Returns: (transfer none): the configuration
+ */
+LaunchConfig *
+launch_app_get_config(
+	LaunchApp *self
+){
+	g_return_val_if_fail(LAUNCH_IS_APP(self), NULL);
+	return self->config;
 }
 
 /**

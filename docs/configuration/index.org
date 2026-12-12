@@ -1,0 +1,39 @@
+#+title: Configuration
+#+description: YAML and C configuration, precedence, write-back
+
+librelaunch is configured with one YAML file, optionally refined by a C file. Both edit the same thing: the public =LaunchConfig= struct (=launch-config.h=). Every option is declared once in the schema (=launch-config-schema.h= / =src/config/launch-config-schema.c=); the [[file:options.org][options reference]], =data/default-config.yaml= and =data/default-config.c= are generated from it.
+
+* Where configuration comes from
+In order, later steps winning:
+1. *Built-in defaults*: the schema's defaults. The embedded copy of =data/default-config.yaml= is exactly these.
+2. *A YAML file*: =--config FILE= if given (it must exist), otherwise the first of =$LAUNCH_CONFIG=, =$XDG_CONFIG_HOME/librelaunch/config.yaml=, each =$XDG_CONFIG_DIRS/librelaunch/config.yaml=, =/etc/librelaunch/config.yaml=. With none, the defaults are used as they are.
+3. *A C file* (optional): =--c-config FILE=, otherwise the first of =$LAUNCH_C_CONFIG=, =$XDG_CONFIG_HOME/librelaunch/config.c=, =$XDG_CONFIG_DIRS/librelaunch/config.c=, =/etc/librelaunch/config.c=. =--no-c-config= skips it. See [[file:c-config.org][C configuration]].
+4. *Command-line options* such as =--frontend=.
+
+Start from the generated files:
+
+#+begin_src bash
+mkdir -p ~/.config/librelaunch
+librelaunch --generate-yaml-config > ~/.config/librelaunch/config.yaml
+librelaunch --generate-c-config > ~/.config/librelaunch/config.c   # optional
+#+end_src
+
+* Mistakes are warnings
+A value of the wrong type, out of range or not among an option's choices keeps the default and prints a warning naming the key; an unknown key is warned about and kept (it may belong to a newer version or a plugin). Only an unreadable file, a YAML syntax error, a top level that is not a mapping, or a missing =--config= file stops startup.
+
+* Writing settings back
+The GTK preferences and =librelaunchctl config set= change values through =launch_config_set_string()=, =launch_config_set_int()=, =launch_config_set_boolean()=, =launch_config_set_string_list()= or =launch_config_set_from_text()=. Each setter validates against the schema, updates the effective value and the YAML document, and emits =LaunchConfig::changed= with the key as its detail (=changed::ui.theme=). =launch_config_save()= / =launch_config_save_async()= then write the document:
+- to the file it was loaded from, or to =$XDG_CONFIG_HOME/librelaunch/config.yaml= when it came from a system directory or from the built-in defaults (the file and its directory are created; a system file is never written);
+- atomically, with mode 0600;
+- keeping your comments, blank lines, key order and unknown keys; a key written for the first time gets its schema documentation as a comment;
+- refusing with =LAUNCH_ERROR_CONFLICT= if the file changed on disk since it was loaded, instead of overwriting your edit.
+
+Options flagged /restart/ in the reference take effect after a restart; options flagged /security/ (plugin switches and grants) make the GTK client ask before changing them (=launch_config_needs_confirmation()=).
+
+* Reading configuration from code
+From C, read members directly (=config->ui.theme=, =config->providers.steam_enabled=). From other languages use the getters with the dotted key (=launch_config_get_string(config, "ui.theme")=) or =launch_config_get_value_text()=. =launch_config_get_warnings()= lists the problems found while loading.
+
+* Adding an option
+1. Append a member to the section struct in =src/config/launch-config.h= (members are only appended, so compiled =config.c= files keep working).
+2. Add one row to the table in =src/config/launch-config-schema.c=: key, member, default, bounds or choices, flags, documentation.
+3. Run =make config-files= and commit the regenerated files; =/config/no-drift= fails until you do.

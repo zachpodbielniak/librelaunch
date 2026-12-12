@@ -1,0 +1,187 @@
+/* config.c - librelaunch C configuration
+ *
+ * Generated from the option schema by `make config-files`;
+ * `librelaunch --generate-c-config` prints it.  Copy it to
+ * ~/.config/librelaunch/config.c: librelaunch compiles it with crispy
+ * (cached until it changes) and calls launch_config_init() after the
+ * YAML file is applied, so whatever you set here wins.  Changes made
+ * here apply to the running process and are never written to YAML.
+ *
+ * This is trusted native code running inside librelaunch.  Extra
+ * compiler flags can be given with a line such as:
+ *   #define CRISPY_PARAMS "$(pkg-config --cflags --libs libnotify)"
+ */
+
+#include <librelaunch.h>
+#include <gmodule.h>
+
+G_MODULE_EXPORT gboolean
+launch_config_init(
+	LaunchConfig *config
+){
+
+	/* == ui: How librelaunch looks and which frontend starts by default. */
+	/* Frontend run when `librelaunch` gets no verb and no --frontend.
+	 * Without a display, gtk falls back to cli. */
+	/* LAUNCH_CONFIG_SET_STRING(config->ui.frontend, "gtk"); */
+	/* Colour theme: system, light, dark, catppuccin-mocha, catppuccin-latte,
+	 * gruvbox-dark, nord, dracula, tokyo-night, or the name of a CSS file in
+	 * ~/.config/librelaunch/themes/. */
+	/* LAUNCH_CONFIG_SET_STRING(config->ui.theme, "catppuccin-mocha"); */
+	/* Library layout: a grid of cover art or a compact list. */
+	/* LAUNCH_CONFIG_SET_STRING(config->ui.view, "grid"); */
+	/* Width of a cover card in the grid, in pixels (Ctrl+scroll changes it). */
+	/* config->ui.card_size = 180; */
+	/* Default order of the library. */
+	/* LAUNCH_CONFIG_SET_STRING(config->ui.sort, "title"); */
+	/* List items you marked hidden. */
+	/* config->ui.show_hidden = FALSE; */
+	/* Hover lifts, transitions and other motion (also follows the desktop setting). */
+	/* config->ui.animations = TRUE; */
+	/* Tint the accent colour from the selected item's cover art. */
+	/* config->ui.dynamic_accent = TRUE; */
+	/* Keep the service (control socket, session tracking) running after the
+	 * last window closes. */
+	/* config->ui.keep_running = FALSE; */
+	/* Interface font family; empty follows the desktop. */
+	/* LAUNCH_CONFIG_SET_STRING(config->ui.font, ""); */
+	/* Width of the quick-launch picker window (`librelaunch --picker`), in pixels. */
+	/* config->ui.picker_width = 640; */
+
+	/* == keys: Keyboard navigation.  Everything also works with the mouse. */
+	/* Keybinding profile: doom (SPC leader, evil-style), emacs (C-x / M-x) or vim. */
+	/* LAUNCH_CONFIG_SET_STRING(config->keys.profile, "doom"); */
+	/* Extra bindings, each "KEYS = command", optionally prefixed with a state:
+	 * "C-c p = launch-with-profile", "normal: g l = launch-item".
+	 * "KEYS = none" removes a binding. */
+	/* LAUNCH_CONFIG_SET_STRV(config->keys.bindings, NULL); */
+	/* Show the possible continuations of a pending key sequence. */
+	/* config->keys.which_key = TRUE; */
+
+	/* == library: The library database and automatic scanning. */
+	/* Path of the library database; empty uses $XDG_DATA_HOME/librelaunch/library.db. */
+	/* LAUNCH_CONFIG_SET_STRING(config->library.database, ""); */
+	/* Scan every enabled provider when librelaunch starts. */
+	/* config->library.scan_on_start = TRUE; */
+	/* Rescan when a scanned directory (ROMs, AppImages, Steam libraries) changes. */
+	/* config->library.watch = TRUE; */
+	/* Fold the same title found by two providers into one item with one profile each. */
+	/* config->library.merge_duplicates = TRUE; */
+
+	/* == providers: Where items come from.  Each provider can be turned off. */
+
+	/* == providers.system: Installed applications: desktop entries and $PATH. */
+	/* Import applications from desktop entries. */
+	/* config->providers.system_enabled = TRUE; */
+	/* Also offer bare $PATH executables that have no desktop entry. */
+	/* config->providers.system_path_binaries = FALSE; */
+
+	/* == providers.path: Local binaries and scripts you add by hand. */
+	/* Allow items that run a local binary or script. */
+	/* config->providers.path_enabled = TRUE; */
+
+	/* == providers.appimage: AppImages found in directories (never executed to scan). */
+	/* Scan the directories below for AppImages. */
+	/* config->providers.appimage_enabled = TRUE; */
+	/* Directories scanned for *.AppImage files. */
+	/* LAUNCH_CONFIG_SET_STRV(config->providers.appimage_dirs, "~/Applications", "~/.local/bin", NULL); */
+
+	/* == providers.flatpak: Flatpak applications. */
+	/* Import installed flatpak applications. */
+	/* config->providers.flatpak_enabled = TRUE; */
+	/* Include the user installation (~/.local/share/flatpak). */
+	/* config->providers.flatpak_user = TRUE; */
+	/* Include the system installation (/var/lib/flatpak). */
+	/* config->providers.flatpak_system = TRUE; */
+
+	/* == providers.source: Programs built from source with per-profile build options. */
+	/* Allow items built from a source tree. */
+	/* config->providers.source_enabled = TRUE; */
+	/* Where builds go; empty uses $XDG_CACHE_HOME/librelaunch/builds. */
+	/* LAUNCH_CONFIG_SET_STRING(config->providers.source_build_dir, ""); */
+
+	/* == providers.steam: The Steam library (read locally; no account or API key). */
+	/* Import installed Steam games. */
+	/* config->providers.steam_enabled = TRUE; */
+	/* Steam's data directory; empty detects ~/.steam/steam, ~/.local/share/Steam
+	 * and the flatpak's. */
+	/* LAUNCH_CONFIG_SET_STRING(config->providers.steam_root, ""); */
+
+	/* == providers.lutris: The Lutris library. */
+	/* Import games installed through Lutris. */
+	/* config->providers.lutris_enabled = TRUE; */
+	/* Lutris's pga.db; empty detects the native and flatpak locations. */
+	/* LAUNCH_CONFIG_SET_STRING(config->providers.lutris_database, ""); */
+
+	/* == providers.emulator: ROMs launched through emulators (systems are configured under emulation). */
+	/* Scan ROM directories and launch ROMs through their emulator. */
+	/* config->providers.emulator_enabled = TRUE; */
+
+	/* == providers.wine: Windows programs through Wine, Proton or umu-launcher. */
+	/* Allow Windows programs with per-item prefixes. */
+	/* config->providers.wine_enabled = TRUE; */
+	/* Where per-item Wine prefixes live; empty uses $XDG_DATA_HOME/librelaunch/prefixes. */
+	/* LAUNCH_CONFIG_SET_STRING(config->providers.wine_prefixes, ""); */
+	/* Directories searched for Wine and Proton builds. */
+	/* LAUNCH_CONFIG_SET_STRV(config->providers.wine_runner_dirs, "~/.local/share/Steam/compatibilitytools.d", "~/.local/share/lutris/runners/wine", NULL); */
+
+	/* == launch: How things are started and tracked. */
+	/* Run each launch in its own systemd user scope (stop/kill the whole tree,
+	 * accurate playtime).  Falls back to a plain child process without systemd. */
+	/* config->launch.systemd_scope = TRUE; */
+	/* Keep each session's stdout and stderr in a log file. */
+	/* config->launch.capture_output = TRUE; */
+	/* Where session logs go; empty uses $XDG_STATE_HOME/librelaunch/logs. */
+	/* LAUNCH_CONFIG_SET_STRING(config->launch.log_dir, ""); */
+	/* Wrappers added to every new profile, e.g. [gamemode, mangohud]. */
+	/* LAUNCH_CONFIG_SET_STRV(config->launch.default_wrappers, NULL); */
+	/* Seconds between asking a session to stop (SIGTERM) and killing it. */
+	/* config->launch.kill_timeout = 10; */
+	/* Follow games started through Steam or Lutris so playtime is recorded. */
+	/* config->launch.external_tracking = TRUE; */
+
+	/* == metadata: Descriptions, artwork and links from online sources. */
+	/* Use online metadata sources at all. */
+	/* config->metadata.enabled = TRUE; */
+	/* Fetch metadata and artwork for newly found items automatically. */
+	/* config->metadata.auto_fetch = FALSE; */
+	/* Sources to ask, in priority order. */
+	/* LAUNCH_CONFIG_SET_STRV(config->metadata.sources, "steamgriddb", "steam", "igdb", "screenscraper", "libretro-thumbnails", "appstream", "wikipedia", NULL); */
+	/* Preferred language for descriptions. */
+	/* LAUNCH_CONFIG_SET_STRING(config->metadata.language, "en"); */
+
+	/* == plugins: Plugins are opt-in: nothing runs unless its id is listed in plugins.enable. */
+	/* Master switch for all plugins. */
+	/* config->plugins.enabled = TRUE; */
+	/* Ids of the plugins you turned on. */
+	/* LAUNCH_CONFIG_SET_STRV(config->plugins.enable, NULL); */
+	/* Ids never loaded, even when listed in plugins.enable. */
+	/* LAUNCH_CONFIG_SET_STRV(config->plugins.disabled, NULL); */
+	/* Extra directories searched for plugins (before the standard ones). */
+	/* LAUNCH_CONFIG_SET_STRV(config->plugins.dirs, NULL); */
+	/* Capabilities granted to sandboxed plugins, each "id:capability"
+	 * (network, files, launch, write). */
+	/* LAUNCH_CONFIG_SET_STRV(config->plugins.grants, NULL); */
+	/* Instruction budget of one Lua plugin call. */
+	/* config->plugins.lua_max_instructions = 10000000; */
+	/* Memory cap of one Lua plugin, in MiB. */
+	/* config->plugins.lua_max_memory_mb = 64; */
+	/* Step budget of one Tallow plugin call. */
+	/* config->plugins.tallow_max_steps = 10000000; */
+	/* Memory cap of one Tallow plugin, in MiB. */
+	/* config->plugins.tallow_max_memory_mb = 64; */
+
+	/* == control: The local control socket used by librelaunchctl and the CLI. */
+	/* Serve $XDG_RUNTIME_DIR/librelaunch/control.sock (same user only). */
+	/* config->control.enabled = TRUE; */
+	/* An instance name; adds $XDG_RUNTIME_DIR/librelaunch/NAME.sock for librelaunchctl -i NAME. */
+	/* LAUNCH_CONFIG_SET_STRING(config->control.name, ""); */
+
+	/* == logging: Diagnostics. */
+	/* Least severe message printed. */
+	/* LAUNCH_CONFIG_SET_STRING(config->logging.level, "warning"); */
+	/* Also append log messages to this file; empty logs to stderr only. */
+	/* LAUNCH_CONFIG_SET_STRING(config->logging.file, ""); */
+
+	return TRUE;
+}

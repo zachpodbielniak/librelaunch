@@ -13,8 +13,8 @@
 # -- Project ----------------------------------------------------------------
 PROJECT_NAME  = librelaunch
 VERSION_MAJOR = 0
-VERSION_MINOR = 0
-VERSION_MICRO = 1
+VERSION_MINOR = 1
+VERSION_MICRO = 0
 VERSION       = $(VERSION_MAJOR).$(VERSION_MINOR).$(VERSION_MICRO)
 API_VERSION   = 1.0
 
@@ -229,7 +229,7 @@ LIB_CFLAGS = $(CFLAGS_BASE) $(CFLAGS_OPT) $(CFLAGS_SAN) $(LIB_PKG_CFLAGS) $(OPT_
              -DGLIB_VERSION_MIN_REQUIRED=GLIB_VERSION_2_80 \
              -DLAUNCH_SYSCONFDIR=\"$(SYSCONFDIR)\" -DLAUNCH_DATADIR=\"$(DATADIR)/librelaunch\" \
              -DLAUNCH_INCLUDEDIR=\"$(INCLUDEDIR)/librelaunch-$(API_VERSION)\" \
-             -DLAUNCH_DEV_SRCDIR=\"$(abspath .)\" \
+             -DLAUNCH_DEV_SRCDIR=\"$(abspath .)\" -DLAUNCH_DEV_OUTDIR=\"$(abspath $(OUTDIR))\" \
              -Isrc -I$(OUTDIR)
 
 # Clients see only <librelaunch.h> plus their toolkit: no

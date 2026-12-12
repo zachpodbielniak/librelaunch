@@ -6,7 +6,7 @@ Each milestone lands with tests and docs as a minor release (see [[file:docs/dev
 * DONE M0 Scaffold (v0.0.1)
 Build system, dependency submodules, =AGENTS.md=, README and docs, error domain, version, =LaunchFrontend= and its registry, =main.c= with =--help=, =--version=, =--license=, hermetic tests.
 
-* TODO M1 Configuration
+* DONE M1 Configuration (v0.1.0)
 =LaunchConfig= public struct, schema field table, YAML load and comment-preserving save, crispy =config.c=, =--generate-yaml-config= / =--generate-c-config=, generated options reference with a drift test.
 
 * TODO M2 Store and model

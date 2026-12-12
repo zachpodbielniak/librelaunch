@@ -18,6 +18,10 @@ LIB_SOURCES = \
 	src/core/launch-version.c \
 	src/core/launch-enums.c \
 	src/core/launch-app.c \
+	src/config/launch-config-schema.c \
+	src/config/launch-config.c \
+	src/config/launch-config-c.c \
+	src/config/launch-crispy.c \
 	src/frontend/launch-frontend.c \
 	src/frontend/launch-frontend-registry.c
 
@@ -28,10 +32,12 @@ PUBLIC_HEADERS = \
 	src/core/launch-error.h \
 	src/core/launch-enums.h \
 	src/core/launch-app.h \
+	src/config/launch-config-schema.h \
+	src/config/launch-config.h \
 	src/frontend/launch-frontend.h \
 	src/frontend/launch-frontend-registry.h
 
-GENERATED_HEADERS = $(OUTDIR)/launch-version-generated.h
+GENERATED_HEADERS = $(OUTDIR)/launch-version-generated.h $(OUTDIR)/launch-default-config.h
 
 # -- frontends (presentation only) ------------------------------------------
 CLIENT_SOURCES = clients/main.c \
@@ -84,6 +90,31 @@ $(OUTDIR)/launch-version-generated.h: config.mk $(BUILD_FLAGS_STAMP) | $(OBJ_DIR
 		'#define LAUNCH_API_VERSION_STRING "$(API_VERSION)"' \
 		'#define LAUNCH_GIT_SHA "$(GIT_SHA)"' > $@.tmp
 	@if cmp -s $@.tmp $@; then rm -f $@.tmp; else mv -f $@.tmp $@; fi
+
+# data/default-config.yaml and data/default-config.c embedded as C strings:
+# the binary carries its own defaults and --generate-yaml-config /
+# --generate-c-config print exactly these files.
+$(OUTDIR)/launch-default-config.h: data/default-config.yaml data/default-config.c | $(OBJ_DIRS_STAMP)
+	@echo '/* Generated from data/default-config.{yaml,c} -- do not edit. */' > $@.tmp
+	@echo 'static const gchar launch_default_config_yaml[] =' >> $@.tmp
+	@sed 's/\\/\\\\/g; s/"/\\"/g; s/^/"/; s/$$/\\n"/' data/default-config.yaml >> $@.tmp
+	@echo ';' >> $@.tmp
+	@echo 'static const gchar launch_default_config_c[] =' >> $@.tmp
+	@sed 's/\\/\\\\/g; s/"/\\"/g; s/^/"/; s/$$/\\n"/' data/default-config.c >> $@.tmp
+	@echo ';' >> $@.tmp
+	@mv -f $@.tmp $@
+
+# launch-genconfig renders the generated files from the schema alone, so
+# it links only the schema's objects (it must build before those files
+# exist).
+GENCONFIG_OBJECTS = $(OBJDIR)/lib/config/launch-config-schema.o $(OBJDIR)/lib/core/launch-enums.o \
+                    $(OBJDIR)/lib/core/launch-error.o
+$(GENCONFIG): tools/launch-genconfig.c $(GENCONFIG_OBJECTS) | $(OBJ_DIRS_STAMP)
+	$(CC) $(LIB_CFLAGS) -o $@ $^ $(LIB_PKG_LIBS)
+
+.PHONY: config-files  ## Regenerate data/default-config.{yaml,c} and docs/configuration/options.org from the schema
+config-files: $(GENCONFIG)
+	$(GENCONFIG) --yaml data/default-config.yaml --c data/default-config.c --org docs/configuration/options.org
 
 # -- dependencies -----------------------------------------------------------
 .PHONY: check-deps  ## Name any missing package or submodule instead of failing obscurely
@@ -228,9 +259,9 @@ layering-check:
 		echo "layering-check: clients/ must not call a vendored dependency; add it to librelaunch" >&2; bad=1; fi; \
 	if grep -rnE '#include *<(gtk|adwaita)' src/; then \
 		echo "layering-check: src/ (librelaunch) must not include a toolkit header" >&2; bad=1; fi; \
-	if grep -rn 'LAUNCH_COMPILATION' clients/ tools/librelaunchctl/; then \
+	if grep -rn 'LAUNCH_COMPILATION' clients/ $(or $(wildcard tools/librelaunchctl),/dev/null); then \
 		echo "layering-check: clients/ must not define LAUNCH_COMPILATION" >&2; bad=1; fi; \
-	if grep -rnE '#include *[<"](librelaunch|core/launch|gtk|adwaita|lql|orm)' tools/librelaunchctl/; then \
+	if grep -rnE '#include *[<"](librelaunch|core/launch|gtk|adwaita|lql|orm)' $(or $(wildcard tools/librelaunchctl),/dev/null); then \
 		echo "layering-check: librelaunchctl talks to the socket only; it links no librelaunch" >&2; bad=1; fi; \
 	if [ $$bad -eq 0 ]; then echo "layering-check: ok"; fi; exit $$bad
 

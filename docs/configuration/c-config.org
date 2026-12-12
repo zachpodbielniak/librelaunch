@@ -1,0 +1,51 @@
+#+title: C configuration (config.c)
+#+description: Configure librelaunch in C, compiled at run time with crispy
+
+Besides YAML, librelaunch reads an optional =config.c=, like gst. It is compiled with [[https://gcc.gnu.org/][GCC]] through crispy the first time and whenever it changes (the shared object is cached in =$XDG_CACHE_HOME/librelaunch/crispy=), then librelaunch calls its entry point with the shared configuration struct:
+
+#+begin_src c
+#include <librelaunch.h>
+#include <gmodule.h>
+
+G_MODULE_EXPORT gboolean
+launch_config_init(
+	LaunchConfig *config
+){
+	/* strings and lists through the helpers, which free the old value */
+	LAUNCH_CONFIG_SET_STRING(config->ui.theme, "tokyo-night");
+	LAUNCH_CONFIG_SET_STRV(config->launch.default_wrappers, "gamemode", "mangohud", NULL);
+
+	/* plain members by assignment */
+	config->ui.card_size = 220;
+	config->providers.steam_enabled = g_find_program_in_path("steam") != NULL;
+	return TRUE;
+}
+#+end_src
+
+=librelaunch --generate-c-config= prints a template listing every member with its documentation, all commented out; =data/default-config.c= is the same file.
+
+* Rules
+- It runs after the YAML file, so whatever it sets wins. It is the place for logic (per-host settings, probing the system) that YAML cannot express.
+- Its changes apply to the running process only and are never written to the YAML file, even when the preferences are saved.
+- After =launch_config_init()= returns, every member is re-validated against the schema; an invalid value falls back to its default with a warning. Returning =FALSE= reports an error but keeps what was set.
+- If the file does not compile, or has no =launch_config_init=, librelaunch prints the error and continues with the YAML configuration.
+- It is trusted native code running inside librelaunch, with your privileges. Never load a =config.c= you did not write or read.
+
+* Compiler flags
+The file is compiled =-std=gnu89= with GLib, GObject, GIO and GModule flags and the librelaunch include path (the installed headers, or the source tree of a development build). Add your own with a =CRISPY_PARAMS= line, which is expanded by the shell, so =$(pkg-config ...)= works:
+
+#+begin_src c
+#define CRISPY_PARAMS "$(pkg-config --cflags --libs libnotify)"
+#+end_src
+
+=$LAUNCH_CRISPY_CFLAGS= replaces the librelaunch include flags entirely.
+
+* Commands
+| Command | Does |
+|---------+------|
+| =librelaunch --recompile= | force a fresh compile of the found =config.c= and report |
+| =librelaunch --c-config FILE= | use =FILE= instead of searching |
+| =librelaunch --no-c-config= | skip the C configuration |
+
+* API
+=launch_config_find_c_path()=, =launch_config_compile_c_file()= and =launch_config_apply_c_file()= expose the same steps to embedders.

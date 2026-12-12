@@ -22,11 +22,16 @@ version: str = Launch.get_version_string()
 check(version.count(".") == 2, "version string is MAJOR.MINOR.MICRO")
 check("crispy" in Launch.get_features_string(), "feature string lists crispy")
 
-app: Launch.App = Launch.App.new()
+app: Launch.App = Launch.App.new(None)
 registry: Launch.FrontendRegistry = app.get_frontends()
 check(registry.list().get_n_items() == 0, "a fresh app has no frontends")
 check(registry.lookup("gtk") is None, "lookup of a missing frontend is None")
 
 check(Launch.enum_to_nick(Launch.Error.__gtype__, Launch.Error.CONFLICT) == "conflict",
       "enum nicks reach bindings")
+config: Launch.Config = app.get_config()
+check(config.get_string("keys.profile") == "doom", "the default keymap is doom")
+check(config.set_int("ui.card_size", 200), "setters work from bindings")
+check(config.get_int("ui.card_size") == 200, "getters see setter changes")
+check("ui.theme" in Launch.Config.schema_list_keys(), "schema keys reach bindings")
 print("gi-smoke: ok (librelaunch %s)" % version)

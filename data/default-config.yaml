@@ -1,0 +1,248 @@
+# librelaunch configuration
+#
+# Generated from the option schema (src/config/launch-config-schema.c) by
+# `make config-files`; `librelaunch --generate-yaml-config` prints it.
+# Copy it to ~/.config/librelaunch/config.yaml and edit.  Options you leave
+# out keep their defaults; settings changed in the GTK preferences are
+# written back to your file with its comments kept.
+# Reference: docs/configuration/options.org
+
+# How librelaunch looks and which frontend starts by default.
+ui:
+  # Frontend run when `librelaunch` gets no verb and no --frontend.
+  # Without a display, gtk falls back to cli.
+  # one of: gtk|cli|daemon
+  frontend: gtk
+
+  # Colour theme: system, light, dark, catppuccin-mocha, catppuccin-latte,
+  # gruvbox-dark, nord, dracula, tokyo-night, or the name of a CSS file in
+  # ~/.config/librelaunch/themes/.
+  theme: catppuccin-mocha
+
+  # Library layout: a grid of cover art or a compact list.
+  # one of: grid|list
+  view: grid
+
+  # Width of a cover card in the grid, in pixels (Ctrl+scroll changes it).
+  card_size: 180
+
+  # Default order of the library.
+  # one of: title|last-played|added|playtime|rating
+  sort: title
+
+  # List items you marked hidden.
+  show_hidden: false
+
+  # Hover lifts, transitions and other motion (also follows the desktop setting).
+  animations: true
+
+  # Tint the accent colour from the selected item's cover art.
+  dynamic_accent: true
+
+  # Keep the service (control socket, session tracking) running after the
+  # last window closes.
+  keep_running: false
+
+  # Interface font family; empty follows the desktop.
+  font: ""
+
+  # Width of the quick-launch picker window (`librelaunch --picker`), in pixels.
+  picker_width: 640
+
+# Keyboard navigation.  Everything also works with the mouse.
+keys:
+  # Keybinding profile: doom (SPC leader, evil-style), emacs (C-x / M-x) or vim.
+  # one of: doom|emacs|vim
+  profile: doom
+
+  # Extra bindings, each "KEYS = command", optionally prefixed with a state:
+  # "C-c p = launch-with-profile", "normal: g l = launch-item".
+  # "KEYS = none" removes a binding.
+  bindings: []
+
+  # Show the possible continuations of a pending key sequence.
+  which_key: true
+
+# The library database and automatic scanning.
+library:
+  # Path of the library database; empty uses $XDG_DATA_HOME/librelaunch/library.db.
+  database: ""
+
+  # Scan every enabled provider when librelaunch starts.
+  scan_on_start: true
+
+  # Rescan when a scanned directory (ROMs, AppImages, Steam libraries) changes.
+  watch: true
+
+  # Fold the same title found by two providers into one item with one profile each.
+  merge_duplicates: true
+
+# Where items come from.  Each provider can be turned off.
+providers:
+
+  # Installed applications: desktop entries and $PATH.
+  system:
+    # Import applications from desktop entries.
+    enabled: true
+
+    # Also offer bare $PATH executables that have no desktop entry.
+    path_binaries: false
+
+  # Local binaries and scripts you add by hand.
+  path:
+    # Allow items that run a local binary or script.
+    enabled: true
+
+  # AppImages found in directories (never executed to scan).
+  appimage:
+    # Scan the directories below for AppImages.
+    enabled: true
+
+    # Directories scanned for *.AppImage files.
+    dirs:
+      - "~/Applications"
+      - "~/.local/bin"
+
+  # Flatpak applications.
+  flatpak:
+    # Import installed flatpak applications.
+    enabled: true
+
+    # Include the user installation (~/.local/share/flatpak).
+    user: true
+
+    # Include the system installation (/var/lib/flatpak).
+    system: true
+
+  # Programs built from source with per-profile build options.
+  source:
+    # Allow items built from a source tree.
+    enabled: true
+
+    # Where builds go; empty uses $XDG_CACHE_HOME/librelaunch/builds.
+    build_dir: ""
+
+  # The Steam library (read locally; no account or API key).
+  steam:
+    # Import installed Steam games.
+    enabled: true
+
+    # Steam's data directory; empty detects ~/.steam/steam, ~/.local/share/Steam
+    # and the flatpak's.
+    root: ""
+
+  # The Lutris library.
+  lutris:
+    # Import games installed through Lutris.
+    enabled: true
+
+    # Lutris's pga.db; empty detects the native and flatpak locations.
+    database: ""
+
+  # ROMs launched through emulators (systems are configured under emulation).
+  emulator:
+    # Scan ROM directories and launch ROMs through their emulator.
+    enabled: true
+
+  # Windows programs through Wine, Proton or umu-launcher.
+  wine:
+    # Allow Windows programs with per-item prefixes.
+    enabled: true
+
+    # Where per-item Wine prefixes live; empty uses $XDG_DATA_HOME/librelaunch/prefixes.
+    prefixes: ""
+
+    # Directories searched for Wine and Proton builds.
+    runner_dirs:
+      - "~/.local/share/Steam/compatibilitytools.d"
+      - "~/.local/share/lutris/runners/wine"
+
+# How things are started and tracked.
+launch:
+  # Run each launch in its own systemd user scope (stop/kill the whole tree,
+  # accurate playtime).  Falls back to a plain child process without systemd.
+  systemd_scope: true
+
+  # Keep each session's stdout and stderr in a log file.
+  capture_output: true
+
+  # Where session logs go; empty uses $XDG_STATE_HOME/librelaunch/logs.
+  log_dir: ""
+
+  # Wrappers added to every new profile, e.g. [gamemode, mangohud].
+  default_wrappers: []
+
+  # Seconds between asking a session to stop (SIGTERM) and killing it.
+  kill_timeout: 10
+
+  # Follow games started through Steam or Lutris so playtime is recorded.
+  external_tracking: true
+
+# Descriptions, artwork and links from online sources.
+# API keys are never stored here: see docs/library/metadata.org.
+metadata:
+  # Use online metadata sources at all.
+  enabled: true
+
+  # Fetch metadata and artwork for newly found items automatically.
+  auto_fetch: false
+
+  # Sources to ask, in priority order.
+  sources:
+    - steamgriddb
+    - steam
+    - igdb
+    - screenscraper
+    - libretro-thumbnails
+    - appstream
+    - wikipedia
+
+  # Preferred language for descriptions.
+  language: en
+
+# Plugins are opt-in: nothing runs unless its id is listed in plugins.enable.
+plugins:
+  # Master switch for all plugins.
+  enabled: true
+
+  # Ids of the plugins you turned on.
+  enable: []
+
+  # Ids never loaded, even when listed in plugins.enable.
+  disabled: []
+
+  # Extra directories searched for plugins (before the standard ones).
+  dirs: []
+
+  # Capabilities granted to sandboxed plugins, each "id:capability"
+  # (network, files, launch, write).
+  grants: []
+
+  # Instruction budget of one Lua plugin call.
+  lua_max_instructions: 10000000
+
+  # Memory cap of one Lua plugin, in MiB.
+  lua_max_memory_mb: 64
+
+  # Step budget of one Tallow plugin call.
+  tallow_max_steps: 10000000
+
+  # Memory cap of one Tallow plugin, in MiB.
+  tallow_max_memory_mb: 64
+
+# The local control socket used by librelaunchctl and the CLI.
+control:
+  # Serve $XDG_RUNTIME_DIR/librelaunch/control.sock (same user only).
+  enabled: true
+
+  # An instance name; adds $XDG_RUNTIME_DIR/librelaunch/NAME.sock for librelaunchctl -i NAME.
+  name: ""
+
+# Diagnostics.
+logging:
+  # Least severe message printed.
+  # one of: error|warning|message|info|debug
+  level: warning
+
+  # Also append log messages to this file; empty logs to stderr only.
+  file: ""
