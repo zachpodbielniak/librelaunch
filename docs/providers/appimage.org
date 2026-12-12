@@ -1,0 +1,12 @@
+#+title: The appimage provider
+#+description: AppImages found in directories, scanned without running them
+
+Scans each directory in =providers.appimage.dirs= (default =~/Applications= and =~/.local/bin=) for files ending in =.AppImage= (any case).
+
+* Scanning never runs an AppImage
+A type 2 AppImage is an ELF runtime with a squashfs image appended. librelaunch reads only the ELF header to find where the runtime ends (the end of its section header table, =launch_appimage_get_payload_offset()=), then runs =unsquashfs -o OFFSET= to unpack the embedded desktop entry and =.DirIcon= into a temporary directory (a second pass follows =.DirIcon= when it is a symlink; targets leaving the image are refused). The desktop entry gives the title, description and kind; the icon is copied to =$XDG_CACHE_HOME/librelaunch/icons/=, keyed by path, size and modification time so a new version gets a new icon.
+
+Without =unsquashfs= (=squashfs-tools=), or for a file that is not an AppImage, the item is still listed with a title made from the file name (=launch_appimage_title_from_filename()=: "Krita-5.2.2-x86_64.AppImage" becomes "Krita").
+
+* Launching
+The command is the file itself; a file that is not executable is reported ("chmod +x it") instead of failing obscurely.

@@ -13,7 +13,7 @@ Guide for agents and contributors working on librelaunch: a library-first app an
 ## Build and test
 
 - Build: `make` (deps, library, both binaries, GIR). `make help` lists every target with its description.
-- Fedora build packages: `gcc make pkgconf-pkg-config glib2-devel json-glib-devel libsoup3-devel sqlite-devel libyaml-devel gobject-introspection-devel gtk4-devel libadwaita-devel luajit-devel libffi-devel`; optional `flatpak-devel libsecret-devel`. On Immutablue these go into the image build; never install packages on the host as part of a change.
+- Fedora build packages: `gcc make pkgconf-pkg-config glib2-devel json-glib-devel libsoup3-devel sqlite-devel libyaml-devel gobject-introspection-devel gtk4-devel libadwaita-devel luajit-devel libffi-devel`; optional `libsecret-devel`. On Immutablue these go into the image build; never install packages on the host as part of a change.
 - `make tests` builds **and runs** every `tests/test-*.c` in a private HOME/XDG/TMPDIR/XDG_RUNTIME_DIR with `G_DEBUG=fatal-criticals` and a memory cap, then checks that every binary ran. Tests are hermetic: no network, no display, no session bus, no real Steam/Lutris/flatpak state.
 - `make layering-check`, `make docs-check` (every public header is mentioned under `docs/`), `make gir gi-check`, `make check-submodules`.
 - `make release-check` runs the full release gate in order (see Versioning). Never race `make -j clean all`.

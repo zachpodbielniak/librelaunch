@@ -1268,3 +1268,304 @@ launch_library_insert_profile_row(
 	launch_profile_load_identity(profile, id, item_id, 1, is_default, position);
 	return TRUE;
 }
+
+/* -- scans ----------------------------------------------------------------------- */
+
+/*
+ * update_scanned:
+ *
+ * Writes the provider-owned columns of a rescanned item.  No version
+ * check and no user fields: a rescan only touches what the provider owns,
+ * and launch_item_apply_scanned() already left the user's edits alone.
+ */
+static gboolean
+update_scanned(
+	LaunchLibrary  *self,
+	LaunchItem     *item,
+	GError        **error
+){
+	if (!launch_store_begin(self->store, error))
+		return FALSE;
+	if (!launch_store_exec(self->store, error,
+	                       "UPDATE items SET title = ?, sort_title = ?, kind = ?, icon = ?, description = ?,"
+	                       " updated_at = ?, version = version + 1 WHERE id = ?",
+	                       LS_STR(launch_item_get_title(item)), LS_STR(launch_item_get_sort_title(item)),
+	                       LS_STR(launch_enum_to_nick(LAUNCH_TYPE_ITEM_KIND, launch_item_get_kind(item))),
+	                       LS_STR(launch_item_get_icon(item)), LS_STR(launch_item_get_description(item)),
+	                       LS_INT(launch_library_now()), LS_STR(launch_item_get_id(item)), NULL) ||
+	    !launch_library_refresh_fts(self, launch_item_get_id(item), error) ||
+	    !launch_store_commit(self->store, error))
+	{
+		launch_store_rollback(self->store);
+		return FALSE;
+	}
+	return TRUE;
+}
+
+/**
+ * launch_library_merge_scan:
+ * @self: a #LaunchLibrary
+ * @provider: the provider id the results came from
+ * @results: (element-type LaunchScanResult): what the scan found
+ * @added: (out) (optional): how many items were new
+ * @updated: (out) (optional): how many existing items changed
+ * @error: return location for a #GError
+ *
+ * Merges a scan into the library by (provider, reference): new results
+ * become items with a default profile; known ones get the provider's
+ * current title, kind, icon and description, except fields a person
+ * edited.  Artwork the provider has locally (cover, hero) is recorded
+ * with the provider as source, so your own artwork wins.  Items the scan
+ * no longer finds are kept: uninstalling something never deletes your
+ * notes about it.  A result that cannot be stored is skipped with a
+ * warning; the rest still merge.
+ *
+ * Returns: %TRUE on success
+ */
+gboolean
+launch_library_merge_scan(
+	LaunchLibrary  *self,
+	const gchar    *provider,
+	GPtrArray      *results,
+	guint          *added,
+	guint          *updated,
+	GError        **error
+){
+	guint n_added;
+	guint n_updated;
+	guint i;
+
+	g_return_val_if_fail(LAUNCH_IS_LIBRARY(self), FALSE);
+	g_return_val_if_fail(provider != NULL, FALSE);
+	g_return_val_if_fail(results != NULL, FALSE);
+
+	n_added = 0;
+	n_updated = 0;
+	for (i = 0; i < results->len; i++)
+	{
+		LaunchScanResult *result = g_ptr_array_index(results, i);
+		g_autoptr(GError) local = NULL;
+		LaunchItem *item;
+
+		if (result->provider_ref == NULL || *result->provider_ref == '\0' || result->title == NULL ||
+		    *result->title == '\0')
+			continue;
+		item = launch_library_find_item(self, provider, result->provider_ref);
+		if (item != NULL)
+		{
+			if (launch_item_apply_scanned(item, result->title, result->kind, result->icon, result->description))
+			{
+				if (update_scanned(self, item, &local))
+				{
+					reload_item(self, item, NULL);
+					model_resort(self, item);
+					g_signal_emit(self, launch_library_signals[LAUNCH_LIBRARY_SIGNAL_ITEM_CHANGED], 0, item);
+					n_updated++;
+				}
+				else
+					g_warning("scan %s: cannot update %s: %s", provider, result->provider_ref, local->message);
+			}
+		}
+		else
+		{
+			g_autoptr(LaunchItem) fresh = NULL;
+
+			fresh = launch_item_new(result->title, result->kind, provider, result->provider_ref);
+			launch_item_apply_scanned(fresh, NULL, result->kind, result->icon, result->description);
+			if (!launch_library_add_item(self, fresh, NULL, &local))
+			{
+				g_warning("scan %s: cannot add %s: %s", provider, result->provider_ref, local->message);
+				continue;
+			}
+			item = fresh;
+			n_added++;
+		}
+
+		/* artwork the provider already has on disk */
+		if (result->cover != NULL)
+			launch_library_set_artwork(self, launch_item_get_id(item), LAUNCH_ARTWORK_COVER, result->cover, NULL,
+			                           provider, NULL);
+		if (result->hero != NULL)
+			launch_library_set_artwork(self, launch_item_get_id(item), LAUNCH_ARTWORK_HERO, result->hero, NULL,
+			                           provider, NULL);
+	}
+
+	if (!launch_store_exec(self->store, error,
+	                       "INSERT INTO scan_state (provider, last_scan) VALUES (?, ?)"
+	                       " ON CONFLICT(provider) DO UPDATE SET last_scan = excluded.last_scan",
+	                       LS_STR(provider), LS_INT(launch_library_now()), NULL))
+		return FALSE;
+	if (added != NULL)
+		*added = n_added;
+	if (updated != NULL)
+		*updated = n_updated;
+	return TRUE;
+}
+
+/* -- sessions -------------------------------------------------------------------- */
+
+/**
+ * launch_library_begin_session:
+ * @self: a #LaunchLibrary
+ * @item_id: the item launched
+ * @profile_id: (nullable): the profile used
+ * @scope: (nullable): the systemd scope unit
+ * @pid: the process id (0 if unknown)
+ * @log_path: (nullable): where output goes
+ * @error: return location for a #GError
+ *
+ * Records the start of a session and updates the item's last-played time
+ * and launch count.  Bookkeeping does not bump the item's version: it
+ * never conflicts with an edit in progress.
+ *
+ * Returns: the session id, or 0 on error
+ */
+gint64
+launch_library_begin_session(
+	LaunchLibrary  *self,
+	const gchar    *item_id,
+	const gchar    *profile_id,
+	const gchar    *scope,
+	gint            pid,
+	const gchar    *log_path,
+	GError        **error
+){
+	LaunchItem *item;
+	gint64 now;
+	gint64 id;
+
+	g_return_val_if_fail(LAUNCH_IS_LIBRARY(self), 0);
+
+	if (!launch_library_require_item(self, item_id, error))
+		return 0;
+	item = launch_library_get_item_by_id(self, item_id);
+	now = launch_library_now();
+	if (!launch_store_begin(self->store, error))
+		return 0;
+	if (!launch_store_exec(self->store, error,
+	                       "INSERT INTO sessions (item_id, profile_id, started_at, scope, pid, log_path, host)"
+	                       " VALUES (?, ?, ?, ?, ?, ?, ?)",
+	                       LS_STR(item_id), LS_STR(profile_id), LS_INT(now), LS_STR(scope), LS_INT(pid),
+	                       LS_STR(log_path), LS_STR(g_get_host_name()), NULL))
+		goto fail;
+	id = launch_store_last_insert_rowid(self->store);
+	if (!launch_store_exec(self->store, error,
+	                       "UPDATE items SET last_played = ?, launch_count = launch_count + 1 WHERE id = ?",
+	                       LS_INT(now), LS_STR(item_id), NULL) ||
+	    !launch_store_commit(self->store, error))
+		goto fail;
+	reload_item(self, item, NULL);
+	g_signal_emit(self, launch_library_signals[LAUNCH_LIBRARY_SIGNAL_ITEM_CHANGED], 0, item);
+	return id;
+
+fail:
+	launch_store_rollback(self->store);
+	return 0;
+}
+
+/**
+ * launch_library_end_session:
+ * @self: a #LaunchLibrary
+ * @session_id: a session from launch_library_begin_session()
+ * @exit_status: the exit status (-1 when unknown)
+ * @error: return location for a #GError
+ *
+ * Records the end of a session and adds its duration to the item's
+ * playtime.  Ending a session twice changes nothing the second time.
+ *
+ * Returns: %TRUE on success
+ */
+gboolean
+launch_library_end_session(
+	LaunchLibrary  *self,
+	gint64          session_id,
+	gint            exit_status,
+	GError        **error
+){
+	g_autoptr(OrmResult) result = NULL;
+	g_autofree gchar *item_id = NULL;
+	LaunchItem *item;
+	gint64 started;
+	gint64 now;
+
+	g_return_val_if_fail(LAUNCH_IS_LIBRARY(self), FALSE);
+
+	result = launch_store_query(self->store, error, "SELECT item_id, started_at, ended_at FROM sessions WHERE id = ?",
+	                            LS_INT(session_id), NULL);
+	if (result == NULL)
+		return FALSE;
+	if (!orm_result_next(result))
+	{
+		g_set_error(error, LAUNCH_ERROR, LAUNCH_ERROR_NOT_FOUND, "no session %" G_GINT64_FORMAT, session_id);
+		return FALSE;
+	}
+	if (orm_row_get_integer(orm_result_get_row(result), 2) != 0)
+		return TRUE; /* already ended */
+	item_id = g_strdup(orm_row_get_string(orm_result_get_row(result), 0));
+	started = orm_row_get_integer(orm_result_get_row(result), 1);
+	g_clear_object(&result);
+	now = MAX(launch_library_now(), started);
+
+	if (!launch_store_begin(self->store, error))
+		return FALSE;
+	if (!launch_store_exec(self->store, error, "UPDATE sessions SET ended_at = ?, exit_status = ? WHERE id = ?",
+	                       LS_INT(now), LS_INT(exit_status), LS_INT(session_id), NULL) ||
+	    !launch_store_exec(self->store, error, "UPDATE items SET playtime = playtime + ? WHERE id = ?",
+	                       LS_INT(now - started), LS_STR(item_id), NULL) ||
+	    !launch_store_commit(self->store, error))
+	{
+		launch_store_rollback(self->store);
+		return FALSE;
+	}
+	item = launch_library_get_item_by_id(self, item_id);
+	if (item != NULL)
+	{
+		reload_item(self, item, NULL);
+		g_signal_emit(self, launch_library_signals[LAUNCH_LIBRARY_SIGNAL_ITEM_CHANGED], 0, item);
+	}
+	return TRUE;
+}
+
+/**
+ * launch_library_list_sessions:
+ * @self: a #LaunchLibrary
+ * @item_id: (nullable): one item's sessions, or %NULL for all
+ * @limit: the most to return (0 for no limit)
+ *
+ * Returns: (transfer container) (element-type LaunchSessionRecord): the
+ *   sessions, newest first; unreffing the array frees them
+ */
+GPtrArray *
+launch_library_list_sessions(
+	LaunchLibrary *self,
+	const gchar   *item_id,
+	guint          limit
+){
+	g_autoptr(OrmResult) result = NULL;
+	GPtrArray *out;
+
+	g_return_val_if_fail(LAUNCH_IS_LIBRARY(self), NULL);
+
+	out = g_ptr_array_new_with_free_func((GDestroyNotify)launch_session_record_free);
+	result = launch_store_query(self->store, NULL,
+	                            "SELECT id, item_id, profile_id, started_at, ended_at, exit_status, scope, log_path"
+	                            " FROM sessions WHERE (? = '' OR item_id = ?) ORDER BY started_at DESC, id DESC"
+	                            " LIMIT ?",
+	                            LS_STR(item_id), LS_STR(item_id), LS_INT(limit > 0 ? (gint64)limit : -1), NULL);
+	while (result != NULL && orm_result_next(result))
+	{
+		OrmRow *row = orm_result_get_row(result);
+		LaunchSessionRecord *record = g_new0(LaunchSessionRecord, 1);
+
+		record->id = orm_row_get_integer(row, 0);
+		record->item_id = g_strdup(orm_row_get_string(row, 1));
+		record->profile_id = g_strdup(orm_row_get_string(row, 2));
+		record->started = orm_row_get_integer(row, 3);
+		record->ended = orm_row_get_integer(row, 4);
+		record->exit_status = (gint)orm_row_get_integer(row, 5);
+		record->scope = g_strdup(orm_row_get_string(row, 6));
+		record->log_path = g_strdup(orm_row_get_string(row, 7));
+		g_ptr_array_add(out, record);
+	}
+	return out;
+}

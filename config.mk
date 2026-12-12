@@ -136,22 +136,18 @@ TALLOW_SUET_LIB = $(TALLOW_OUT)/libtallow-suet-1.0.a
 #
 #   LUA=0|1      LuaJIT plugins (pkg-config luajit)
 #   SUET=0|1     Tallow plugins on the suet VM (libffi, girepository-2.0)
-#   FLATPAK=0|1  libflatpak for the flatpak provider (else .desktop exports)
 #   SECRET=0|1   libsecret for metadata API keys (else env / secrets.yaml)
 LUA_PKG_DEPS     = luajit
 LUA ?= $(shell pkg-config --exists $(LUA_PKG_DEPS) 2>/dev/null && echo 1 || echo 0)
 TALLOW_SUET_PKGS = libffi gmodule-2.0 girepository-2.0
 SUET ?= $(shell test -f $(TALLOW_DIR)/Makefile && pkg-config --exists $(TALLOW_SUET_PKGS) 2>/dev/null && echo 1 || echo 0)
-FLATPAK_PKG_DEPS = flatpak
-FLATPAK ?= $(shell pkg-config --exists $(FLATPAK_PKG_DEPS) 2>/dev/null && echo 1 || echo 0)
 SECRET_PKG_DEPS  = libsecret-1
 SECRET ?= $(shell pkg-config --exists $(SECRET_PKG_DEPS) 2>/dev/null && echo 1 || echo 0)
 
 OPT_PKG_DEPS = $(if $(filter 1,$(LUA)),$(LUA_PKG_DEPS)) $(if $(filter 1,$(SUET)),$(TALLOW_SUET_PKGS)) \
-               $(if $(filter 1,$(FLATPAK)),$(FLATPAK_PKG_DEPS)) $(if $(filter 1,$(SECRET)),$(SECRET_PKG_DEPS))
+               $(if $(filter 1,$(SECRET)),$(SECRET_PKG_DEPS))
 OPT_CFLAGS  := $(patsubst -I/%,-isystem /%,$(shell pkg-config --cflags $(OPT_PKG_DEPS) 2>/dev/null)) \
                $(if $(filter 1,$(LUA)),-DLAUNCH_HAVE_LUA=1) \
-               $(if $(filter 1,$(FLATPAK)),-DLAUNCH_HAVE_FLATPAK=1) \
                $(if $(filter 1,$(SECRET)),-DLAUNCH_HAVE_SECRET=1)
 OPT_LIBS    := $(shell pkg-config --libs $(OPT_PKG_DEPS) 2>/dev/null)
 

@@ -97,11 +97,6 @@ launch_get_features_string(
 #endif
 	/* crispy is always vendored: config.c and crispy plugins */
 	g_string_append(features, " +crispy");
-#ifdef LAUNCH_HAVE_FLATPAK
-	g_string_append(features, " +libflatpak");
-#else
-	g_string_append(features, " -libflatpak");
-#endif
 #ifdef LAUNCH_HAVE_SECRET
 	g_string_append(features, " +libsecret");
 #else

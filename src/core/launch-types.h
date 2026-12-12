@@ -27,6 +27,9 @@ typedef struct _LaunchItem             LaunchItem;
 typedef struct _LaunchProfile          LaunchProfile;
 typedef struct _LaunchCollection       LaunchCollection;
 typedef struct _LaunchLibrary          LaunchLibrary;
+typedef struct _LaunchService          LaunchService;
+typedef struct _LaunchSession          LaunchSession;
+typedef struct _LaunchProvider         LaunchProvider;
 
 G_END_DECLS
 

@@ -16,6 +16,7 @@
 #include "model/launch-item.h"
 #include "model/launch-profile.h"
 #include "model/launch-records.h"
+#include "interfaces/launch-importer.h"
 
 G_BEGIN_DECLS
 
@@ -99,6 +100,44 @@ launch_library_search(
 	LaunchLibrary  *self,
 	const gchar    *text,
 	GError        **error
+);
+
+gboolean
+launch_library_merge_scan(
+	LaunchLibrary  *self,
+	const gchar    *provider,
+	GPtrArray      *results,
+	guint          *added,
+	guint          *updated,
+	GError        **error
+);
+
+/* -- sessions -- */
+
+gint64
+launch_library_begin_session(
+	LaunchLibrary  *self,
+	const gchar    *item_id,
+	const gchar    *profile_id,
+	const gchar    *scope,
+	gint            pid,
+	const gchar    *log_path,
+	GError        **error
+);
+
+gboolean
+launch_library_end_session(
+	LaunchLibrary  *self,
+	gint64          session_id,
+	gint            exit_status,
+	GError        **error
+);
+
+GPtrArray *
+launch_library_list_sessions(
+	LaunchLibrary *self,
+	const gchar   *item_id,
+	guint          limit
 );
 
 /* -- tags -- */

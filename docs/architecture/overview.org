@@ -32,6 +32,9 @@ Every write has exactly one owner. Records (items, profiles, tags, notes, links,
 | =launch-config-schema.h= | the option schema, validation and the generated-file renderers |
 | =launch-item.h=, =launch-profile.h=, =launch-records.h= | the model: see [[file:../library/items-and-profiles.org][items and profiles]] |
 | =launch-library.h= | =LaunchLibrary=, the record write boundary: see [[file:../library/storage.org][storage]] |
+| =launch-service.h= | =LaunchService=, the operation layer: see [[file:launch-pipeline.org][the launch pipeline]] |
+| =launch-command.h=, =launch-session.h= | commands and sessions |
+| =launch-provider.h=, =launch-provider-registry.h=, =launch-builtin-providers.h=, =launch-importer.h= | providers: see [[file:../providers/index.org][providers]] |
 | =launch-frontend.h= | =LaunchFrontend=, see [[file:frontends.org][frontends]] |
 | =launch-frontend-registry.h= | =LaunchFrontendRegistry= and the selection rule |
 

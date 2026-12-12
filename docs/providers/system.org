@@ -1,0 +1,8 @@
+#+title: The system provider
+#+description: Installed applications from their desktop entries
+
+Scans the desktop entries GIO knows (=$XDG_DATA_HOME/applications=, each =$XDG_DATA_DIRS/applications=) that a menu would show: entries with =NoDisplay=true= or =Hidden=true= are skipped, and flatpak exports (=X-Flatpak= key or a path under =/flatpak/exports/=) are left to the [[file:flatpak.org][flatpak provider]] so nothing is listed twice.
+
+- Reference: the desktop id (=org.gnome.Nautilus.desktop=).
+- Title, description and icon come from =Name=, =Comment= and =Icon=; =Categories= containing =Game= makes the item a game.
+- The command is the entry's =Exec= line split per the Desktop Entry specification with field codes expanded for a launch without files (=launch_desktop_exec_to_argv()=: =%f %F %u %U= dropped, =%i= becomes =--icon ICON=, =%c= the name, =%k= the file, =%%= a percent sign); =Path= becomes the working directory.

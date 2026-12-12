@@ -1,0 +1,28 @@
+#+title: The launch pipeline
+#+description: How an item and a profile become a running, tracked process
+
+=launch_service_launch()= (=launch-service.h=) is the one way anything is launched: the GTK client, the CLI, the control socket, MCP tools, keymap commands and plugins all call it. =launch_service_build_command()= runs the same pipeline without spawning, for previews.
+
+* Steps
+Innermost first; each step wraps the command the previous one produced (a =LaunchCommand=, =launch-command.h=: an argument vector, environment changes and a working directory, never run through a shell).
+
+1. *Base command.* With a =via-item= in the profile: that item's command (built the same way, through its default profile) plus this item's file, either substituted for ={file}= in the via item's arguments or appended. Otherwise the profile's command line, if it has one. Otherwise the provider's =build_command()=. Via items may nest four deep.
+2. *Profile additions.* Extra arguments, =KEY=VALUE= environment entries, the working directory (=~/= expanded).
+3. *GPU.* =gpu: dgpu= sets =DRI_PRIME=1=, plus NVIDIA's PRIME offload variables when its driver is loaded.
+4. *Runner.* =wine:=, =proton:=, =umu:= runners arrive with the wine provider; until then a profile with a runner is refused (=LAUNCH_ERROR_NOT_SUPPORTED=).
+5. *Wrappers.* In list order, the first outermost: =gamemode= becomes =gamemoderun=, =gamescope ARGS= gets its =--=, anything else is a prefix command. See [[file:../launching/wrappers.org][wrappers]].
+6. *Sandbox.* =nonet=, =firejail=, =firejail-nonet=, =bwrap:ARGS=, =firejail:ARGS=.
+7. *Pre-launch.* =/bin/sh -c 'PRE; exec "$@"'= runs the profile's shell command in the same process, which then becomes the program, so it shares the session's scope and environment.
+8. *Identity.* =LAUNCH_ITEM_ID=, =LAUNCH_ITEM_TITLE= and =LAUNCH_PROFILE= are set for the program and its scripts.
+9. *Scope.* With a systemd user manager and =launch.systemd_scope=, =systemd-run --user --scope --collect --unit=librelaunch-SLUG-XXXXXXXX.scope --= so every process the program starts belongs to one unit (stop and kill reach all of them).
+
+* Running
+The command is spawned with =GSubprocess=; with =launch.capture_output= stdout and stderr go to a log file under =launch.log_dir= (default =$XDG_STATE_HOME/librelaunch/logs/=). The library records the session (=launch_library_begin_session()=: start time, profile, scope, pid, log; the item's last-played time and launch count) and the service follows the process; when it exits, the end time, exit status (128 + N for signal N) and duration are recorded (=launch_library_end_session()=, which adds to the item's playtime), =LaunchSession::exited= and =LaunchService::session-ended= fire, and the profile's post-exit shell command runs with =LAUNCH_EXIT_STATUS= set.
+
+Closing a window or disposing the service never kills a running game: sessions outlive their frontend.
+
+* Stopping
+=launch_service_stop()= sends SIGTERM to every process of the scope (=systemctl --user kill=) or to the process without systemd, and SIGKILL after =launch.kill_timeout= seconds if it is still running; =force= kills at once.
+
+* Scanning
+=launch_service_scan_async()= runs every enabled importer's =scan()= on a worker thread (importers read only files and their own state) and merges the results on the main context with =launch_library_merge_scan()=: new results become items, known ones are updated except for fields you edited, and items no longer found are kept. One provider failing does not stop the others; its failure is logged.

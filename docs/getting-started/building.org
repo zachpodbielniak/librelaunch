@@ -16,7 +16,6 @@ The library and both binaries need these =-devel= packages. On Immutablue / Hyac
 | =gtk4-devel libadwaita-devel= | the GTK frontend (=GTK=0= builds without) |
 | =luajit-devel= | Lua plugins (=LUA=0= builds without) |
 | =libffi-devel= | Tallow plugins on the suet VM (=SUET=0= builds without) |
-| =flatpak-devel= | optional: libflatpak for the flatpak provider |
 | =libsecret-devel= | optional: API keys for metadata sources in the keyring |
 
 Runtime tools used when present: =fzf= (=librelaunch pick=), =systemd-run= (session tracking), =gamescope=, =mangohud=, =gamemode=, =bwrap=, =firejail=, =unsquashfs= (=squashfs-tools=, AppImage icons), =wrestool= (=icoutils=, Windows exe icons), =xvfb-run= (=xorg-x11-server-Xvfb=, headless GUI tests).
@@ -45,7 +44,7 @@ git submodule update --init
 | =make help= | every target with its description |
 
 * Options
-=DEBUG=1= builds =-O0 -g3= into =build/debug/=; =ASAN=1= and =UBSAN=1= add sanitizers (GIR is skipped under sanitizers). Feature switches are auto-detected with pkg-config and can be forced off: =GTK=0=, =LUA=0=, =SUET=0=, =FLATPAK=0=, =SECRET=0=. =librelaunch --version= prints which features a binary carries.
+=DEBUG=1= builds =-O0 -g3= into =build/debug/=; =ASAN=1= and =UBSAN=1= add sanitizers (GIR is skipped under sanitizers). Feature switches are auto-detected with pkg-config and can be forced off: =GTK=0=, =LUA=0=, =SUET=0=, =SECRET=0=. =librelaunch --version= prints which features a binary carries.
 
 * What gets linked how
 The =librelaunch= binary is linked from static archives only: =librelaunch-1.0.a= plus every =deps/= archive inside one =--start-group= / =--end-group=, with =--export-dynamic= so a crispy =config.c= or crispy plugin resolves the librelaunch API from the binary itself. Copy =build/release/librelaunch= anywhere and it runs. =librelaunch-1.0.so= exists for GI, the tests and other programs; it carries the dependency archives privately (=--exclude-libs=). Link against it with =pkg-config --libs librelaunch-1.0= (which expands to =-lrelaunch-1.0=, i.e. =librelaunch-1.0.so=).

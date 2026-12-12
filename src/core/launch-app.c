@@ -21,6 +21,7 @@ struct _LaunchApp
 
 	LaunchConfig           *config;
 	LaunchLibrary          *library;
+	LaunchService          *service;
 	LaunchFrontendRegistry *frontends;
 };
 
@@ -34,6 +35,7 @@ launch_app_dispose(
 
 	self = LAUNCH_APP(object);
 	g_clear_object(&self->frontends);
+	g_clear_object(&self->service);
 	g_clear_object(&self->library);
 	g_clear_object(&self->config);
 	G_OBJECT_CLASS(launch_app_parent_class)->dispose(object);
@@ -107,8 +109,9 @@ launch_app_get_frontends(
  * @error: return location for a #GError
  *
  * Opens what every frontend needs: the library database at
- * `library.database` (or the default path).  Frontends call this once
- * before using the library; calling it again does nothing.
+ * `library.database` (or the default path) and the #LaunchService with
+ * the built-in providers.  Frontends call this once before using either;
+ * calling it again does nothing.
  *
  * Returns: %TRUE on success
  */
@@ -125,7 +128,25 @@ launch_app_startup(
 		return TRUE;
 	path = launch_config_expand_path(self->config->library.database);
 	self->library = launch_library_open(path, error);
-	return self->library != NULL;
+	if (self->library == NULL)
+		return FALSE;
+	self->service = launch_service_new(self->config, self->library);
+	return TRUE;
+}
+
+/**
+ * launch_app_get_service:
+ * @self: a #LaunchApp
+ *
+ * Returns: (transfer none) (nullable): the launch service, %NULL before
+ *   launch_app_startup()
+ */
+LaunchService *
+launch_app_get_service(
+	LaunchApp *self
+){
+	g_return_val_if_fail(LAUNCH_IS_APP(self), NULL);
+	return self->service;
 }
 
 /**
