@@ -1748,6 +1748,8 @@ on_config_changed(
 	self = user_data;
 	if (g_strcmp0(key, "ui.theme") == 0)
 		launch_gtk_style_apply_theme(config);
+	else if (g_strcmp0(key, "ui.font") == 0 || g_strcmp0(key, "ui.animations") == 0)
+		launch_gtk_style_apply_options(config);
 	else if (g_strcmp0(key, "ui.card_size") == 0)
 	{
 		self->card_size = config->ui.card_size;

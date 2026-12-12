@@ -368,6 +368,8 @@ launch_library_finalize(
 
 	self = LAUNCH_LIBRARY(object);
 	g_hash_table_unref(self->by_id);
+	g_hash_table_unref(self->aliases);
+	g_strfreev(self->default_wrappers);
 	g_ptr_array_unref(self->items);
 	G_OBJECT_CLASS(launch_library_parent_class)->finalize(object);
 }
@@ -442,7 +444,8 @@ launch_library_init(
 	LaunchLibrary *self
 ){
 	self->items = g_ptr_array_new_with_free_func(g_object_unref);
-	self->by_id = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);   /* owns its keys: refreshing an item replaces its id string */
+	self->by_id = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	self->aliases = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);   /* owns its keys: refreshing an item replaces its id string */
 	self->collections = g_list_store_new(LAUNCH_TYPE_COLLECTION);
 }
 
@@ -529,6 +532,37 @@ load_all_items(
 	return TRUE;
 }
 
+/* "provider\x1fref", the aliases key */
+static gchar *
+alias_key(
+	const gchar *provider,
+	const gchar *provider_ref
+){
+	return g_strconcat(provider, "\x1f", provider_ref, NULL);
+}
+
+/* the alias table into memory */
+static gboolean
+load_aliases(
+	LaunchLibrary  *self,
+	GError        **error
+){
+	g_autoptr(OrmResult) result = NULL;
+
+	result = launch_store_query(self->store, error, "SELECT provider, provider_ref, item_id FROM item_aliases", NULL);
+	if (result == NULL)
+		return FALSE;
+	g_hash_table_remove_all(self->aliases);
+	while (orm_result_next(result))
+	{
+		OrmRow *row = orm_result_get_row(result);
+
+		g_hash_table_replace(self->aliases, alias_key(orm_row_get_string(row, 0), orm_row_get_string(row, 1)),
+		                     g_strdup(orm_row_get_string(row, 2)));
+	}
+	return TRUE;
+}
+
 /**
  * launch_library_get_default_path:
  *
@@ -568,10 +602,26 @@ launch_library_open(
 	self->store = launch_store_open(path, error);
 	if (self->store == NULL)
 		return NULL;
-	if (!load_all_items(self, error) || !launch_library_load_collections(self, error))
+	if (!load_all_items(self, error) || !load_aliases(self, error) || !launch_library_load_collections(self, error))
 		return NULL;
 	self->data_version = launch_store_data_version(self->store);
 	return g_steal_pointer(&self);
+}
+
+/**
+ * launch_library_set_default_wrappers:
+ * @self: a #LaunchLibrary
+ * @wrappers: (nullable) (array zero-terminated=1): wrappers for the
+ *   default profile of items added from now on (`launch.default_wrappers`)
+ */
+void
+launch_library_set_default_wrappers(
+	LaunchLibrary        *self,
+	const gchar * const  *wrappers
+){
+	g_return_if_fail(LAUNCH_IS_LIBRARY(self));
+	g_strfreev(self->default_wrappers);
+	self->default_wrappers = wrappers != NULL && wrappers[0] != NULL ? g_strdupv((gchar **)wrappers) : NULL;
 }
 
 /**
@@ -605,7 +655,7 @@ launch_library_reload(
 ){
 	g_return_val_if_fail(LAUNCH_IS_LIBRARY(self), FALSE);
 
-	if (!load_all_items(self, error) || !launch_library_load_collections(self, error))
+	if (!load_all_items(self, error) || !load_aliases(self, error) || !launch_library_load_collections(self, error))
 		return FALSE;
 	self->data_version = launch_store_data_version(self->store);
 	g_signal_emit(self, launch_library_signals[LAUNCH_LIBRARY_SIGNAL_COLLECTIONS_CHANGED], 0);
@@ -682,8 +732,135 @@ launch_library_find_item(
 		    g_strcmp0(launch_item_get_provider_ref(item), provider_ref) == 0)
 			return item;
 	}
+	/* the same title from another provider, folded into an item */
+	{
+		g_autofree gchar *key = alias_key(provider, provider_ref);
+		const gchar *id = g_hash_table_lookup(self->aliases, key);
+
+		return id != NULL ? launch_library_get_item_by_id(self, id) : NULL;
+	}
+}
+/**
+ * launch_library_set_merge_duplicates:
+ * @self: a #LaunchLibrary
+ * @merge: fold the same title found by another provider into the item
+ *   already there (`library.merge_duplicates`)
+ */
+void
+launch_library_set_merge_duplicates(
+	LaunchLibrary *self,
+	gboolean       merge
+){
+	g_return_if_fail(LAUNCH_IS_LIBRARY(self));
+	self->merge_duplicates = merge;
+}
+
+/**
+ * launch_library_normalize_title:
+ * @title: a title
+ *
+ * "Half-Life 2: Episode One™" and "half life 2 episode one" are the same
+ * title: letters and digits only, case-folded.
+ *
+ * Returns: (transfer full): the comparable form
+ */
+gchar *
+launch_library_normalize_title(
+	const gchar *title
+){
+	g_autofree gchar *folded = g_utf8_casefold(title != NULL ? title : "", -1);
+	GString *out = g_string_new(NULL);
+	const gchar *p;
+
+	for (p = folded; *p != '\0'; p = g_utf8_next_char(p))
+	{
+		gunichar c = g_utf8_get_char(p);
+
+		if (g_unichar_isalnum(c))
+			g_string_append_unichar(out, c);
+	}
+	return g_string_free(out, FALSE);
+}
+
+/* whether @item already holds an alias from @provider */
+static gboolean
+has_alias_from(
+	LaunchLibrary *self,
+	LaunchItem    *item,
+	const gchar   *provider
+){
+	g_autofree gchar *prefix = g_strconcat(provider, "\x1f", NULL);
+	GHashTableIter iter;
+	gpointer key;
+	gpointer value;
+
+	g_hash_table_iter_init(&iter, self->aliases);
+	while (g_hash_table_iter_next(&iter, &key, &value))
+	{
+		if (g_strcmp0(value, launch_item_get_id(item)) == 0 && g_str_has_prefix(key, prefix))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* an item of another provider with the same title and kind */
+static LaunchItem *
+duplicate_of(
+	LaunchLibrary  *self,
+	const gchar    *provider,
+	const gchar    *title,
+	LaunchItemKind  kind
+){
+	g_autofree gchar *wanted = launch_library_normalize_title(title);
+	guint i;
+
+	if (*wanted == '\0')
+		return NULL;
+	for (i = 0; i < self->items->len; i++)
+	{
+		LaunchItem *item = g_ptr_array_index(self->items, i);
+		g_autofree gchar *have = NULL;
+
+		if (launch_item_get_kind(item) != kind || g_strcmp0(launch_item_get_provider(item), provider) == 0)
+			continue;
+		have = launch_library_normalize_title(launch_item_get_title(item));
+		if (g_strcmp0(have, wanted) == 0 && !has_alias_from(self, item, provider))
+			return item;
+	}
 	return NULL;
 }
+
+/* folds @provider's @provider_ref into @item: an alias, and a profile that
+ * launches through that provider */
+static gboolean
+fold_duplicate(
+	LaunchLibrary  *self,
+	LaunchItem     *item,
+	const gchar    *provider,
+	const gchar    *provider_ref,
+	GError        **error
+){
+	g_autoptr(LaunchProfile) profile = NULL;
+	g_autofree gchar *name = NULL;
+	g_autofree gchar *quoted_provider = g_shell_quote(provider);
+	g_autofree gchar *quoted_ref = g_shell_quote(provider_ref);
+	g_autofree gchar *data = NULL;
+
+	if (!launch_store_exec(self->store, error,
+	                       "INSERT OR REPLACE INTO item_aliases (provider, provider_ref, item_id) VALUES (?, ?, ?)",
+	                       LS_STR(provider), LS_STR(provider_ref), LS_STR(launch_item_get_id(item)), NULL))
+		return FALSE;
+	g_hash_table_replace(self->aliases, alias_key(provider, provider_ref), g_strdup(launch_item_get_id(item)));
+
+	/* "Steam" for steam: the profile names where this copy comes from */
+	name = g_strdup(provider);
+	name[0] = g_ascii_toupper(name[0]);
+	data = g_strdup_printf("provider=%s ref=%s", quoted_provider, quoted_ref);
+	profile = launch_profile_new(name);
+	launch_profile_set_provider_data(profile, data);
+	return launch_library_save_profile(self, launch_item_get_id(item), profile, error);
+}
+
 
 /**
  * launch_library_lookup:
@@ -816,7 +993,12 @@ launch_library_add_item(
 	fields = launch_item_take_edited(item);
 	fields_text = g_strjoinv(",", fields);
 	if (profile == NULL)
+	{
 		profile = fallback = launch_profile_new("Default");
+		/* launch.default_wrappers: every new item starts with them */
+		if (self->default_wrappers != NULL)
+			launch_profile_set_wrappers(fallback, (const gchar * const *)self->default_wrappers);
+	}
 
 	if (!launch_store_begin(self->store, error))
 		return FALSE;
@@ -1381,6 +1563,33 @@ launch_library_merge_scan(
 		    *result->title == '\0')
 			continue;
 		item = launch_library_find_item(self, provider, result->provider_ref);
+		if (item != NULL && g_strcmp0(launch_item_get_provider(item), provider) != 0)
+		{
+			/* folded into another provider's item: that one's fields win;
+			 * only artwork it lacks is taken */
+			g_autoptr(LaunchArtwork) cover = launch_library_get_artwork(self, launch_item_get_id(item),
+			                                                            LAUNCH_ARTWORK_COVER);
+			g_autoptr(LaunchArtwork) hero = launch_library_get_artwork(self, launch_item_get_id(item),
+			                                                           LAUNCH_ARTWORK_HERO);
+
+			if (result->cover != NULL && cover == NULL)
+				launch_library_set_artwork(self, launch_item_get_id(item), LAUNCH_ARTWORK_COVER, result->cover, NULL,
+				                           provider, NULL);
+			if (result->hero != NULL && hero == NULL)
+				launch_library_set_artwork(self, launch_item_get_id(item), LAUNCH_ARTWORK_HERO, result->hero, NULL,
+				                           provider, NULL);
+			continue;
+		}
+		if (item == NULL && self->merge_duplicates &&
+		    (item = duplicate_of(self, provider, result->title, result->kind)) != NULL)
+		{
+			if (!fold_duplicate(self, item, provider, result->provider_ref, &local))
+				g_warning("scan %s: cannot merge %s into \"%s\": %s", provider, result->provider_ref,
+				          launch_item_get_title(item), local->message);
+			else
+				n_updated++;
+			continue;
+		}
 		if (item != NULL)
 		{
 			if (launch_item_apply_scanned(item, result->title, result->kind, result->icon, result->description))

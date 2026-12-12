@@ -694,6 +694,198 @@ test_external_tracking(
 	g_object_unref(session);
 }
 
+/* -- duplicates ------------------------------------------------------------ */
+
+/* "DOOM" from Steam and from Lutris is one item with a Lutris profile */
+static void
+test_merge_duplicates(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *root = in_dir(f, "steam");
+	g_autofree gchar *vdf_path = g_build_filename(root, "steamapps", "libraryfolders.vdf", NULL);
+	g_autofree gchar *folders = NULL;
+	g_autofree gchar *db_path = in_dir(f, "lutris/pga.db");
+	g_autofree gchar *line = NULL;
+	g_autofree gchar *steam_line = NULL;
+	g_autofree gchar *normalized = NULL;
+	g_autoptr(LaunchProfile) lutris = NULL;
+	g_autoptr(GListModel) profiles = NULL;
+	LaunchItem *doom;
+	sqlite3 *db;
+
+	(void)data;
+	normalized = launch_library_normalize_title("DOOM: Eternal™ (2020)");
+	g_assert_cmpstr(normalized, ==, "doometernal2020");
+
+	folders = g_strdup_printf("\"libraryfolders\"\n{\n\t\"0\"\n\t{\n\t\t\"path\"\t\t\"%s\"\n\t}\n}\n", root);
+	write_file(vdf_path, folders, FALSE);
+	write_manifest(root, "2280", "DOOM", "4");
+	g_assert_true(launch_config_set_string(f->config, "providers.steam.root", root, &error));
+	{
+		g_autofree gchar *lutris_dir = in_dir(f, "lutris");
+
+		g_assert_cmpint(g_mkdir_with_parents(lutris_dir, 0700), ==, 0);
+	}
+	g_assert_cmpint(sqlite3_open(db_path, &db), ==, SQLITE_OK);
+	g_assert_cmpint(sqlite3_exec(db,
+	                             "CREATE TABLE games (id INTEGER PRIMARY KEY, name TEXT, sortname TEXT, slug TEXT, "
+	                             "runner TEXT, directory TEXT, installed INTEGER);"
+	                             "INSERT INTO games VALUES (7, 'Doom', 'doom', 'doom', 'wine', '/games/doom', 1);"
+	                             "INSERT INTO games VALUES (9, 'Quake', 'quake', 'quake', 'linux', '/q', 1);",
+	                             NULL, NULL, NULL), ==, SQLITE_OK);
+	sqlite3_close(db);
+	g_assert_true(launch_config_set_string(f->config, "providers.lutris.database", db_path, &error));
+	g_assert_no_error(error);
+	launch_library_set_merge_duplicates(f->library, TRUE);
+
+	g_assert_cmpuint(scan(f, LAUNCH_PROVIDER_STEAM), ==, 1);
+	/* Quake is new; Doom folds into the Steam item */
+	g_assert_cmpuint(scan(f, LAUNCH_PROVIDER_LUTRIS), ==, 1);
+	doom = find(f, LAUNCH_PROVIDER_STEAM, "2280");
+	g_assert_true(find(f, LAUNCH_PROVIDER_LUTRIS, "7") == doom);
+	g_assert_cmpstr(launch_item_get_provider(doom), ==, LAUNCH_PROVIDER_STEAM);
+
+	/* the Lutris copy is a profile that launches through Lutris */
+	lutris = launch_library_find_profile(f->library, launch_item_get_id(doom), "Lutris", &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(lutris);
+	{
+		g_autoptr(LaunchCommand) command = launch_service_build_command(f->service, doom, lutris, &error);
+
+		g_assert_no_error(error);
+		line = launch_command_to_string(command);
+	}
+	g_assert_cmpstr(line, ==, "lutris lutris:rungameid/7");
+	steam_line = command_line(f, doom);
+	g_assert_nonnull(strstr(steam_line, "2280"));
+	g_assert_null(strstr(steam_line, "lutris"));
+
+	/* a rescan folds into the same profile, never a second one */
+	g_assert_cmpuint(scan(f, LAUNCH_PROVIDER_LUTRIS), ==, 0);
+	profiles = launch_library_list_profiles(f->library, launch_item_get_id(doom));
+	g_assert_cmpuint(g_list_model_get_n_items(profiles), ==, 2);
+
+	/* the alias survives a reopen */
+	{
+		g_autofree gchar *path = in_dir(f, "library.db");
+		g_autoptr(LaunchLibrary) again = launch_library_open(path, &error);
+
+		g_assert_no_error(error);
+		g_assert_nonnull(launch_library_find_item(again, LAUNCH_PROVIDER_LUTRIS, "7"));
+	}
+}
+
+/* -- library.watch --------------------------------------------------------- */
+
+static void
+on_watch_item_added(
+	LaunchLibrary *library,
+	LaunchItem    *item,
+	gpointer       user_data
+){
+	Fixture *f = user_data;
+
+	(void)library;
+	(void)item;
+	g_main_loop_quit(f->loop);
+}
+
+static gboolean
+on_watch_timeout(
+	gpointer user_data
+){
+	g_main_loop_quit(user_data);
+	return G_SOURCE_REMOVE;
+}
+
+/* a ROM copied into a watched folder appears on its own */
+static void
+test_watch(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *roms = in_dir(f, "ROMs");
+	g_autofree gchar *first = in_dir(f, "ROMs/nes/Contra (USA).nes");
+	g_autofree gchar *second = in_dir(f, "ROMs/nes/Metroid (USA).nes");
+	g_autofree gchar *ref = NULL;
+	const gchar *rom_dirs[2];
+	guint timeout;
+
+	(void)data;
+	write_file(first, "rom", FALSE);
+	rom_dirs[0] = roms;
+	rom_dirs[1] = NULL;
+	g_assert_true(launch_config_set_string_list(f->config, "emulation.rom_dirs", rom_dirs, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(scan(f, LAUNCH_PROVIDER_EMULATOR), ==, 1);
+
+	launch_service_set_watching(f->service, TRUE);
+	g_assert_true(launch_service_get_watching(f->service));
+	g_signal_connect(f->library, "item-added", G_CALLBACK(on_watch_item_added), f);
+	write_file(second, "rom", FALSE);
+	timeout = g_timeout_add_seconds(20, on_watch_timeout, f->loop);
+	g_main_loop_run(f->loop);
+	g_source_remove(timeout);
+	g_signal_handlers_disconnect_by_data(f->library, f);
+
+	ref = g_strdup_printf("nes:%s", second);
+	g_assert_nonnull(launch_library_find_item(f->library, LAUNCH_PROVIDER_EMULATOR, ref));
+	launch_service_set_watching(f->service, FALSE);
+	g_assert_false(launch_service_get_watching(f->service));
+}
+
+/* -- desktop export -------------------------------------------------------- */
+
+static void
+test_desktop_export(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LaunchItem) item = NULL;
+	g_autoptr(GKeyFile) entry = g_key_file_new();
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *name = NULL;
+	g_autofree gchar *exec = NULL;
+	g_autofree gchar *icon = NULL;
+	g_autofree gchar *categories = NULL;
+
+	(void)data;
+	item = launch_item_new("Celeste", LAUNCH_ITEM_KIND_GAME, LAUNCH_PROVIDER_PATH, "/games/celeste/Celeste");
+	launch_item_set_icon(item, "celeste");
+	launch_item_set_description(item, "Climb the mountain.\nSecond line.");
+	g_assert_true(launch_service_add_item(f->service, item, &error));
+	g_assert_no_error(error);
+
+	path = launch_desktop_entry_export(f->library, item, &error);
+	g_assert_no_error(error);
+	g_assert_true(g_str_has_prefix(path, g_get_user_data_dir()));
+	g_assert_true(g_key_file_load_from_file(entry, path, G_KEY_FILE_NONE, &error));
+	name = g_key_file_get_string(entry, "Desktop Entry", "Name", NULL);
+	exec = g_key_file_get_string(entry, "Desktop Entry", "Exec", NULL);
+	icon = g_key_file_get_string(entry, "Desktop Entry", "Icon", NULL);
+	categories = g_key_file_get_string(entry, "Desktop Entry", "Categories", NULL);
+	g_assert_cmpstr(name, ==, "Celeste");
+	g_assert_nonnull(strstr(exec, launch_item_get_id(item)));
+	g_assert_true(g_str_has_suffix(exec, "--detach"));
+	g_assert_cmpstr(icon, ==, "celeste");
+	g_assert_cmpstr(categories, ==, "Game;");
+	{
+		g_autofree gchar *comment = g_key_file_get_string(entry, "Desktop Entry", "Comment", NULL);
+
+		g_assert_cmpstr(comment, ==, "Climb the mountain.");
+	}
+
+	g_assert_true(launch_desktop_entry_remove(launch_item_get_id(item), &error));
+	g_assert_false(g_file_test(path, G_FILE_TEST_EXISTS));
+	/* removing what is not there is fine */
+	g_assert_true(launch_desktop_entry_remove(launch_item_get_id(item), &error));
+	g_assert_no_error(error);
+}
+
 int
 main(
 	int    argc,
@@ -709,6 +901,9 @@ main(
 	ADD("/importers/runners", test_runners);
 	ADD("/importers/source", test_source);
 	ADD("/importers/external-tracking", test_external_tracking);
+	ADD("/importers/merge-duplicates", test_merge_duplicates);
+	ADD("/importers/watch", test_watch);
+	ADD("/importers/desktop-export", test_desktop_export);
 #undef ADD
 	return g_test_run();
 }

@@ -107,6 +107,21 @@ static const gchar migration_1_down[] =
 	"DROP TABLE metadata; DROP TABLE links; DROP TABLE notes; DROP TABLE collection_items;"
 	"DROP TABLE collections; DROP TABLE item_tags; DROP TABLE tags; DROP TABLE profiles; DROP TABLE items;";
 
+/*
+ * Migration 2: aliases.  One item can stand for the same title found by
+ * several providers (library.merge_duplicates): each other provider's
+ * reference points at the item.
+ */
+static const gchar migration_2_up[] =
+	"CREATE TABLE item_aliases ("
+	"  provider TEXT NOT NULL, provider_ref TEXT NOT NULL,"
+	"  item_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,"
+	"  PRIMARY KEY(provider, provider_ref));"
+	"CREATE INDEX item_aliases_item ON item_aliases(item_id);";
+
+static const gchar migration_2_down[] =
+	"DROP TABLE item_aliases;";
+
 /* applies every pending migration */
 static gboolean
 migrate(
@@ -122,6 +137,7 @@ migrate(
 	guint i;
 
 	migrations[0] = orm_migration_new(1, "initial library schema", migration_1_up, migration_1_down);
+	migrations[1] = orm_migration_new(2, "item aliases (merged duplicates)", migration_2_up, migration_2_down);
 
 	cause = NULL;
 	migrator = orm_migrator_new(self->connection, (OrmMigration * const *)migrations, G_N_ELEMENTS(migrations),

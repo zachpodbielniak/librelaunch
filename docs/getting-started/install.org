@@ -1,0 +1,69 @@
+#+title: Installing librelaunch
+#+description: What make install puts where, user installs, the Containerfile, uninstalling
+
+* Overview
+=make install= copies two binaries, the library (static and shared), its headers and pkg-config file, the GIR and typelib when they were built, the data files (themes, example plugins, Tallow's std library), the man page, the systemd user unit, and the desktop file with its icon. Build first (see [[file:building.org][Building]]); =install= depends on =all=, so a plain =make install= also builds.
+
+* Where things go
+All paths derive from =PREFIX= (default =/usr/local=); each can be overridden on the command line. =DESTDIR= is prepended for staged installs (packaging, an image build).
+
+| What | Variable | Default |
+|------+----------+---------|
+| =librelaunch=, =librelaunchctl= | =BINDIR= | =$(PREFIX)/bin= |
+| =librelaunch-1.0.a=, =librelaunch-1.0.so*= | =LIBDIR= | =$(PREFIX)/lib64= |
+| =librelaunch-1.0.pc= | =PKGCONFIGDIR= | =$(LIBDIR)/pkgconfig= |
+| headers | =INCLUDEDIR= | =$(PREFIX)/include/librelaunch-1.0= |
+| themes, example plugins, Tallow std | =DATADIR= | =$(PREFIX)/share/librelaunch= |
+| =org.librelaunch.Launcher.desktop= | =DATADIR= | =$(PREFIX)/share/applications= |
+| icon (SVG) | =DATADIR= | =$(PREFIX)/share/icons/hicolor/scalable/apps= |
+| =librelaunchctl.1= | =MANDIR= | =$(PREFIX)/share/man/man1= |
+| =librelaunch.service= (user unit) | =SYSTEMD_USER_DIR= | =$(PREFIX)/lib/systemd/user= |
+| =Launch-1.0.gir= / =.typelib= | =GIRDIR= / =TYPELIBDIR= | =$(DATADIR)/gir-1.0=, =$(LIBDIR)/girepository-1.0= |
+
+The =librelaunch= binary links librelaunch statically: it runs without the shared library being on the loader path. The shared library is for GObject introspection consumers and other programs.
+
+* A user install (no root)
+On an immutable host (Immutablue, Hyacinth Macaw, Silverblue) =/usr= is read-only and =/usr/local= is a symlink into =/var=; a per-user prefix is the least surprising place:
+
+#+begin_src bash
+make PREFIX="$HOME/.local" SYSTEMD_USER_DIR="$HOME/.config/systemd/user" install
+systemctl --user daemon-reload
+#+end_src
+
+=$HOME/.local/bin= must be on =$PATH= for desktop entries exported with =librelaunch desktop= to find the binary (they record the full path they found when written, so this only matters at export time).
+
+* In an image build
+For a system-wide install baked into an image, stage it and copy the tree:
+
+#+begin_src bash
+make PREFIX=/usr LIBDIR=/usr/lib64 SYSTEMD_USER_DIR=/usr/lib/systemd/user DESTDIR="$PWD/stage" install
+#+end_src
+
+The build dependencies are listed in [[file:building.org][Building]]; the runtime tools librelaunch drives (all optional) are =fzf systemd gamescope mangohud gamemode bubblewrap firejail icoutils squashfs-tools=.
+
+* The Containerfile
+=Containerfile= at the top of the tree is a Fedora image with every build dependency, for CI and for building somewhere other than the host. It runs the whole release gate:
+
+#+begin_src bash
+podman build -t librelaunch-ci -f Containerfile .
+podman run --rm -v "$PWD":/src:Z librelaunch-ci
+#+end_src
+
+It is never needed for a normal build.
+
+* The daemon as a user service
+#+begin_src bash
+systemctl --user enable --now librelaunch.service
+#+end_src
+
+The unit runs =librelaunch --daemon=: the library watch (=library.watch=), session tracking and the control socket stay up without a window. See [[file:../clients/daemon.org][the daemon]].
+
+* Uninstalling
+=make uninstall= with the same variables removes what =install= wrote. The library database, config, cache and exported desktop entries under your home directory are left alone:
+
+| Kept | Where |
+|------+-------|
+| config, =config.c=, =secrets.yaml=, user themes and plugins | =$XDG_CONFIG_HOME/librelaunch= |
+| the library database, Wine prefixes | =$XDG_DATA_HOME/librelaunch= |
+| exported desktop entries | =$XDG_DATA_HOME/applications/librelaunch-*.desktop= |
+| artwork, icon and build caches | =$XDG_CACHE_HOME/librelaunch= |

@@ -26,6 +26,9 @@ Migrations are applied by orm-glib's migrator when the database opens and are ch
 
 Enum values are stored as their nicks (=game=, =playing=, =cover=), which are part of the on-disk format and never change.
 
+** Migration 2: aliases
+=item_aliases (provider, provider_ref, item_id)= with the primary key =(provider, provider_ref)= and an index on =item_id= (deleting the item deletes its aliases). It records which other providers' references were folded into an item by =library.merge_duplicates=; see [[file:items-and-profiles.org][merged duplicates]]. Opening an older database applies it automatically.
+
 * Export and import
 =launch_library_export()= renders the whole library (items, tags, profiles, notes, links, metadata, collections and manual memberships; not session history or artwork files) as one YAML document with =format: librelaunch-library=. =launch_library_import()= merges such a document by (provider, reference): fields you had edited become user fields again, profiles match by name, notes and links are added when not present, "via" items are remapped to the new ids, collections match by name. It never deletes, and importing the same document twice changes nothing the second time. The CLI's =export= and =import= verbs wrap them.
 

@@ -24,7 +24,7 @@ Each query starts with one of these source commands. Their column names are part
 | =launch_count= | int | |
 
 ** =sessions=
-=id=, =item_id=, =title=, =profile_id=, =started=, =ended= (null while running), =duration= (seconds; null while running), =exit_status=.
+=id=, =item_id=, =title=, =profile_id=, =started=, =ended= (null while running), =duration= (seconds; null while running), =exit_status=, =scope= (the systemd unit, when one was used), =log= (the output file).
 
 ** =tags=
 =name=, =items= (how many items carry it).

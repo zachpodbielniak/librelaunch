@@ -354,11 +354,32 @@ steam_scan(
 	return results;
 }
 
+/* every library's steamapps folder: Steam writes an appmanifest per install */
+static gchar **
+steam_watch_paths(
+	LaunchImporter *importer
+){
+	g_autofree gchar *root = launch_steam_get_root(launch_provider_get_config(LAUNCH_PROVIDER(importer)));
+	g_auto(GStrv) libraries = NULL;
+	GPtrArray *paths = g_ptr_array_new();
+	guint i;
+
+	if (root != NULL)
+	{
+		libraries = launch_steam_list_libraries(root);
+		for (i = 0; libraries[i] != NULL; i++)
+			g_ptr_array_add(paths, g_build_filename(libraries[i], "steamapps", NULL));
+	}
+	g_ptr_array_add(paths, NULL);
+	return (gchar **)g_ptr_array_free(paths, FALSE);
+}
+
 static void
 launch_steam_provider_importer_init(
 	LaunchImporterInterface *iface
 ){
 	iface->scan = steam_scan;
+	iface->get_watch_paths = steam_watch_paths;
 }
 
 static void

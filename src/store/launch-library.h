@@ -389,6 +389,23 @@ launch_library_list_collection_items(
 	GError        **error
 );
 
+void
+launch_library_set_default_wrappers(
+	LaunchLibrary        *self,
+	const gchar * const  *wrappers
+);
+
+void
+launch_library_set_merge_duplicates(
+	LaunchLibrary *self,
+	gboolean       merge
+);
+
+gchar *
+launch_library_normalize_title(
+	const gchar *title
+);
+
 G_END_DECLS
 
 #endif /* LAUNCH_LIBRARY_H */

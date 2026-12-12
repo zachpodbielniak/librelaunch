@@ -16,6 +16,18 @@ The first process to bind =$XDG_RUNTIME_DIR/librelaunch/control.sock= is primary
 
 With =control.enabled: false= nobody serves a socket: every process works alone (the GTK client and the CLI track their own launches), =--daemon= refuses to start, and =librelaunchctl= finds no instance.
 
+* Watching the library
+Only the primary instance watches (=library.watch=, on by default): =launch_service_set_watching()= asks every enabled importer for its paths (=launch_importer_get_watch_paths()=, an optional =LaunchImporter= method) and puts a =GFileMonitor= on each:
+
+| Provider | Watched |
+|----------+---------|
+| =appimage= | each of =providers.appimage.dirs= |
+| =emulator= | each ROM directory and its system folders |
+| =steam= | every library's =steamapps= (Steam writes an =appmanifest_*.acf= per install) |
+| =lutris= | =pga.db= |
+
+A change restarts that provider's three-second settle timer; when it fires, the provider alone is rescanned (=launch_service_scan_async()=), so a ROM set being copied in causes one scan, not hundreds. Toggling the option at run time (the settings dialog, =config.set=) starts or stops the watches; calling =launch_service_set_watching()= again rebuilds them, for instance after adding a ROM directory. A directory created after the watch started is seen at the next rebuild or restart. CLI processes never watch.
+
 * Why one tracker
 A session (pid, systemd scope, start, exit status, playtime) is recorded by the process that launched it, which must stay alive until it exits. Handing launches to the primary means one long-lived process watches every game, so =librelaunchctl sessions= and the GTK sessions bar see them all, and stop works from anywhere. A CLI =launch= still waits until the program exits (now by following the primary's =session= events), so scripts keep working the same.
 

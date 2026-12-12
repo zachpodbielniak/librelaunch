@@ -18,6 +18,8 @@ static GtkCssProvider *structure_provider;
 static GtkCssProvider *palette_provider;
 static GtkCssProvider *accent_provider;
 static GtkCssProvider *user_provider;
+static GtkCssProvider *font_provider;
+static gboolean        desktop_animations = TRUE;
 
 static const gchar structure_css[] =
 	/* the library grid: cards lift and glow under the pointer */
@@ -125,7 +127,48 @@ launch_gtk_style_init(
 		gtk_css_provider_load_from_path(user_provider, user_css);
 	gtk_style_context_add_provider_for_display(display, GTK_STYLE_PROVIDER(user_provider),
 	                                           GTK_STYLE_PROVIDER_PRIORITY_USER);
+	font_provider = gtk_css_provider_new();
+	gtk_style_context_add_provider_for_display(display, GTK_STYLE_PROVIDER(font_provider),
+	                                           GTK_STYLE_PROVIDER_PRIORITY_APPLICATION + 3);
+	/* the desktop's own choice: ui.animations can only turn motion off */
+	g_object_get(gtk_settings_get_for_display(display), "gtk-enable-animations", &desktop_animations, NULL);
 	launch_gtk_style_apply_theme(config);
+	launch_gtk_style_apply_options(config);
+}
+
+/**
+ * launch_gtk_style_apply_options:
+ * @config: the configuration
+ *
+ * Applies `ui.font` (a font family for the whole interface; empty follows
+ * the desktop) and `ui.animations` (off turns GTK's animations and the
+ * cards' hover lifts off; on follows the desktop's setting).
+ */
+void
+launch_gtk_style_apply_options(
+	LaunchConfig *config
+){
+	GdkDisplay *display = gdk_display_get_default();
+	g_autofree gchar *css = NULL;
+
+	if (display == NULL || font_provider == NULL)
+		return;
+	if (config->ui.font != NULL && *config->ui.font != '\0')
+	{
+		g_autofree gchar *family = g_strescape(config->ui.font, NULL);
+
+		css = g_strdup_printf("window, popover, dialog { font-family: \"%s\"; }\n", family);
+	}
+	if (!config->ui.animations)
+	{
+		gchar *with = g_strconcat(css != NULL ? css : "", "* { transition: none; animation: none; }\n", NULL);
+
+		g_free(css);
+		css = with;
+	}
+	gtk_css_provider_load_from_string(font_provider, css != NULL ? css : "");
+	g_object_set(gtk_settings_get_for_display(display), "gtk-enable-animations",
+	             config->ui.animations && desktop_animations, NULL);
 }
 
 /**

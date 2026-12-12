@@ -524,11 +524,42 @@ emulator_scan(
 	return results;
 }
 
+/* each ROM directory and its system folders (a new folder or a new ROM) */
+static gchar **
+emulator_watch_paths(
+	LaunchImporter *importer
+){
+	LaunchConfig *config = launch_provider_get_config(LAUNCH_PROVIDER(importer));
+	GPtrArray *paths = g_ptr_array_new();
+	guint i;
+
+	for (i = 0; config->emulation.rom_dirs != NULL && config->emulation.rom_dirs[i] != NULL; i++)
+	{
+		g_autofree gchar *root = launch_config_expand_path(config->emulation.rom_dirs[i]);
+		g_autoptr(GDir) dir = g_dir_open(root, 0, NULL);
+		const gchar *name;
+
+		while (dir != NULL && (name = g_dir_read_name(dir)) != NULL)
+		{
+			gchar *sub = g_build_filename(root, name, NULL);
+
+			if (g_file_test(sub, G_FILE_TEST_IS_DIR))
+				g_ptr_array_add(paths, sub);
+			else
+				g_free(sub);
+		}
+		g_ptr_array_add(paths, g_steal_pointer(&root));
+	}
+	g_ptr_array_add(paths, NULL);
+	return (gchar **)g_ptr_array_free(paths, FALSE);
+}
+
 static void
 launch_emulator_provider_importer_init(
 	LaunchImporterInterface *iface
 ){
 	iface->scan = emulator_scan;
+	iface->get_watch_paths = emulator_watch_paths;
 }
 
 static void

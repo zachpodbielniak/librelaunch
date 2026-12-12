@@ -75,6 +75,8 @@ G_DECLARE_INTERFACE(LaunchImporter, launch_importer, LAUNCH, IMPORTER, GObject)
  * @scan: finds the provider's items; runs on a worker thread, so it must
  *   only read its own state and the filesystem (never the library or
  *   any GTK object); returns a #GPtrArray of #LaunchScanResult; required
+ * @get_watch_paths: the files and directories whose changes mean new or
+ *   gone items (`library.watch`); optional, defaults to none
  *
  * Implemented by providers that discover items themselves: desktop
  * entries, flatpaks, AppImage folders, Steam and Lutris libraries, ROM
@@ -86,9 +88,10 @@ struct _LaunchImporterInterface
 	GTypeInterface parent_iface;
 
 	GPtrArray *(*scan)(LaunchImporter *self, GCancellable *cancellable, GError **error);
+	gchar    **(*get_watch_paths)(LaunchImporter *self);
 
 	/*< private >*/
-	gpointer padding[8];
+	gpointer padding[7];
 };
 
 GPtrArray *
@@ -96,6 +99,11 @@ launch_importer_scan(
 	LaunchImporter  *self,
 	GCancellable    *cancellable,
 	GError         **error
+);
+
+gchar **
+launch_importer_get_watch_paths(
+	LaunchImporter *self
 );
 
 G_END_DECLS

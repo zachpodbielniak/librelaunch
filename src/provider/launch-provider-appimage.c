@@ -496,11 +496,27 @@ appimage_scan(
 	return results;
 }
 
+/* the AppImage directories */
+static gchar **
+appimage_watch_paths(
+	LaunchImporter *importer
+){
+	LaunchConfig *config = launch_provider_get_config(LAUNCH_PROVIDER(importer));
+	GPtrArray *paths = g_ptr_array_new();
+	guint i;
+
+	for (i = 0; config->providers.appimage_dirs != NULL && config->providers.appimage_dirs[i] != NULL; i++)
+		g_ptr_array_add(paths, launch_config_expand_path(config->providers.appimage_dirs[i]));
+	g_ptr_array_add(paths, NULL);
+	return (gchar **)g_ptr_array_free(paths, FALSE);
+}
+
 static void
 launch_appimage_provider_importer_init(
 	LaunchImporterInterface *iface
 ){
 	iface->scan = appimage_scan;
+	iface->get_watch_paths = appimage_watch_paths;
 }
 
 static void

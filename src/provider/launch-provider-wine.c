@@ -9,7 +9,27 @@
  * (see launch-runner.c), with the item's own prefix.
  */
 
+#include <string.h>
+#include <glib/gstdio.h>
+
 #include "librelaunch.h"
+
+/* removes a scratch directory of plain files */
+static void
+remove_tree(
+	const gchar *dir
+){
+	g_autoptr(GDir) handle = g_dir_open(dir, 0, NULL);
+	const gchar *name;
+
+	while (handle != NULL && (name = g_dir_read_name(handle)) != NULL)
+	{
+		g_autofree gchar *path = g_build_filename(dir, name, NULL);
+
+		g_unlink(path);
+	}
+	g_rmdir(dir);
+}
 
 #define LAUNCH_TYPE_WINE_PROVIDER (launch_wine_provider_get_type ())
 G_DECLARE_FINAL_TYPE(LaunchWineProvider, launch_wine_provider, LAUNCH, WINE_PROVIDER, LaunchProvider)
@@ -65,6 +85,122 @@ wine_build_command(
 	return g_steal_pointer(&command);
 }
 
+/*
+ * The program's own icon: wrestool (icoutils) extracts the icon groups of
+ * the .exe, icotool the images, and the largest becomes
+ * $XDG_CACHE_HOME/librelaunch/icons/HASH.png (keyed by path, size and
+ * modification time).  Without icoutils there is no icon.
+ */
+static gchar *
+wine_resolve_icon(
+	LaunchProvider *self,
+	LaunchItem     *item
+){
+	g_autofree gchar *exe = NULL;
+	g_autofree gchar *wrestool = g_find_program_in_path("wrestool");
+	g_autofree gchar *icotool = g_find_program_in_path("icotool");
+	g_autofree gchar *cache_dir = NULL;
+	g_autofree gchar *key = NULL;
+	g_autofree gchar *hash = NULL;
+	g_autofree gchar *file = NULL;
+	g_autofree gchar *target = NULL;
+	g_autofree gchar *work = NULL;
+	g_autofree gchar *best = NULL;
+	g_autoptr(GFile) exe_file = NULL;
+	g_autoptr(GFileInfo) info = NULL;
+	g_autoptr(GDir) dir = NULL;
+	const gchar *name;
+	gint best_size;
+
+	(void)self;
+	exe = launch_config_expand_path(launch_item_get_provider_ref(item));
+	if (wrestool == NULL || icotool == NULL || !g_file_test(exe, G_FILE_TEST_IS_REGULAR))
+		return NULL;
+	exe_file = g_file_new_for_path(exe);
+	info = g_file_query_info(exe_file, G_FILE_ATTRIBUTE_STANDARD_SIZE "," G_FILE_ATTRIBUTE_TIME_MODIFIED,
+	                         G_FILE_QUERY_INFO_NONE, NULL, NULL);
+	if (info == NULL)
+		return NULL;
+	key = g_strdup_printf("%s:%" G_GINT64_FORMAT ":%" G_GUINT64_FORMAT, exe, g_file_info_get_size(info),
+	                      g_file_info_get_attribute_uint64(info, G_FILE_ATTRIBUTE_TIME_MODIFIED));
+	hash = g_compute_checksum_for_string(G_CHECKSUM_SHA256, key, -1);
+	cache_dir = g_build_filename(g_get_user_cache_dir(), "librelaunch", "icons", NULL);
+	file = g_strdup_printf("%s.png", hash);
+	target = g_build_filename(cache_dir, file, NULL);
+	if (g_file_test(target, G_FILE_TEST_IS_REGULAR))
+		return g_steal_pointer(&target);
+
+	/* extract into a scratch directory, then keep the largest image */
+	work = g_dir_make_tmp("librelaunch-icon-XXXXXX", NULL);
+	if (work == NULL)
+		return NULL;
+	{
+		const gchar *argv[8];
+
+		argv[0] = wrestool;
+		argv[1] = "-x";
+		argv[2] = "-t";
+		argv[3] = "14";
+		argv[4] = "-o";
+		argv[5] = work;
+		argv[6] = exe;
+		argv[7] = NULL;
+		g_spawn_sync(NULL, (gchar **)argv, NULL, G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL,
+		             NULL, NULL, NULL, NULL);
+	}
+	dir = g_dir_open(work, 0, NULL);
+	while (dir != NULL && (name = g_dir_read_name(dir)) != NULL)
+	{
+		g_autofree gchar *ico = NULL;
+		const gchar *argv[6];
+
+		if (!g_str_has_suffix(name, ".ico"))
+			continue;
+		ico = g_build_filename(work, name, NULL);
+		argv[0] = icotool;
+		argv[1] = "-x";
+		argv[2] = "-o";
+		argv[3] = work;
+		argv[4] = ico;
+		argv[5] = NULL;
+		g_spawn_sync(NULL, (gchar **)argv, NULL, G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL,
+		             NULL, NULL, NULL, NULL);
+	}
+	g_clear_pointer(&dir, g_dir_close);
+	dir = g_dir_open(work, 0, NULL);
+	best_size = 0;
+	while (dir != NULL && (name = g_dir_read_name(dir)) != NULL)
+	{
+		/* icotool names them NAME_INDEX_WxHxDEPTH.png */
+		const gchar *x = strrchr(name, '_');
+		gint size;
+
+		if (!g_str_has_suffix(name, ".png") || x == NULL)
+			continue;
+		size = (gint)g_ascii_strtoll(x + 1, NULL, 10);
+		if (size > best_size)
+		{
+			best_size = size;
+			g_free(best);
+			best = g_build_filename(work, name, NULL);
+		}
+	}
+	if (best != NULL)
+	{
+		g_autofree gchar *data = NULL;
+		gsize length;
+
+		if (g_mkdir_with_parents(cache_dir, 0700) == 0 && g_file_get_contents(best, &data, &length, NULL) &&
+		    g_file_set_contents(target, data, (gssize)length, NULL))
+		{
+			remove_tree(work);
+			return g_steal_pointer(&target);
+		}
+	}
+	remove_tree(work);
+	return NULL;
+}
+
 static void
 launch_wine_provider_class_init(
 	LaunchWineProviderClass *klass
@@ -74,6 +210,7 @@ launch_wine_provider_class_init(
 	provider_class->get_id = wine_get_id;
 	provider_class->get_name = wine_get_name;
 	provider_class->build_command = wine_build_command;
+	provider_class->resolve_icon = wine_resolve_icon;
 }
 
 static void

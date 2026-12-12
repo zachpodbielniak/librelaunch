@@ -73,6 +73,11 @@ launch_gtk_style_apply_theme(
 );
 
 void
+launch_gtk_style_apply_options(
+	LaunchConfig *config
+);
+
+void
 launch_gtk_style_set_accent(
 	const gchar *color
 );

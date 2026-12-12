@@ -315,6 +315,8 @@ main(
 		g_printerr("librelaunch: %s\n", error->message);
 		return EXIT_FAILURE;
 	}
+	/* logging.level / logging.file for everything that follows */
+	launch_log_setup(config);
 
 	app = launch_app_new(config);
 	register_builtin_frontends(app);
