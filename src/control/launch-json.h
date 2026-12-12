@@ -61,6 +61,16 @@ launch_collection_to_json(
 	LaunchCollection *collection
 );
 
+JsonNode *
+launch_media_server_to_json(
+	const LaunchMediaServer *server
+);
+
+JsonNode *
+launch_media_entry_to_json(
+	const LaunchMediaEntry *entry
+);
+
 G_END_DECLS
 
 #endif /* LAUNCH_JSON_H */

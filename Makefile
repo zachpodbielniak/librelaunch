@@ -404,6 +404,7 @@ $(OUTDIR)/tests/test-tui: $(BIN_TARGET)
 $(OUTDIR)/tests/test-ctl: $(BIN_TARGET) $(CTL_TARGET)
 $(OUTDIR)/tests/test-control: $(BIN_TARGET)
 $(OUTDIR)/tests/test-media: $(OUTDIR)/tests/fake-mpv
+$(OUTDIR)/tests/test-media-clients: $(BIN_TARGET)
 
 # A stand-in for mpv speaking its JSON IPC (tests/helpers/fake-mpv.c).
 $(OUTDIR)/tests/fake-mpv: tests/helpers/fake-mpv.c $(BUILD_FLAGS_STAMP) | $(OBJ_DIRS_STAMP)

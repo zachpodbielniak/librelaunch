@@ -60,6 +60,17 @@ launch_control_forward_launch(
 	GError      **error
 );
 
+gboolean
+launch_control_forward_session(
+	const gchar  *path,
+	const gchar  *method,
+	JsonObject   *params,
+	gboolean      wait,
+	JsonObject  **session,
+	gint         *exit_status,
+	GError      **error
+);
+
 G_END_DECLS
 
 #endif /* LAUNCH_CONTROL_CLIENT_H */

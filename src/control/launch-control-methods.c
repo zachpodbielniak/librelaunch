@@ -1635,6 +1635,839 @@ m_plugins_run(
 	launch_control_invocation_return_value(inv, json_node_init_string(json_node_alloc(), output != NULL ? output : ""));
 }
 
+/* -- media servers ------------------------------------------------------------------- */
+
+#define MEDIA(server) (launch_app_get_media(APP(server)))
+
+/* an array of entries as JSON */
+static JsonNode *
+entries_to_array(
+	GPtrArray *entries
+){
+	JsonArray *array = json_array_new();
+	guint i;
+
+	for (i = 0; entries != NULL && i < entries->len; i++)
+		json_array_add_element(array, launch_media_entry_to_json(g_ptr_array_index(entries, i)));
+	return take_array(array);
+}
+
+/* the server named by the "server" parameter (id or name), or NULL after answering */
+static LaunchMediaServer *
+param_server(
+	LaunchControlServer     *server,
+	LaunchControlInvocation *inv
+){
+	const gchar *name = param_required(inv, "server");
+	LaunchMediaServer *found;
+
+	if (name == NULL)
+		return NULL;
+	found = launch_media_manager_find_server(MEDIA(server), name);
+	if (found == NULL)
+	{
+		g_autofree gchar *message = g_strdup_printf("no media server \"%s\"", name);
+
+		launch_control_invocation_return_error_literal(inv, LAUNCH_ERROR_NOT_FOUND, message);
+	}
+	return found;
+}
+
+/* media.backends: the kinds of server and how they sign in */
+static void
+m_media_backends(
+	LaunchControlServer     *server,
+	LaunchControlInvocation *inv,
+	gpointer                 user_data
+){
+	g_autoptr(GPtrArray) backends = launch_media_manager_list_backends(MEDIA(server));
+	JsonArray *array = json_array_new();
+	guint i;
+
+	(void)user_data;
+	for (i = 0; i < backends->len; i++)
+	{
+		LaunchMediaBackend *backend = g_ptr_array_index(backends, i);
+		LaunchMediaCapabilities caps = launch_media_backend_get_capabilities(backend);
+		g_autoptr(GFlagsClass) flags = g_type_class_ref(LAUNCH_TYPE_MEDIA_CAPABILITIES);
+		JsonObject *object = json_object_new();
+		JsonArray *can = json_array_new();
+		guint f;
+
+		json_object_set_string_member(object, "id", launch_media_backend_get_id(backend));
+		json_object_set_string_member(object, "name", launch_media_backend_get_name(backend));
+		for (f = 0; f < flags->n_values; f++)
+			if ((caps & flags->values[f].value) != 0)
+				json_array_add_string_element(can, flags->values[f].value_nick);
+		json_object_set_array_member(object, "capabilities", can);
+		json_array_add_object_element(array, object);
+	}
+	launch_control_invocation_return_value(inv, take_array(array));
+}
+
+/* media.servers {backend?}: the servers added (never their tokens) */
+static void
+m_media_servers(
+	LaunchControlServer     *server,
+	LaunchControlInvocation *inv,
+	gpointer                 user_data
+){
+	g_autoptr(GPtrArray) servers = NULL;
+	JsonArray *array = json_array_new();
+	guint i;
+
+	(void)user_data;
+	servers = launch_media_manager_list_servers(MEDIA(server),
+	                                            launch_control_invocation_get_string(inv, "backend", FALSE, NULL));
+	for (i = 0; i < servers->len; i++)
+		json_array_add_element(array, launch_media_server_to_json(g_ptr_array_index(servers, i)));
+	launch_control_invocation_return_value(inv, take_array(array));
+}
+
+/*
+ * A sign-in in progress: the server being added, the login, and once a
+ * PIN sign-in is done, the account's servers to choose from.  Kept on the
+ * control server between media.login_begin and media.login_poll.
+ */
+typedef struct
+{
+	LaunchMediaServer *server;
+	LaunchMediaLogin  *login;
+	gchar             *token;       /* the account token after a PIN sign-in */
+	GPtrArray         *discovered;  /* LaunchMediaDiscovered */
+	gboolean           sync;
+} MediaLogin;
+
+static void
+media_login_free(
+	gpointer data
+){
+	MediaLogin *state = data;
+
+	launch_media_server_free(state->server);
+	launch_media_login_free(state->login);
+	g_free(state->token);
+	g_clear_pointer(&state->discovered, g_ptr_array_unref);
+	g_free(state);
+}
+
+/* the control server's sign-ins, by id */
+static GHashTable *
+media_logins(
+	LaunchControlServer *server
+){
+	GHashTable *logins = g_object_get_data(G_OBJECT(server), "launch-media-logins");
+
+	if (logins == NULL)
+	{
+		logins = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, media_login_free);
+		g_object_set_data_full(G_OBJECT(server), "launch-media-logins", logins, (GDestroyNotify)g_hash_table_unref);
+	}
+	return logins;
+}
+
+/* the network part of a sign-in runs on a worker; the rest here */
+typedef struct
+{
+	LaunchControlServer     *server;   /* weak, through the invocation's lifetime */
+	LaunchControlInvocation *inv;
+	LaunchMediaManager      *media;
+	MediaLogin              *state;    /* owned until stored or freed */
+	gchar                   *login_id; /* for polls: the stored state's id */
+	gchar                   *choose;   /* login_choose: the server name or machine id */
+	LaunchMediaLoginStatus   status;
+	gchar                   *token;
+	gchar                   *info;
+	GError                  *error;
+} MediaJob;
+
+static void
+media_job_free(
+	MediaJob *job
+){
+	g_clear_object(&job->inv);
+	g_clear_object(&job->media);
+	if (job->state != NULL)
+		media_login_free(job->state);
+	g_free(job->login_id);
+	g_free(job->choose);
+	g_free(job->token);
+	g_free(job->info);
+	g_clear_error(&job->error);
+	g_free(job);
+}
+
+/* the method that runs the login_finish step and, for a PIN, discovery */
+static void
+media_finish_thread(
+	GTask        *task,
+	gpointer      source,
+	gpointer      task_data,
+	GCancellable *cancellable
+){
+	MediaJob *job = task_data;
+	MediaLogin *state = job->state;
+
+	(void)source;
+	job->status = launch_media_manager_login_finish(job->media, state->server, state->login, &job->token, cancellable,
+	                                                &job->error);
+	/* a PIN gives an account: list its servers */
+	if (job->status == LAUNCH_MEDIA_LOGIN_DONE && state->login->method == LAUNCH_MEDIA_LOGIN_PIN)
+	{
+		state->discovered = launch_media_manager_discover(job->media, state->server, job->token, cancellable,
+		                                                  &job->error);
+		if (state->discovered == NULL)
+			job->status = LAUNCH_MEDIA_LOGIN_FAILED;
+	}
+	g_task_return_boolean(task, TRUE);
+}
+
+/* adds the signed-in server and answers with it (syncing it in the background) */
+static void
+media_add_and_answer(
+	MediaJob    *job,
+	const gchar *token
+){
+	g_autoptr(GError) error = NULL;
+	LaunchMediaServer *server = job->state->server;
+
+	if (!launch_media_manager_add_server(job->media, server, token, &error))
+	{
+		launch_control_invocation_return_error(job->inv, error);
+		return;
+	}
+	if (job->state->sync)
+		launch_media_manager_sync_async(job->media, server->id, TRUE, NULL, NULL, NULL);
+	launch_control_invocation_return_value(job->inv, launch_media_server_to_json(server));
+}
+
+/* discovered servers as JSON (names, ids, owned; never tokens) */
+static JsonNode *
+discovered_to_array(
+	GPtrArray *discovered
+){
+	JsonArray *array = json_array_new();
+	guint i;
+
+	for (i = 0; discovered != NULL && i < discovered->len; i++)
+	{
+		LaunchMediaDiscovered *d = g_ptr_array_index(discovered, i);
+		JsonObject *object = json_object_new();
+
+		json_object_set_string_member(object, "name", d->name != NULL ? d->name : "");
+		json_object_set_string_member(object, "machine_id", d->machine_id != NULL ? d->machine_id : "");
+		json_object_set_boolean_member(object, "owned", d->owned);
+		json_array_add_object_element(array, object);
+	}
+	return take_array(array);
+}
+
+static void
+on_media_finished(
+	GObject      *source,
+	GAsyncResult *result,
+	gpointer      user_data
+){
+	MediaJob *job = g_task_get_task_data(G_TASK(result));
+	JsonObject *answer;
+
+	(void)source;
+	(void)user_data;
+	if (job->status == LAUNCH_MEDIA_LOGIN_FAILED)
+	{
+		/* a failed stored sign-in is over: the table frees it */
+		if (job->login_id != NULL)
+		{
+			job->state = NULL;
+			g_hash_table_remove(media_logins(job->server), job->login_id);
+		}
+		launch_control_invocation_return_error(job->inv, job->error);
+		return;
+	}
+	if (job->status == LAUNCH_MEDIA_LOGIN_PENDING)
+	{
+		answer = json_object_new();
+		json_object_set_string_member(answer, "status", "pending");
+		launch_control_invocation_return_value(job->inv, json_node_init_object(json_node_alloc(), answer));
+		json_object_unref(answer);
+		job->state = NULL; /* still stored */
+		return;
+	}
+	/* done: a PIN sign-in waits for media.login_choose; others are added */
+	if (job->state->login->method == LAUNCH_MEDIA_LOGIN_PIN)
+	{
+		job->state->token = g_steal_pointer(&job->token);
+		answer = json_object_new();
+		json_object_set_string_member(answer, "status", "choose");
+		json_object_set_member(answer, "servers", discovered_to_array(job->state->discovered));
+		launch_control_invocation_return_value(job->inv, json_node_init_object(json_node_alloc(), answer));
+		json_object_unref(answer);
+		job->state = NULL;
+		return;
+	}
+	if (job->login_id != NULL)
+	{
+		/* the stored state becomes the job's: added, then forgotten */
+		g_hash_table_steal(media_logins(job->server), job->login_id);
+	}
+	media_add_and_answer(job, job->token);
+}
+
+/* a job's state: a new sign-in, or the stored one named by "login" */
+static MediaJob *
+media_job_new(
+	LaunchControlServer     *server,
+	LaunchControlInvocation *inv
+){
+	MediaJob *job = g_new0(MediaJob, 1);
+
+	job->server = server;
+	job->inv = g_object_ref(inv);
+	job->media = g_object_ref(MEDIA(server));
+	return job;
+}
+
+/* a new server record from {backend, url, name, insecure, sync} */
+static MediaLogin *
+media_login_from_params(
+	LaunchControlServer     *server,
+	LaunchControlInvocation *inv,
+	LaunchMediaLoginMethod   method
+){
+	g_autoptr(GError) error = NULL;
+	const gchar *backend = param_required(inv, "backend");
+	MediaLogin *state;
+	LaunchMediaServer *record;
+
+	if (backend == NULL)
+		return NULL;
+	record = launch_media_manager_new_server(MEDIA(server), backend,
+	                                         launch_control_invocation_get_string(inv, "name", FALSE, NULL),
+	                                         launch_control_invocation_get_string(inv, "url", FALSE, NULL), &error);
+	if (record == NULL)
+	{
+		launch_control_invocation_return_error(inv, error);
+		return NULL;
+	}
+	record->verify_tls = !launch_control_invocation_get_bool(inv, "insecure", FALSE);
+	state = g_new0(MediaLogin, 1);
+	state->server = record;
+	state->login = launch_media_login_new(method, launch_control_invocation_get_string(inv, "user", FALSE, NULL),
+	                                      launch_control_invocation_get_string(inv, "secret", FALSE, NULL));
+	state->sync = launch_control_invocation_get_bool(inv, "sync", TRUE);
+	return state;
+}
+
+/* media.server_add {backend, url, name, method (password|token), user, secret, insecure, sync} */
+static void
+m_media_server_add(
+	LaunchControlServer     *server,
+	LaunchControlInvocation *inv,
+	gpointer                 user_data
+){
+	g_autoptr(GTask) task = NULL;
+	const gchar *method_text = launch_control_invocation_get_string(inv, "method", FALSE, NULL);
+	gint method = LAUNCH_MEDIA_LOGIN_TOKEN;
+	MediaJob *job;
+	MediaLogin *state;
+
+	(void)user_data;
+	if (method_text != NULL && !launch_enum_from_nick(LAUNCH_TYPE_MEDIA_LOGIN_METHOD, method_text, &method))
+	{
+		launch_control_invocation_return_error_literal(inv, LAUNCH_ERROR_INVALID, "method: password or token");
+		return;
+	}
+	if (method != LAUNCH_MEDIA_LOGIN_PASSWORD && method != LAUNCH_MEDIA_LOGIN_TOKEN)
+	{
+		launch_control_invocation_return_error_literal(inv, LAUNCH_ERROR_INVALID,
+		                                               "codes (quick-connect, pin) use media.login_begin");
+		return;
+	}
+	state = media_login_from_params(server, inv, (LaunchMediaLoginMethod)method);
+	if (state == NULL)
+		return;
+	job = media_job_new(server, inv);
+	job->state = state;
+	task = g_task_new(NULL, NULL, on_media_finished, NULL);
+	g_task_set_task_data(task, job, (GDestroyNotify)media_job_free);
+	g_task_run_in_thread(task, media_finish_thread);
+}
+
+static void
+media_begin_thread(
+	GTask        *task,
+	gpointer      source,
+	gpointer      task_data,
+	GCancellable *cancellable
+){
+	MediaJob *job = task_data;
+
+	(void)source;
+	job->status = launch_media_manager_login_begin(job->media, job->state->server, job->state->login, cancellable,
+	                                               &job->error) ? LAUNCH_MEDIA_LOGIN_PENDING : LAUNCH_MEDIA_LOGIN_FAILED;
+	g_task_return_boolean(task, TRUE);
+}
+
+static void
+on_media_begun(
+	GObject      *source,
+	GAsyncResult *result,
+	gpointer      user_data
+){
+	MediaJob *job = g_task_get_task_data(G_TASK(result));
+	g_autofree gchar *id = NULL;
+	JsonObject *answer;
+	LaunchMediaLogin *login;
+
+	(void)source;
+	(void)user_data;
+	if (job->status == LAUNCH_MEDIA_LOGIN_FAILED)
+	{
+		launch_control_invocation_return_error(job->inv, job->error);
+		return;
+	}
+	login = job->state->login;
+	id = g_uuid_string_random();
+	answer = json_object_new();
+	json_object_set_string_member(answer, "login", id);
+	json_object_set_string_member(answer, "code", login->code != NULL ? login->code : "");
+	json_object_set_string_member(answer, "link", login->link != NULL ? login->link : "");
+	json_object_set_int_member(answer, "interval", login->interval);
+	json_object_set_int_member(answer, "expires", login->expires);
+	g_hash_table_replace(media_logins(job->server), g_strdup(id), g_steal_pointer(&job->state));
+	launch_control_invocation_return_value(job->inv, json_node_init_object(json_node_alloc(), answer));
+	json_object_unref(answer);
+}
+
+/* media.login_begin {backend, url, name, method (quick-connect|pin), insecure, sync}:
+ * the code and link to show; poll with media.login_poll */
+static void
+m_media_login_begin(
+	LaunchControlServer     *server,
+	LaunchControlInvocation *inv,
+	gpointer                 user_data
+){
+	g_autoptr(GTask) task = NULL;
+	const gchar *method_text = param_required(inv, "method");
+	gint method;
+	MediaJob *job;
+	MediaLogin *state;
+
+	(void)user_data;
+	if (method_text == NULL)
+		return;
+	if (!launch_enum_from_nick(LAUNCH_TYPE_MEDIA_LOGIN_METHOD, method_text, &method) ||
+	    (method != LAUNCH_MEDIA_LOGIN_QUICK_CONNECT && method != LAUNCH_MEDIA_LOGIN_PIN))
+	{
+		launch_control_invocation_return_error_literal(inv, LAUNCH_ERROR_INVALID, "method: quick-connect or pin");
+		return;
+	}
+	state = media_login_from_params(server, inv, (LaunchMediaLoginMethod)method);
+	if (state == NULL)
+		return;
+	job = media_job_new(server, inv);
+	job->state = state;
+	task = g_task_new(NULL, NULL, on_media_begun, NULL);
+	g_task_set_task_data(task, job, (GDestroyNotify)media_job_free);
+	g_task_run_in_thread(task, media_begin_thread);
+}
+
+/* media.login_poll {login}: {status: pending} | the server added | {status: choose, servers} */
+static void
+m_media_login_poll(
+	LaunchControlServer     *server,
+	LaunchControlInvocation *inv,
+	gpointer                 user_data
+){
+	g_autoptr(GTask) task = NULL;
+	const gchar *id = param_required(inv, "login");
+	MediaLogin *state;
+	MediaJob *job;
+
+	(void)user_data;
+	if (id == NULL)
+		return;
+	state = g_hash_table_lookup(media_logins(server), id);
+	if (state == NULL || state->token != NULL)
+	{
+		launch_control_invocation_return_error_literal(inv, LAUNCH_ERROR_NOT_FOUND,
+		                                               state == NULL ? "no such sign-in (it ended or expired)"
+		                                                             : "signed in: choose a server (media.login_choose)");
+		return;
+	}
+	job = media_job_new(server, inv);
+	job->login_id = g_strdup(id);
+	/* the worker reads the stored state; it stays in the table meanwhile */
+	job->state = state;
+	task = g_task_new(NULL, NULL, on_media_finished, NULL);
+	g_task_set_task_data(task, job, (GDestroyNotify)media_job_free);
+	g_task_run_in_thread(task, media_finish_thread);
+}
+
+static void
+media_choose_thread(
+	GTask        *task,
+	gpointer      source,
+	gpointer      task_data,
+	GCancellable *cancellable
+){
+	MediaJob *job = task_data;
+	LaunchMediaDiscovered *chosen = NULL;
+	guint i;
+
+	(void)source;
+	for (i = 0; job->state->discovered != NULL && i < job->state->discovered->len; i++)
+	{
+		LaunchMediaDiscovered *d = g_ptr_array_index(job->state->discovered, i);
+
+		if (g_strcmp0(d->machine_id, job->choose) == 0 || g_ascii_strcasecmp(d->name != NULL ? d->name : "",
+		                                                                       job->choose) == 0)
+			chosen = d;
+	}
+	if (chosen == NULL)
+		g_set_error(&job->error, LAUNCH_ERROR, LAUNCH_ERROR_NOT_FOUND, "the account has no server \"%s\"", job->choose);
+	else if (launch_media_manager_choose_address(job->media, job->state->server, chosen, cancellable, &job->error))
+		job->token = g_strdup(chosen->token);
+	g_task_return_boolean(task, TRUE);
+}
+
+static void
+on_media_chosen(
+	GObject      *source,
+	GAsyncResult *result,
+	gpointer      user_data
+){
+	MediaJob *job = g_task_get_task_data(G_TASK(result));
+
+	(void)source;
+	(void)user_data;
+	/* the stored state is the job's now: added or not, the sign-in ends */
+	if (job->token == NULL)
+	{
+		launch_control_invocation_return_error(job->inv, job->error);
+		return;
+	}
+	media_add_and_answer(job, job->token);
+}
+
+/* media.login_choose {login, server}: adds the account's server (name or machine id) */
+static void
+m_media_login_choose(
+	LaunchControlServer     *server,
+	LaunchControlInvocation *inv,
+	gpointer                 user_data
+){
+	g_autoptr(GTask) task = NULL;
+	const gchar *id = param_required(inv, "login");
+	const gchar *choice;
+	MediaLogin *state;
+	MediaJob *job;
+
+	(void)user_data;
+	if (id == NULL || (choice = param_required(inv, "server")) == NULL)
+		return;
+	state = g_hash_table_lookup(media_logins(server), id);
+	if (state == NULL || state->token == NULL)
+	{
+		launch_control_invocation_return_error_literal(inv, LAUNCH_ERROR_NOT_FOUND,
+		                                               "no finished plex.tv sign-in with that id");
+		return;
+	}
+	job = media_job_new(server, inv);
+	job->choose = g_strdup(choice);
+	g_hash_table_steal(media_logins(server), id);
+	job->state = state;
+	task = g_task_new(NULL, NULL, on_media_chosen, NULL);
+	g_task_set_task_data(task, job, (GDestroyNotify)media_job_free);
+	g_task_run_in_thread(task, media_choose_thread);
+}
+
+/* media.server_remove {server}: the server, its items and its token */
+static void
+m_media_server_remove(
+	LaunchControlServer     *server,
+	LaunchControlInvocation *inv,
+	gpointer                 user_data
+){
+	g_autoptr(LaunchMediaServer) target = NULL;
+	g_autoptr(GError) error = NULL;
+	JsonObject *answer;
+	guint removed;
+
+	(void)user_data;
+	target = param_server(server, inv);
+	if (target == NULL)
+		return;
+	if (!launch_media_manager_remove_server(MEDIA(server), target->id, &removed, &error))
+	{
+		launch_control_invocation_return_error(inv, error);
+		return;
+	}
+	answer = json_object_new();
+	json_object_set_string_member(answer, "id", target->id);
+	json_object_set_int_member(answer, "removed_items", removed);
+	launch_control_invocation_return_value(inv, json_node_init_object(json_node_alloc(), answer));
+	json_object_unref(answer);
+}
+
+/* media.server_update {server, name, url, enabled, verify_tls} */
+static void
+m_media_server_update(
+	LaunchControlServer     *server,
+	LaunchControlInvocation *inv,
+	gpointer                 user_data
+){
+	g_autoptr(LaunchMediaServer) target = NULL;
+	g_autoptr(GError) error = NULL;
+	JsonObject *params = launch_control_invocation_get_params(inv);
+	const gchar *text;
+
+	(void)user_data;
+	target = param_server(server, inv);
+	if (target == NULL)
+		return;
+	if ((text = launch_control_invocation_get_string(inv, "name", FALSE, NULL)) != NULL)
+	{
+		g_free(target->name);
+		target->name = g_strdup(text);
+	}
+	if ((text = launch_control_invocation_get_string(inv, "url", FALSE, NULL)) != NULL)
+	{
+		if (!g_str_has_prefix(text, "http://") && !g_str_has_prefix(text, "https://"))
+		{
+			launch_control_invocation_return_error_literal(inv, LAUNCH_ERROR_INVALID, "url: an http(s) URL");
+			return;
+		}
+		g_free(target->url);
+		target->url = g_strdup(text);
+	}
+	if (json_object_has_member(params, "enabled"))
+		target->enabled = launch_control_invocation_get_bool(inv, "enabled", target->enabled);
+	if (json_object_has_member(params, "verify_tls"))
+		target->verify_tls = launch_control_invocation_get_bool(inv, "verify_tls", target->verify_tls);
+	if (!launch_media_manager_update_server(MEDIA(server), target, &error))
+	{
+		launch_control_invocation_return_error(inv, error);
+		return;
+	}
+	launch_control_invocation_return_value(inv, launch_media_server_to_json(target));
+}
+
+static void
+media_test_thread(
+	GTask        *task,
+	gpointer      source,
+	gpointer      task_data,
+	GCancellable *cancellable
+){
+	MediaJob *job = task_data;
+
+	(void)source;
+	job->info = launch_media_manager_test_server(job->media, job->choose, cancellable, &job->error);
+	g_task_return_boolean(task, TRUE);
+}
+
+static void
+on_media_tested(
+	GObject      *source,
+	GAsyncResult *result,
+	gpointer      user_data
+){
+	MediaJob *job = g_task_get_task_data(G_TASK(result));
+
+	(void)source;
+	(void)user_data;
+	if (job->info == NULL)
+		launch_control_invocation_return_error(job->inv, job->error);
+	else
+		launch_control_invocation_return_value(job->inv, json_node_init_string(json_node_alloc(), job->info));
+}
+
+/* media.server_test {server}: who the server says it is, with the stored token */
+static void
+m_media_server_test(
+	LaunchControlServer     *server,
+	LaunchControlInvocation *inv,
+	gpointer                 user_data
+){
+	g_autoptr(GTask) task = NULL;
+	g_autoptr(LaunchMediaServer) target = NULL;
+	MediaJob *job;
+
+	(void)user_data;
+	target = param_server(server, inv);
+	if (target == NULL)
+		return;
+	job = media_job_new(server, inv);
+	job->choose = g_strdup(target->id);
+	task = g_task_new(NULL, NULL, on_media_tested, NULL);
+	g_task_set_task_data(task, job, (GDestroyNotify)media_job_free);
+	g_task_run_in_thread(task, media_test_thread);
+}
+
+static void
+on_media_synced(
+	GObject      *source,
+	GAsyncResult *result,
+	gpointer      user_data
+){
+	g_autoptr(LaunchControlInvocation) inv = user_data;
+	g_autoptr(GError) error = NULL;
+	JsonObject *answer;
+	guint added;
+	guint updated;
+	guint removed;
+
+	if (!launch_media_manager_sync_finish(LAUNCH_MEDIA_MANAGER(source), result, &added, &updated, &removed, &error))
+	{
+		launch_control_invocation_return_error(inv, error);
+		return;
+	}
+	answer = json_object_new();
+	json_object_set_int_member(answer, "added", added);
+	json_object_set_int_member(answer, "updated", updated);
+	json_object_set_int_member(answer, "removed", removed);
+	launch_control_invocation_return_value(inv, json_node_init_object(json_node_alloc(), answer));
+	json_object_unref(answer);
+}
+
+/* media.sync {server?, full}: answers when merged */
+static void
+m_media_sync(
+	LaunchControlServer     *server,
+	LaunchControlInvocation *inv,
+	gpointer                 user_data
+){
+	(void)user_data;
+	launch_media_manager_sync_async(MEDIA(server), launch_control_invocation_get_string(inv, "server", FALSE, NULL),
+	                                launch_control_invocation_get_bool(inv, "full", FALSE), NULL, on_media_synced,
+	                                g_object_ref(inv));
+}
+
+static void
+on_media_continue(
+	GObject      *source,
+	GAsyncResult *result,
+	gpointer      user_data
+){
+	g_autoptr(LaunchControlInvocation) inv = user_data;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GPtrArray) entries = NULL;
+
+	entries = launch_media_manager_list_continue_finish(LAUNCH_MEDIA_MANAGER(source), result, &error);
+	if (entries == NULL)
+		launch_control_invocation_return_error(inv, error);
+	else
+		launch_control_invocation_return_value(inv, entries_to_array(entries));
+}
+
+/* media.continue {refresh}: what to resume and what is next, every server */
+static void
+m_media_continue(
+	LaunchControlServer     *server,
+	LaunchControlInvocation *inv,
+	gpointer                 user_data
+){
+	(void)user_data;
+	launch_media_manager_list_continue_async(MEDIA(server), launch_control_invocation_get_bool(inv, "refresh", FALSE),
+	                                         NULL, on_media_continue, g_object_ref(inv));
+}
+
+static void
+on_media_children(
+	GObject      *source,
+	GAsyncResult *result,
+	gpointer      user_data
+){
+	g_autoptr(LaunchControlInvocation) inv = user_data;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GPtrArray) entries = NULL;
+
+	entries = launch_media_manager_list_children_finish(LAUNCH_MEDIA_MANAGER(source), result, &error);
+	if (entries == NULL)
+		launch_control_invocation_return_error(inv, error);
+	else
+		launch_control_invocation_return_value(inv, entries_to_array(entries));
+}
+
+/* media.children {item, ref?}: a show's seasons (or a season's episodes), an album's tracks */
+static void
+m_media_children(
+	LaunchControlServer     *server,
+	LaunchControlInvocation *inv,
+	gpointer                 user_data
+){
+	LaunchItem *item;
+
+	(void)user_data;
+	item = param_item(server, inv);
+	if (item == NULL)
+		return;
+	launch_media_manager_list_children_async(MEDIA(server), item,
+	                                         launch_control_invocation_get_string(inv, "ref", FALSE, NULL), NULL,
+	                                         on_media_children, g_object_ref(inv));
+}
+
+/* media.play {item, entry?, start? (ms; -1 resumes)}: returns the session */
+static void
+m_media_play(
+	LaunchControlServer     *server,
+	LaunchControlInvocation *inv,
+	gpointer                 user_data
+){
+	g_autoptr(GError) error = NULL;
+	LaunchSession *session;
+	LaunchItem *item;
+
+	(void)user_data;
+	item = param_item(server, inv);
+	if (item == NULL)
+		return;
+	session = launch_media_manager_play(MEDIA(server), item, launch_control_invocation_get_string(inv, "entry", FALSE,
+	                                                                                              NULL),
+	                                    launch_control_invocation_get_int(inv, "start", -1), &error);
+	if (session == NULL)
+	{
+		launch_control_invocation_return_error(inv, error);
+		return;
+	}
+	launch_control_invocation_return_value(inv, launch_session_to_json(session));
+}
+
+static void
+on_media_played(
+	GObject      *source,
+	GAsyncResult *result,
+	gpointer      user_data
+){
+	g_autoptr(LaunchControlInvocation) inv = user_data;
+	g_autoptr(GError) error = NULL;
+
+	if (!launch_media_manager_set_played_finish(LAUNCH_MEDIA_MANAGER(source), result, &error))
+		launch_control_invocation_return_error(inv, error);
+	else
+		launch_control_invocation_return_value(inv, json_node_init_boolean(json_node_alloc(), TRUE));
+}
+
+/* media.set_played {item, entry?, played (default true)} */
+static void
+m_media_set_played(
+	LaunchControlServer     *server,
+	LaunchControlInvocation *inv,
+	gpointer                 user_data
+){
+	LaunchItem *item;
+
+	(void)user_data;
+	item = param_item(server, inv);
+	if (item == NULL)
+		return;
+	launch_media_manager_set_played_async(MEDIA(server), item,
+	                                      launch_control_invocation_get_string(inv, "entry", FALSE, NULL),
+	                                      launch_control_invocation_get_bool(inv, "played", TRUE), NULL, on_media_played,
+	                                      g_object_ref(inv));
+}
+
 /* -- registration ----------------------------------------------------------- */
 
 void
@@ -1696,6 +2529,25 @@ launch_control_methods_register(
 		{ "saves.delete", "Delete a save backup: {backup}", m_saves_delete, NULL },
 		{ "saves.paths", "An item's hand-added save paths: {item, add?, remove?}", m_saves_paths, NULL },
 		{ "plugins.run", "Run a loaded plugin's command: {plugin, command, argument}", m_plugins_run, NULL },
+		{ "media.backends", "Media-server backends and how they sign in", m_media_backends, NULL },
+		{ "media.servers", "Media servers added (never their tokens): {backend?}", m_media_servers, NULL },
+		{ "media.server_add", "Add a media server: {backend, url, name, method (password|token), user, secret, insecure, "
+		  "sync}", m_media_server_add, NULL },
+		{ "media.login_begin", "Start a sign-in with a code: {backend, url, name, method (quick-connect|pin), insecure}; "
+		  "returns {login, code, link}", m_media_login_begin, NULL },
+		{ "media.login_poll", "Poll a sign-in: {login}; {status: pending}, the server added, or {status: choose, servers}",
+		  m_media_login_poll, NULL },
+		{ "media.login_choose", "Add an account's server after a plex.tv sign-in: {login, server}", m_media_login_choose,
+		  NULL },
+		{ "media.server_update", "Change a media server: {server, name, url, enabled, verify_tls}", m_media_server_update,
+		  NULL },
+		{ "media.server_remove", "Remove a media server with its items and token: {server}", m_media_server_remove, NULL },
+		{ "media.server_test", "Ask a media server who it is: {server}", m_media_server_test, NULL },
+		{ "media.sync", "Sync media servers: {server?, full}; answers when merged", m_media_sync, NULL },
+		{ "media.continue", "Continue watching across servers: {refresh}", m_media_continue, NULL },
+		{ "media.children", "Seasons, episodes or tracks: {item, ref?}", m_media_children, NULL },
+		{ "media.play", "Play a media item: {item, entry?, start? (ms)}; returns the session", m_media_play, NULL },
+		{ "media.set_played", "Mark watched or unwatched: {item, entry?, played}", m_media_set_played, NULL },
 	};
 	guint i;
 
@@ -1878,6 +2730,92 @@ on_saves_restored(
 	launch_control_server_emit_event(events->server, "saves", "restored", node);
 }
 
+/* the "media" topic */
+static void
+on_media_synced_event(
+	LaunchMediaManager *media,
+	const gchar        *server_id,
+	guint               added,
+	guint               updated,
+	guint               removed,
+	gpointer            user_data
+){
+	Events *events = user_data;
+	JsonObject *object = json_object_new();
+
+	(void)media;
+	json_object_set_string_member(object, "server", server_id);
+	json_object_set_int_member(object, "added", added);
+	json_object_set_int_member(object, "updated", updated);
+	json_object_set_int_member(object, "removed", removed);
+	launch_control_server_emit_event(events->server, "media", "synced", json_node_init_object(json_node_alloc(), object));
+	json_object_unref(object);
+}
+
+static void
+on_media_progress(
+	LaunchMediaManager *media,
+	const gchar        *item_id,
+	const gchar        *entry,
+	gint64              position,
+	gint64              duration,
+	gboolean            paused,
+	gpointer            user_data
+){
+	Events *events = user_data;
+	JsonObject *object = json_object_new();
+
+	(void)media;
+	json_object_set_string_member(object, "item_id", item_id);
+	json_object_set_string_member(object, "entry", entry);
+	json_object_set_int_member(object, "position", position);
+	json_object_set_int_member(object, "duration", duration);
+	json_object_set_boolean_member(object, "paused", paused);
+	launch_control_server_emit_event(events->server, "media", "progress", json_node_init_object(json_node_alloc(), object));
+	json_object_unref(object);
+}
+
+static void
+on_media_played_event(
+	LaunchMediaManager *media,
+	const gchar        *item_id,
+	const gchar        *entry,
+	gboolean            played,
+	gpointer            user_data
+){
+	Events *events = user_data;
+	JsonObject *object = json_object_new();
+
+	(void)media;
+	json_object_set_string_member(object, "item_id", item_id);
+	json_object_set_string_member(object, "entry", entry);
+	json_object_set_boolean_member(object, "played", played);
+	launch_control_server_emit_event(events->server, "media", "played", json_node_init_object(json_node_alloc(), object));
+	json_object_unref(object);
+}
+
+static void
+on_media_servers_changed(
+	LaunchMediaManager *media,
+	gpointer            user_data
+){
+	Events *events = user_data;
+
+	(void)media;
+	launch_control_server_emit_event(events->server, "media", "servers-changed", NULL);
+}
+
+static void
+on_media_continue_changed(
+	LaunchMediaManager *media,
+	gpointer            user_data
+){
+	Events *events = user_data;
+
+	(void)media;
+	launch_control_server_emit_event(events->server, "media", "continue-changed", NULL);
+}
+
 static void
 on_config_changed(
 	LaunchConfig *config,
@@ -1922,6 +2860,16 @@ launch_control_events_connect(
 	{
 		watch(events, SAVES(server), g_signal_connect(SAVES(server), "backed-up", G_CALLBACK(on_saves_event), events));
 		watch(events, SAVES(server), g_signal_connect(SAVES(server), "restored", G_CALLBACK(on_saves_restored), events));
+	}
+	if (MEDIA(server) != NULL)
+	{
+		LaunchMediaManager *media = MEDIA(server);
+
+		watch(events, media, g_signal_connect(media, "synced", G_CALLBACK(on_media_synced_event), events));
+		watch(events, media, g_signal_connect(media, "progress", G_CALLBACK(on_media_progress), events));
+		watch(events, media, g_signal_connect(media, "played", G_CALLBACK(on_media_played_event), events));
+		watch(events, media, g_signal_connect(media, "servers-changed", G_CALLBACK(on_media_servers_changed), events));
+		watch(events, media, g_signal_connect(media, "continue-changed", G_CALLBACK(on_media_continue_changed), events));
 	}
 	return events;
 }
