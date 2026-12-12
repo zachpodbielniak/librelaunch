@@ -182,6 +182,39 @@ launch_gtk_screenshot_arm(
 	GtkWindow *window
 );
 
+/* launch-gtk-profile-editor.c */
+void
+launch_gtk_profile_editor_present(
+	LaunchGtkWindow *window,
+	LaunchItem      *item,
+	LaunchProfile   *profile
+);
+
+void
+launch_gtk_log_viewer_present(
+	LaunchGtkWindow *window,
+	const gchar     *title,
+	const gchar     *path
+);
+
+void
+launch_gtk_image_viewer_present(
+	LaunchGtkWindow *window,
+	const gchar     *title,
+	const gchar     *path
+);
+
+LaunchGamepad *
+launch_gtk_window_get_gamepad(
+	LaunchGtkWindow *self
+);
+
+void
+launch_gtk_window_set_search(
+	LaunchGtkWindow *self,
+	const gchar     *text
+);
+
 G_END_DECLS
 
 #endif /* LAUNCH_GTK_PRIVATE_H */

@@ -94,7 +94,30 @@ static const gchar structure_css[] =
 	".launch-picker { background: @window_bg_color; border-radius: 18px; }\n"
 	".launch-picker-entry { font-size: 1.4em; padding: 12px 16px; border-radius: 14px; }\n"
 	".launch-picker-row { padding: 6px 10px; border-radius: 10px; }\n"
-	".launch-empty { color: @launch_dim_fg_color; }\n";
+	".launch-empty { color: @launch_dim_fg_color; }\n"
+	/* LQL search: the entry says it is a query */
+	".launch-search.launch-lql { font-family: monospace; box-shadow: inset 0 0 0 2px alpha(@accent_bg_color, 0.7); }\n"
+	/* detail page media and the profile editor */
+	".launch-media-strip { padding: 4px 2px 12px 2px; }\n"
+	".launch-media { border-radius: 12px; box-shadow: 0 6px 18px alpha(black, 0.35); }\n"
+	".launch-media:hover { box-shadow: 0 0 0 3px @accent_bg_color, 0 10px 26px alpha(black, 0.45); }\n"
+	".launch-media-full { background: black; }\n"
+	".launch-command-preview { padding: 12px 14px; border-radius: 12px; background: alpha(@window_fg_color, 0.06); }\n"
+	".launch-command-preview.error { color: @error_color; }\n"
+	/* couch mode: a television ten feet away */
+	".launch-couch .launch-heading { font-size: 2.6em; }\n"
+	".launch-couch .launch-subheading { font-size: 1.3em; }\n"
+	".launch-couch gridview > child:selected .launch-card, .launch-couch gridview > child:focus .launch-card "
+	"  { outline: 5px solid @accent_bg_color; outline-offset: 4px; }\n"
+	".launch-couch .launch-card-title { font-size: 1.25em; }\n"
+	".launch-legend { background: alpha(@headerbar_bg_color, 0.96); border-top: 1px solid alpha(@accent_bg_color, 0.35); "
+	"  padding: 14px 28px; }\n"
+	".launch-legend-chip { font-size: 1.15em; font-weight: 700; }\n"
+	".launch-legend-glyph { font-size: 1.5em; font-weight: 900; }\n"
+	".launch-legend-glyph.south { color: #6cc644; }\n"
+	".launch-legend-glyph.east { color: #e5534b; }\n"
+	".launch-legend-glyph.north { color: #e3b341; }\n"
+	".launch-legend-glyph.west { color: #4493f8; }\n";
 
 /**
  * launch_gtk_style_init:

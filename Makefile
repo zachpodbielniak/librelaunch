@@ -20,6 +20,7 @@ LIB_SOURCES = \
 	src/core/launch-app.c \
 	src/core/launch-log.c \
 	src/core/launch-desktop-entry.c \
+	src/input/launch-gamepad.c \
 	src/config/launch-config-schema.c \
 	src/config/launch-config.c \
 	src/config/launch-config-c.c \
@@ -85,6 +86,7 @@ PUBLIC_HEADERS = \
 	src/core/launch-version.h \
 	src/core/launch-error.h \
 	src/core/launch-enums.h \
+	src/input/launch-gamepad.h \
 	src/core/launch-desktop-entry.h \
 	src/core/launch-log.h \
 	src/core/launch-app.h \
@@ -437,6 +439,9 @@ screenshots: demo-library
 	$(call shoot,whichkey,whichkey,catppuccin-mocha)
 	$(call shoot,minibuffer,minibuffer,catppuccin-mocha)
 	$(call shoot,prefs,prefs,catppuccin-mocha)
+	$(call shoot,profile-editor,profile-editor,catppuccin-mocha)
+	$(call shoot,lql,lql,catppuccin-mocha)
+	$(call shoot,couch,couch,catppuccin-mocha)
 	$(call shoot,theme-nord,grid,nord)
 	$(call shoot,theme-gruvbox,grid,gruvbox-dark)
 	$(call shoot,theme-latte,grid,catppuccin-latte)
@@ -449,7 +454,7 @@ screenshots: demo-library
 gui-smoke: demo-library
 	@mkdir -p $(OUTDIR)/gui-smoke
 	@$(MAKE) --no-print-directory SHOT_DIR=$(OUTDIR)/gui-smoke screenshots-only
-	@for f in grid detail list whichkey minibuffer prefs; do \
+	@for f in grid detail list whichkey minibuffer prefs profile-editor lql couch; do \
 		p="$(OUTDIR)/gui-smoke/$$f.png"; \
 		test -s "$$p" || { echo "gui-smoke: $$p was not written" >&2; exit 1; }; \
 		head -c 8 "$$p" | od -An -tx1 | grep -q '89 50 4e 47' || { echo "gui-smoke: $$p is not a PNG" >&2; exit 1; }; \
@@ -464,6 +469,9 @@ screenshots-only:
 	$(call shoot,whichkey,whichkey,catppuccin-mocha)
 	$(call shoot,minibuffer,minibuffer,catppuccin-mocha)
 	$(call shoot,prefs,prefs,catppuccin-mocha)
+	$(call shoot,profile-editor,profile-editor,catppuccin-mocha)
+	$(call shoot,lql,lql,catppuccin-mocha)
+	$(call shoot,couch,couch,catppuccin-mocha)
 
 .PHONY: version  ## Print the version from config.mk
 version:

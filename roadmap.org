@@ -36,5 +36,8 @@ Opt-in plugin manager (=plugins.enable=, =plugins.grants=); sandboxed Lua (LuaJI
 * DONE Finishing the plan (v0.10.0)
 =library.watch= (importers name their paths; the primary instance rescans a provider after its folders settle); =library.merge_duplicates= (aliases, schema migration 2, one profile per extra provider that launches through it); =launch.default_wrappers=, =ui.font=, =ui.animations=, =logging.*=, =providers.system.path_binaries= applied; Windows program icons via icoutils; =librelaunch desktop= exports desktop entries; a desktop file and icon; a =Containerfile=; =make test-integration= (real systemd scope, =librelaunchctl watch=, MCP); install and first-run guides; scope and log columns in the LQL =sessions= source.
 
-* TODO M10 and later
-Gamepad couch mode (libmanette), =librelaunch.el= for Emacs, Heroic / itch.io / Bottles providers, a terminal UI.
+* DONE M10 GTK details and couch mode (v0.11.0)
+A profile editor (every field, the live command, delete, make default), session output logs, a media strip with a large viewer, LQL search in the header (=| filter ...=, in the query's order), smart collections and providers in the sidebar; =LaunchGamepad= reads evdev controllers (hotplug, d-pad/hat/stick with deadzone and repeat, =gamepad.bindings=) and couch mode (full screen, large covers, a button legend); =gamepad.*= options.
+
+* TODO M11 and later
+=librelaunch.el= for Emacs, Heroic / itch.io / Bottles providers, a terminal UI.

@@ -1,0 +1,60 @@
+#+title: Couch mode and game controllers
+#+description: Driving the GTK window from a gamepad: devices, buttons, bindings, couch mode
+
+* Overview
+The GTK window reads game controllers directly (Linux evdev, no SDL or libmanette) and turns their buttons into the same named commands keys and =M-x= run. Couch mode is the window made for a television: full screen, no sidebar, covers half again as large, a thick selection ring and a legend of what the face buttons do.
+
+[[file:../images/couch.png]]
+
+* Turning it on
+| Option | Default | Meaning |
+|--------+---------+---------|
+| =gamepad.enabled= | =true= | read controllers while the window is focused |
+| =gamepad.couch_mode= | =false= | start the window in couch mode |
+| =gamepad.deadzone= | =50= | how far (percent) a stick must move to count |
+| =gamepad.bindings= | empty | =BUTTON = command= additions and overrides |
+
+=toggle-couch-mode= switches it at any time: the Guide / PS / Home button by default, or =M-x toggle-couch-mode=. Leaving couch mode restores the window.
+
+The controller is ignored whenever the window is not the focused one, so a game started from couch mode is never driven by the launcher behind it.
+
+* Devices
+Every =/dev/input/event*= node with a gamepad's south button is opened; controllers plugged in later are picked up (the directory is watched) and unplugged ones dropped. Game controllers are normally readable by the logged-in user (systemd's =uaccess= rule for joysticks); a node you cannot read is skipped. Nothing is grabbed: other programs still see the controller.
+
+Steam Input, when Steam is running, may present a virtual controller instead of the real one; both work.
+
+* Buttons
+Buttons are named by position, so the same binding fits Xbox, PlayStation and Nintendo layouts:
+
+| Button | Default command | Xbox / PlayStation |
+|--------+-----------------+--------------------|
+| =south= | =launch-item= | A / ✕ |
+| =east= | =go-back= | B / ○ |
+| =north= | =open-item= | Y / △ |
+| =west= | =toggle-favorite= | X / □ |
+| =l1= / =r1= | =previous-view= / =next-view= | LB / RB, L1 / R1 |
+| =l2= / =r2= | =zoom-out= / =zoom-in= | LT / RT, L2 / R2 |
+| =select= | =toggle-sidebar= | View / Share |
+| =start= | =execute-command= | Menu / Options |
+| =mode= | =toggle-couch-mode= | Guide / PS |
+| =thumbl= | =find-item= | left stick click |
+| =thumbr= | =stop-session= | right stick click |
+| =dpad-up= … =dpad-right= | =item-up= … =item-right= | d-pad, hat, left stick |
+
+The d-pad, the hat switch and the left stick all produce the =dpad-*= buttons. A held direction repeats like a key (after 380 ms, then every 120 ms). The stick counts past =gamepad.deadzone= and releases only when back under half of it, so a stick resting near the edge does not chatter.
+
+While the minibuffer is open (=start= runs =M-x=, =thumbl= finds an item) the d-pad moves through the candidates, =south= accepts and =east= cancels.
+
+* Bindings
+#+begin_src yaml
+gamepad:
+  bindings:
+    - "west = tag-item"
+    - "select = show-favorites"
+    - "thumbr = none"
+#+end_src
+
+Any command in =describe-bindings= can be bound; =none= unbinds a button. Lines that are not =BUTTON = command= or name an unknown button are reported once and skipped. Changes apply at once.
+
+* From code
+The reader is =LaunchGamepad= (=launch-gamepad.h=) in the library, so any frontend (the planned TUI) can use it: =launch_gamepad_start()= opens the system's controllers, =launch_gamepad_add_fd()= takes any descriptor that delivers =struct input_event= records (a uinput device, a pipe in tests), and the =button-pressed= and =command= signals report presses. =launch_gamepad_set_bindings()=, =launch_gamepad_set_deadzone()= and =launch_gamepad_set_repeat()= configure it; the frontend decides whether to act (the window checks its focus).

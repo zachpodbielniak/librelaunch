@@ -194,6 +194,19 @@ launch_config_init(
 	 * ("flatpak run org.libretro.RetroArch" for the flatpak). */
 	/* LAUNCH_CONFIG_SET_STRING(config->emulation.retroarch, "retroarch"); */
 
+	/* == gamepad: Game controllers in the window (couch mode). */
+	/* Read game controllers (evdev) while the window is focused; buttons run
+	 * commands, so the library works from the couch. */
+	/* config->gamepad.enabled = TRUE; */
+	/* Extra button bindings, each "BUTTON = command": "west = tag-item".
+	 * Buttons: south east north west l1 r1 l2 r2 select start mode thumbl thumbr
+	 * dpad-up dpad-down dpad-left dpad-right.  "BUTTON = none" removes one. */
+	/* LAUNCH_CONFIG_SET_STRV(config->gamepad.bindings, NULL); */
+	/* How far (percent) a stick must move to count as a direction. */
+	/* config->gamepad.deadzone = 50; */
+	/* Start the window in couch mode: full screen, large covers, a button legend. */
+	/* config->gamepad.couch_mode = FALSE; */
+
 	/* == logging: Diagnostics. */
 	/* Least severe message printed. */
 	/* LAUNCH_CONFIG_SET_STRING(config->logging.level, "warning"); */

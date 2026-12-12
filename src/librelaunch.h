@@ -50,6 +50,7 @@
 #include "control/launch-control-provider.h"
 #include "core/launch-log.h"
 #include "core/launch-desktop-entry.h"
+#include "input/launch-gamepad.h"
 #include "core/launch-app.h"
 #include "frontend/launch-frontend.h"
 #include "frontend/launch-frontend-registry.h"

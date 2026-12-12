@@ -181,6 +181,17 @@ Emulator systems for the emulator provider.
 
 - =emulation.retroarch= (string; default =retroarch=) :: The RetroArch command used by the built-in presets ("flatpak run org.libretro.RetroArch" for the flatpak).
 
+* =gamepad=
+Game controllers in the window (couch mode).
+
+- =gamepad.enabled= (boolean; default =true=) :: Read game controllers (evdev) while the window is focused; buttons run commands, so the library works from the couch.
+
+- =gamepad.bindings= (string-list; default empty list) :: Extra button bindings, each "BUTTON = command": "west = tag-item". Buttons: south east north west l1 r1 l2 r2 select start mode thumbl thumbr dpad-up dpad-down dpad-left dpad-right.  "BUTTON = none" removes one.
+
+- =gamepad.deadzone= (integer, 10 to 90; default =50=) :: How far (percent) a stick must move to count as a direction.
+
+- =gamepad.couch_mode= (boolean; default =false=) :: Start the window in couch mode: full screen, large covers, a button legend.
+
 * =logging=
 Diagnostics.
 

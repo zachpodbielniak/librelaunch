@@ -265,6 +265,23 @@ emulation:
   # ("flatpak run org.libretro.RetroArch" for the flatpak).
   retroarch: retroarch
 
+# Game controllers in the window (couch mode).
+gamepad:
+  # Read game controllers (evdev) while the window is focused; buttons run
+  # commands, so the library works from the couch.
+  enabled: true
+
+  # Extra button bindings, each "BUTTON = command": "west = tag-item".
+  # Buttons: south east north west l1 r1 l2 r2 select start mode thumbl thumbr
+  # dpad-up dpad-down dpad-left dpad-right.  "BUTTON = none" removes one.
+  bindings: []
+
+  # How far (percent) a stick must move to count as a direction.
+  deadzone: 50
+
+  # Start the window in couch mode: full screen, large covers, a button legend.
+  couch_mode: false
+
 # Diagnostics.
 logging:
   # Least severe message printed.
