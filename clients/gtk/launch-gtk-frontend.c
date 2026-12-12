@@ -9,8 +9,9 @@
  *   LAUNCH_SCREENSHOT=/path.png       render the window to a PNG and quit
  *   LAUNCH_SCREENSHOT_PAGE=PAGE       grid, list, detail, profile-editor,
  *                                     couch, lql, saves, minibuffer,
- *                                     whichkey, prefs (the picker window
- *                                     is shot with --picker)
+ *                                     whichkey, prefs, media (a show's
+ *                                     page), media-servers, continue (the
+ *                                     picker window is shot with --picker)
  *   LAUNCH_SCREENSHOT_SIZE=WxH        window size (default 1600x1000)
  */
 
@@ -134,6 +135,25 @@ richest_item(
 	return best;
 }
 
+/* the first item of @kind (by title), or NULL */
+static LaunchItem *
+first_of_kind(
+	LaunchGtkWindow *window,
+	LaunchItemKind   kind
+){
+	LaunchLibrary *library = launch_app_get_library(launch_gtk_window_get_app(window));
+	guint i;
+
+	for (i = 0; i < g_list_model_get_n_items(G_LIST_MODEL(library)); i++)
+	{
+		g_autoptr(LaunchItem) item = g_list_model_get_item(G_LIST_MODEL(library), i);
+
+		if (launch_item_get_kind(item) == kind)
+			return item; /* the library keeps it alive */
+	}
+	return NULL;
+}
+
 /* puts the window into the requested state, then renders a moment later */
 static gboolean
 shot_prepare(
@@ -175,6 +195,20 @@ shot_prepare(
 			launch_gtk_window_run_command(window, "preferences");
 		else if (g_strcmp0(shot->page, "mx") == 0)
 			launch_gtk_window_run_command(window, "execute-command");
+		else if (g_strcmp0(shot->page, "media") == 0)
+		{
+			LaunchItem *show = first_of_kind(window, LAUNCH_ITEM_KIND_SHOW);
+
+			if (show != NULL)
+			{
+				launch_gtk_window_select_item(window, show);
+				launch_gtk_window_show_detail(window, show);
+			}
+		}
+		else if (g_strcmp0(shot->page, "media-servers") == 0)
+			launch_gtk_window_run_command(window, "media-servers");
+		else if (g_strcmp0(shot->page, "continue") == 0)
+			launch_gtk_window_run_command(window, "show-continue");
 	}
 	g_timeout_add(1200, shot_render, shot);
 	return G_SOURCE_REMOVE;

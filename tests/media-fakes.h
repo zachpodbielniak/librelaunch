@@ -73,7 +73,7 @@ record(
 }
 
 /* how many recorded requests contain every one of @parts */
-static guint
+G_GNUC_UNUSED static guint
 count_requests(
 	const gchar *first,
 	...
@@ -150,6 +150,12 @@ static void
 respond_image(
 	SoupServerMessage *msg
 ){
+	/* the screenshot demo draws its own covers ($FAKE_MEDIA_NO_IMAGES) */
+	if (g_getenv("FAKE_MEDIA_NO_IMAGES") != NULL)
+	{
+		soup_server_message_set_status(msg, 404, NULL);
+		return;
+	}
 	soup_server_message_set_status(msg, 200, NULL);
 	soup_server_message_set_response(msg, "image/png", SOUP_MEMORY_STATIC, (const gchar *)png, sizeof(png));
 }
@@ -215,40 +221,42 @@ jf1_item(
 	const gchar *id
 ){
 	if (g_strcmp0(id, "m1") == 0)
-		return jf_item("m1", "Movie", "Arrival", "\"ProductionYear\":2016,\"Genres\":[\"Drama\",\"Sci-Fi\"],"
-		               "\"CommunityRating\":7.9,\"Overview\":\"Linguists.\",\"RunTimeTicks\":72000000000,"
+		return jf_item("m1", "Movie", "Signal Garden", "\"ProductionYear\":2016,\"Genres\":[\"Drama\",\"Sci-Fi\"],"
+		               "\"CommunityRating\":7.9,\"Overview\":\"Gardeners decode a signal.\",\"RunTimeTicks\":72000000000,"
 		               "\"MediaType\":\"Video\",\"MediaSources\":[{\"Id\":\"ms-m1\"}],"
 		               "\"UserData\":{\"PlaybackPositionTicks\":600000000,\"Played\":false,\"PlayCount\":1,"
 		               "\"LastPlayedDate\":\"2026-12-01T20:00:00Z\"}");
 	if (g_strcmp0(id, "s1") == 0)
-		return jf_item("s1", "Series", "Firefly", "\"ProductionYear\":2002,"
+		return jf_item("s1", "Series", "Lantern Run", "\"ProductionYear\":2002,"
+		               "\"Overview\":\"A courier crew carries lanterns across a dark archipelago.\","
 		               "\"UserData\":{\"Played\":false,\"UnplayedItemCount\":2}");
 	if (g_strcmp0(id, "a1") == 0)
-		return jf_item("a1", "MusicAlbum", "Kind of Blue", "\"AlbumArtist\":\"Miles Davis\","
+		return jf_item("a1", "MusicAlbum", "Blue Hours", "\"AlbumArtist\":\"The Quiet Quartet\","
 		               "\"UserData\":{\"Played\":false}");
 	if (g_strcmp0(id, "s1s1") == 0)
-		return jf_item("s1s1", "Season", "Season 1", "\"IndexNumber\":1,\"SeriesId\":\"s1\",\"SeriesName\":\"Firefly\"");
+		return jf_item("s1s1", "Season", "Season 1", "\"IndexNumber\":1,\"SeriesId\":\"s1\",\"SeriesName\":\"Lantern Run\","
+		               "\"UserData\":{\"UnplayedItemCount\":2}");
 	if (g_strcmp0(id, "e1") == 0 || g_strcmp0(id, "e2") == 0 || g_strcmp0(id, "e3") == 0)
 	{
 		g_autofree gchar *extra = g_strdup_printf("\"IndexNumber\":%c,\"ParentIndexNumber\":1,\"SeriesId\":\"s1\","
-		                                          "\"SeriesName\":\"Firefly\",\"SeasonId\":\"s1s1\","
+		                                          "\"SeriesName\":\"Lantern Run\",\"SeasonId\":\"s1s1\","
 		                                          "\"RunTimeTicks\":%" G_GINT64_FORMAT ",\"MediaType\":\"Video\","
 		                                          "\"UserData\":{\"Played\":%s,\"PlaybackPositionTicks\":%s,"
 		                                          "\"LastPlayedDate\":\"2026-12-0%cT10:00:00Z\"}",
 		                                          id[1], TICKS(2600),
 		                                          id[1] == '1' ? "true" : "false", id[1] == '2' ? "300000000" : "0",
 		                                          id[1] == '2' ? '5' : '2');
-		const gchar *names[] = { "Serenity", "The Train Job", "Bushwhacked" };
+		const gchar *names[] = { "Departure", "The Long Haul", "Salvage" };
 
 		return jf_item(id, "Episode", names[id[1] - '1'], extra);
 	}
 	if (g_strcmp0(id, "t1") == 0 || g_strcmp0(id, "t2") == 0)
 	{
-		g_autofree gchar *extra = g_strdup_printf("\"IndexNumber\":%c,\"Album\":\"Kind of Blue\",\"AlbumId\":\"a1\","
+		g_autofree gchar *extra = g_strdup_printf("\"IndexNumber\":%c,\"Album\":\"Blue Hours\",\"AlbumId\":\"a1\","
 		                                          "\"RunTimeTicks\":%" G_GINT64_FORMAT ",\"MediaType\":\"Audio\"",
 		                                          id[1], TICKS(540));
 
-		return jf_item(id, "Audio", id[1] == '1' ? "So What" : "Freddie Freeloader", extra);
+		return jf_item(id, "Audio", id[1] == '1' ? "Morning Tide" : "Low Lights", extra);
 	}
 	return NULL;
 }
@@ -411,7 +419,7 @@ jellyfin(
 				g_autofree gchar *name = g_strdup_printf("Filler %03d", i);
 
 				if (i == FILLERS)
-					g_ptr_array_add(items, jf_item("m1", "Movie", "Arrival", NULL));
+					g_ptr_array_add(items, jf_item("m1", "Movie", "Signal Garden", NULL));
 				else
 					g_ptr_array_add(items, jf_item(id, "Movie", name, NULL));
 			}
@@ -454,7 +462,7 @@ plex_episode(
 	gint64       viewed_at
 ){
 	return g_strdup_printf("{\"ratingKey\":\"%s\",\"type\":\"episode\",\"title\":\"Episode %d\",\"index\":%d,"
-	                       "\"parentIndex\":1,\"grandparentTitle\":\"Severance\",\"grandparentRatingKey\":\"ps1\","
+	                       "\"parentIndex\":1,\"grandparentTitle\":\"Ninth Floor\",\"grandparentRatingKey\":\"ps1\","
 	                       "\"parentRatingKey\":\"ps1s1\",\"duration\":3000000,\"viewCount\":%d,\"viewOffset\":%"
 	                       G_GINT64_FORMAT ",\"lastViewedAt\":%" G_GINT64_FORMAT ",\"thumb\":\"/t/%s\","
 	                       "\"Media\":[{\"Part\":[{\"id\":%d,\"key\":\"/library/parts/%d/1/file.mkv\"}]}]}",
@@ -520,7 +528,7 @@ plex(
 	{
 		soup_message_headers_append(soup_server_message_get_response_headers(msg), "X-Plex-Container-Total-Size", "1");
 		respond(msg, 200, "{\"MediaContainer\":{\"size\":1,\"Metadata\":[{\"ratingKey\":\"pm1\",\"type\":\"movie\","
-		                  "\"title\":\"Dune\",\"year\":2021,\"summary\":\"Spice.\",\"thumb\":\"/library/metadata/pm1/thumb/1\","
+		                  "\"title\":\"Dust Sea\",\"year\":2021,\"summary\":\"Spice.\",\"thumb\":\"/library/metadata/pm1/thumb/1\","
 		                  "\"art\":\"/library/metadata/pm1/art/1\",\"duration\":9300000,\"viewOffset\":120000,"
 		                  "\"lastViewedAt\":1764000000,\"Genre\":[{\"tag\":\"Sci-Fi\"}]}]}}");
 		return;
@@ -528,14 +536,14 @@ plex(
 	if (g_strcmp0(path, "/library/sections/2/all") == 0)
 	{
 		respond(msg, 200, "{\"MediaContainer\":{\"size\":1,\"totalSize\":1,\"Metadata\":[{\"ratingKey\":\"ps1\","
-		                  "\"type\":\"show\",\"title\":\"Severance\",\"year\":2022,\"leafCount\":2,\"viewedLeafCount\":1,"
+		                  "\"type\":\"show\",\"title\":\"Ninth Floor\",\"year\":2022,\"leafCount\":2,\"viewedLeafCount\":1,"
 		                  "\"thumb\":\"/library/metadata/ps1/thumb/1\"}]}}");
 		return;
 	}
 	if (g_strcmp0(path, "/library/metadata/ps1/children") == 0)
 	{
 		respond(msg, 200, "{\"MediaContainer\":{\"Metadata\":[{\"ratingKey\":\"ps1s1\",\"type\":\"season\","
-		                  "\"title\":\"Season 1\",\"index\":1,\"parentTitle\":\"Severance\",\"parentRatingKey\":\"ps1\","
+		                  "\"title\":\"Season 1\",\"index\":1,\"parentTitle\":\"Ninth Floor\",\"parentRatingKey\":\"ps1\","
 		                  "\"leafCount\":2,\"viewedLeafCount\":1}]}}");
 		return;
 	}
@@ -560,7 +568,7 @@ plex(
 	if (g_strcmp0(path, "/library/metadata/pm1") == 0)
 	{
 		respond(msg, 200, "{\"MediaContainer\":{\"Metadata\":[{\"ratingKey\":\"pm1\",\"type\":\"movie\","
-		                  "\"title\":\"Dune\",\"duration\":9300000,\"viewOffset\":120000,"
+		                  "\"title\":\"Dust Sea\",\"duration\":9300000,\"viewOffset\":120000,"
 		                  "\"Media\":[{\"Part\":[{\"id\":77,\"key\":\"/library/parts/77/1/file.mkv\"}]}]}]}}");
 		return;
 	}
@@ -681,7 +689,10 @@ server_thread(
 	g_main_context_push_thread_default(s->context);
 	soup = soup_server_new(NULL, NULL);
 	soup_server_add_handler(soup, NULL, route, NULL, NULL);
-	g_assert_true(soup_server_listen_local(soup, 0, SOUP_SERVER_LISTEN_IPV4_ONLY, &error));
+	/* a fixed port for the screenshot demo ($FAKE_MEDIA_PORT), else any */
+	g_assert_true(soup_server_listen_local(soup, g_getenv("FAKE_MEDIA_PORT") != NULL
+	                                             ? (guint)g_ascii_strtoull(g_getenv("FAKE_MEDIA_PORT"), NULL, 10) : 0,
+	                                       SOUP_SERVER_LISTEN_IPV4_ONLY, &error));
 	uris = soup_server_get_uris(soup);
 	g_mutex_lock(&s->lock);
 	s->base = g_strdup_printf("http://127.0.0.1:%d", g_uri_get_port(uris->data));
@@ -729,7 +740,7 @@ server_stop(
 }
 
 /* clears the record and the switches before a test */
-static void
+G_GNUC_UNUSED static void
 fakes_reset(
 	void
 ){

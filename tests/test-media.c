@@ -153,14 +153,14 @@ test_types(
 	g_assert_true(server->enabled);
 	g_assert_true(server->verify_tls);
 
-	episode = launch_media_entry_new("e2", LAUNCH_MEDIA_ENTRY_EPISODE, "The Train Job");
-	episode->series_title = g_strdup("Firefly");
+	episode = launch_media_entry_new("e2", LAUNCH_MEDIA_ENTRY_EPISODE, "The Long Haul");
+	episode->series_title = g_strdup("Lantern Run");
 	episode->parent_index = 1;
 	episode->index = 2;
 	label = launch_media_entry_get_label(episode);
-	g_assert_cmpstr(label, ==, "Firefly · S01E02 · The Train Job");
+	g_assert_cmpstr(label, ==, "Lantern Run · S01E02 · The Long Haul");
 	copy = launch_media_entry_copy(episode);
-	g_assert_cmpstr(copy->series_title, ==, "Firefly");
+	g_assert_cmpstr(copy->series_title, ==, "Lantern Run");
 
 	g_assert_true(launch_media_parse_ref("1a2b3c4d:abc:def", &sid, &ref));
 	g_assert_cmpstr(sid, ==, "1a2b3c4d");
@@ -467,7 +467,7 @@ test_sync(
 
 	g_assert_true(launch_media_manager_sync(f->media, NULL, TRUE, NULL, &added, &updated, &removed, &error));
 	g_assert_no_error(error);
-	/* 3 + (230 fillers + Arrival) + 2 */
+	/* 3 + (230 fillers + Signal Garden) + 2 */
 	g_assert_cmpuint(added, ==, 3 + FILLERS + 1 + 2);
 	g_assert_cmpuint(removed, ==, 0);
 	/* jf2 was paged: two pages of 200 */
@@ -490,7 +490,7 @@ test_sync(
 	dune = media_item(f, "plex", px, "pm1");
 	g_assert_nonnull(dune);
 	g_assert_nonnull(media_item(f, "plex", px, "ps1"));
-	g_assert_cmpstr(launch_item_get_description(arrival), ==, "Linguists.");
+	g_assert_cmpstr(launch_item_get_description(arrival), ==, "Gardeners decode a signal.");
 
 	/* fields, with the provider as their source */
 	year = launch_library_get_metadata(f->library, launch_item_get_id(arrival), "year");
@@ -670,7 +670,7 @@ test_children_and_continue(
 	episodes = launch_media_manager_list_children(f->media, firefly, entry->ref, NULL, &error);
 	g_assert_cmpuint(episodes->len, ==, 3);
 	entry = g_ptr_array_index(episodes, 1);
-	g_assert_cmpstr(entry->title, ==, "The Train Job");
+	g_assert_cmpstr(entry->title, ==, "The Long Haul");
 	g_assert_cmpint(entry->parent_index, ==, 1);
 	g_assert_cmpint(entry->position, ==, 30000);
 	g_assert_cmpint(entry->duration, ==, 2600000);
@@ -686,7 +686,7 @@ test_children_and_continue(
 	g_assert_true(launch_media_manager_get_entry_item(f->media, found) == firefly);
 	launch_media_entry_free(g_steal_pointer(&found));
 	found = launch_media_manager_find_entry(f->media, firefly, "e3", NULL, &error);
-	g_assert_cmpstr(found->title, ==, "Bushwhacked");
+	g_assert_cmpstr(found->title, ==, "Salvage");
 	launch_media_entry_free(g_steal_pointer(&found));
 	found = launch_media_manager_find_entry(f->media, firefly, "S02E01", NULL, &error);
 	g_assert_null(found);
@@ -698,12 +698,12 @@ test_children_and_continue(
 	/* continue watching: both servers, newest first, then cached */
 	next = launch_media_manager_list_continue(f->media, FALSE, NULL, &error);
 	g_assert_no_error(error);
-	/* jf1: Arrival (resume) + e2 (next up); plex: pe2 */
+	/* jf1: Signal Garden (resume) + e2 (next up); plex: pe2 */
 	g_assert_cmpuint(next->len, ==, 3);
 	entry = g_ptr_array_index(next, 0);
 	g_assert_cmpstr(entry->ref, ==, "pe2");
 	g_assert_cmpstr(entry->server_id, ==, px);
-	g_assert_cmpstr(entry->series_title, ==, "Severance");
+	g_assert_cmpstr(entry->series_title, ==, "Ninth Floor");
 	g_assert_cmpstr(((LaunchMediaEntry *)g_ptr_array_index(next, 1))->ref, ==, "e2");
 	g_assert_cmpstr(((LaunchMediaEntry *)g_ptr_array_index(next, 2))->ref, ==, "m1");
 	g_assert_true(launch_media_manager_get_entry_item(f->media, entry) == media_item(f, "plex", px, "ps1"));
@@ -778,13 +778,13 @@ test_query(
 	/* in progress, not watched: the "continue" a query can express */
 	cell = query_cell(f->library, "items | filter not watched and position > 0 | sort title", "title", &rows);
 	g_assert_cmpuint(rows, ==, 2);
-	g_assert_cmpstr(cell, ==, "Arrival");
+	g_assert_cmpstr(cell, ==, "Dust Sea");
 	g_free(cell);
 	cell = query_cell(f->library, "items | filter kind == \"movie\" and server == \"Den\"", "duration", &rows);
 	g_assert_cmpuint(rows, ==, 1);
 	g_assert_cmpstr(cell, ==, "9300");
 	g_free(cell);
-	cell = query_cell(f->library, "items | filter title == \"Arrival\"", "year", &rows);
+	cell = query_cell(f->library, "items | filter title == \"Signal Garden\"", "year", &rows);
 	g_assert_cmpstr(cell, ==, "2016");
 }
 
@@ -947,7 +947,7 @@ test_launch_arguments(
 	/* a movie resumes where it was left; the token is in a 0600 file */
 	log = play_logged(f, media_item(f, "jellyfin", jf1, "m1"), NULL, -1);
 	g_assert_nonnull(strstr(log, "arg: --start=60.000\n"));
-	g_assert_nonnull(strstr(log, "arg: --force-media-title=Arrival\n"));
+	g_assert_nonnull(strstr(log, "arg: --force-media-title=Signal Garden\n"));
 	g_assert_nonnull(strstr(log, "arg: --input-ipc-server="));
 	g_assert_nonnull(strstr(log, "/Videos/m1/stream?static=true&mediaSourceId=ms-m1&playSessionId="));
 	g_assert_nonnull(strstr(log, "include-mode: 600\n"));
@@ -984,7 +984,7 @@ test_launch_arguments(
 	/* one episode, from a given point */
 	log = play_logged(f, media_item(f, "jellyfin", jf1, "s1"), "e3", 5000);
 	g_assert_nonnull(strstr(log, "arg: --start=5.000\n"));
-	g_assert_nonnull(strstr(log, "arg: --force-media-title=Firefly · S01E03 · Bushwhacked\n"));
+	g_assert_nonnull(strstr(log, "arg: --force-media-title=Lantern Run · S01E03 · Salvage\n"));
 	g_free(log);
 
 	/* Plex: the file of the first part, the token as a header */
@@ -1105,7 +1105,7 @@ test_playback_jellyfin(
 	mpv = fake_mpv_dir(f);
 	g_assert_true(launch_config_set_string(f->config, "media.player", mpv, &error));
 	g_setenv("FAKE_MPV_LOG", log, TRUE);
-	/* Arrival is 7200 s long: 6600 s is past 90 % */
+	/* Signal Garden is 7200 s long: 6600 s is past 90 % */
 	g_setenv("FAKE_MPV_SCRIPT", "file 0;dur 7200;pos 60.5;pause;resume;seek;pos 3000;pos 6600;end", TRUE);
 	player_finished = FALSE;
 	progress_signals = 0;
@@ -1249,7 +1249,7 @@ test_playback_playlist(
 	g_setenv("FAKE_MPV_SCRIPT", "file 0;pos 31;file 1;pos 2;end", TRUE);
 	player_finished = FALSE;
 	g_signal_connect(f->media, "continue-changed", G_CALLBACK(on_continue_changed), NULL);
-	/* Firefly: next up is e2 (at 30 s), then e3 */
+	/* Lantern Run: next up is e2 (at 30 s), then e3 */
 	g_assert_nonnull(launch_media_manager_play(f->media, media_item(f, "jellyfin", jf1, "s1"), NULL, -1, &error));
 	g_assert_no_error(error);
 	run_until_finished();
@@ -1261,7 +1261,7 @@ test_playback_playlist(
 	                                NULL), ==, 1);
 	log_text = read_text(log);
 	g_assert_nonnull(strstr(log_text, "cmd: {\"command\":[\"seek\",30"));
-	g_assert_nonnull(strstr(log_text, "force-media-title\",\"Firefly · S01E03 · Bushwhacked\""));
+	g_assert_nonnull(strstr(log_text, "force-media-title\",\"Lantern Run · S01E03 · Salvage\""));
 	g_unsetenv("FAKE_MPV_SCRIPT");
 	g_unsetenv("FAKE_MPV_LOG");
 }

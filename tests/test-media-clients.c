@@ -167,15 +167,15 @@ test_cli(
 	/* browsing */
 	status = run_cli(f, NULL, &out, &err, "media", "continue", NULL);
 	g_assert_cmpint(status, ==, 0);
-	g_assert_nonnull(strstr(out, "pe2\tSeverance · S01E02 · Episode 2"));
-	g_assert_nonnull(strstr(out, "e2\tFirefly · S01E02 · The Train Job\t0:30/43:20\tin progress"));
+	g_assert_nonnull(strstr(out, "pe2\tNinth Floor · S01E02 · Episode 2"));
+	g_assert_nonnull(strstr(out, "e2\tLantern Run · S01E02 · The Long Haul\t0:30/43:20\tin progress"));
 	RESET();
-	status = run_cli(f, NULL, &out, &err, "media", "episodes", "Firefly", "--season", "1", NULL);
+	status = run_cli(f, NULL, &out, &err, "media", "episodes", "Lantern Run", "--season", "1", NULL);
 	g_assert_cmpint(status, ==, 0);
-	g_assert_nonnull(strstr(out, "e1\tFirefly · S01E01 · Serenity\t-/43:20\twatched"));
-	g_assert_nonnull(strstr(out, "e3\tFirefly · S01E03 · Bushwhacked"));
+	g_assert_nonnull(strstr(out, "e1\tLantern Run · S01E01 · Departure\t-/43:20\twatched"));
+	g_assert_nonnull(strstr(out, "e3\tLantern Run · S01E03 · Salvage"));
 	RESET();
-	status = run_cli(f, NULL, &out, &err, "media", "episodes", "Kind of Blue", "--format", "json", NULL);
+	status = run_cli(f, NULL, &out, &err, "media", "episodes", "Blue Hours", "--format", "json", NULL);
 	g_assert_cmpint(status, ==, 0);
 	g_assert_nonnull(strstr(out, "\"kind\" : \"track\""));
 	RESET();
@@ -185,24 +185,24 @@ test_cli(
 	RESET();
 
 	/* watched, by episode number */
-	status = run_cli(f, NULL, &out, &err, "media", "watched", "Firefly", "--episode", "S01E03", NULL);
+	status = run_cli(f, NULL, &out, &err, "media", "watched", "Lantern Run", "--episode", "S01E03", NULL);
 	g_assert_cmpint(status, ==, 0);
 	g_assert_cmpuint(count_requests("POST /jf1/UserPlayedItems/e3", NULL), ==, 1);
 	RESET();
-	status = run_cli(f, NULL, &out, &err, "media", "watched", "Firefly", "--episode", "S09E09", NULL);
+	status = run_cli(f, NULL, &out, &err, "media", "watched", "Lantern Run", "--episode", "S09E09", NULL);
 	g_assert_cmpint(status, ==, 3);
 	RESET();
 
 	/* play: the player (here `true`) runs; --dry-run shows what it plays
 	 * without asking the server */
-	status = run_cli(f, NULL, &out, &err, "launch", "Arrival", "--dry-run", NULL);
+	status = run_cli(f, NULL, &out, &err, "launch", "Signal Garden", "--dry-run", NULL);
 	g_assert_cmpint(status, ==, 0);
 	g_assert_nonnull(strstr(out, "librelaunch-media:"));
 	g_assert_nonnull(strstr(out, ":m1"));
 	RESET();
-	status = run_cli(f, NULL, &out, &err, "media", "play", "Firefly", "--episode", "S01E02", "--from-start", NULL);
+	status = run_cli(f, NULL, &out, &err, "media", "play", "Lantern Run", "--episode", "S01E02", "--from-start", NULL);
 	g_assert_cmpint(status, ==, 0);
-	g_assert_nonnull(strstr(err, "playing Firefly"));
+	g_assert_nonnull(strstr(err, "playing Lantern Run"));
 	RESET();
 
 	/* a server goes only when asked twice */
@@ -269,24 +269,24 @@ test_tui(
 	/* g w: continue watching, newest first; the detail says what plays */
 	frame = run_tui(f, "gw");
 	g_assert_nonnull(strstr(frame, "Continue watching"));
-	g_assert_nonnull(strstr(frame, "Firefly"));
-	g_assert_nonnull(strstr(frame, "Arrival"));
-	g_assert_true(strstr(frame, "▸") != NULL && strstr(strstr(frame, "▸"), "Firefly") != NULL);
-	g_assert_nonnull(strstr(frame, "next: Firefly · S01E02 · The Train Job at 0:30"));
+	g_assert_nonnull(strstr(frame, "Lantern Run"));
+	g_assert_nonnull(strstr(frame, "Signal Garden"));
+	g_assert_true(strstr(frame, "▸") != NULL && strstr(strstr(frame, "▸"), "Lantern Run") != NULL);
+	g_assert_nonnull(strstr(frame, "next: Lantern Run · S01E02 · The Long Haul at 0:30"));
 	g_clear_pointer(&frame, g_free);
 
 	/* the expanded page of a show: seasons and episodes, watched marks */
-	frame = run_tui(f, "/Firefly\ro");
+	frame = run_tui(f, "/Lantern Run\ro");
 	g_assert_nonnull(strstr(frame, "Episodes"));
 	g_assert_nonnull(strstr(frame, "Season 1"));
-	g_assert_nonnull(strstr(frame, "✓  1. Serenity"));
-	g_assert_nonnull(strstr(frame, "◐  2. The Train Job  0:30 / 43:20"));
-	g_assert_nonnull(strstr(frame, "3. Bushwhacked"));
+	g_assert_nonnull(strstr(frame, "✓  1. Departure"));
+	g_assert_nonnull(strstr(frame, "◐  2. The Long Haul  0:30 / 43:20"));
+	g_assert_nonnull(strstr(frame, "3. Salvage"));
 	g_assert_null(strstr(frame, "Save games"));
 	g_clear_pointer(&frame, g_free);
 
 	/* the compact detail of a movie: its server, where it was left */
-	frame = run_tui(f, "/Arrival\r");
+	frame = run_tui(f, "/Signal Garden\r");
 	g_assert_nonnull(strstr(frame, "Living room · 1:00 / 2:00:00 · in progress"));
 }
 
@@ -516,20 +516,20 @@ ctl_client(
 	g_assert_nonnull(strstr(text, "\"ref\":\"pe2\""));
 	g_assert_nonnull(strstr(text, "\"ref\":\"m1\""));
 	g_clear_pointer(&text, g_free);
-	text = call_text(client, "media.children", "{\"item\":\"Firefly\"}");
+	text = call_text(client, "media.children", "{\"item\":\"Lantern Run\"}");
 	g_assert_nonnull(strstr(text, "\"kind\":\"season\""));
 	g_clear_pointer(&text, g_free);
-	text = call_text(client, "media.children", "{\"item\":\"Firefly\",\"ref\":\"s1s1\"}");
-	g_assert_nonnull(strstr(text, "\"title\":\"Bushwhacked\""));
+	text = call_text(client, "media.children", "{\"item\":\"Lantern Run\",\"ref\":\"s1s1\"}");
+	g_assert_nonnull(strstr(text, "\"title\":\"Salvage\""));
 	g_clear_pointer(&text, g_free);
 
-	text = call_text(client, "media.set_played", "{\"item\":\"Firefly\",\"entry\":\"e1\",\"played\":false}");
+	text = call_text(client, "media.set_played", "{\"item\":\"Lantern Run\",\"entry\":\"e1\",\"played\":false}");
 	g_assert_cmpstr(text, ==, "true");
 	g_assert_cmpuint(count_requests("DELETE /jf1/UserPlayedItems/e1", NULL), ==, 1);
 	g_clear_pointer(&text, g_free);
 
-	text = call_text(client, "media.play", "{\"item\":\"Arrival\",\"start\":0}");
-	g_assert_nonnull(strstr(text, "\"title\":\"Arrival\""));
+	text = call_text(client, "media.play", "{\"item\":\"Signal Garden\",\"start\":0}");
+	g_assert_nonnull(strstr(text, "\"title\":\"Signal Garden\""));
 	g_clear_pointer(&text, g_free);
 
 	text = call_text(client, "media.server_update", "{\"server\":\"Home jf2\",\"enabled\":false,\"name\":\"Parents\"}");
