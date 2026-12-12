@@ -38,6 +38,22 @@ static const gchar *pairs[][2] = {
 	{ "#ff9966", "#ff5e62" }, { "#5433ff", "#20bdff" }, { "#16222a", "#3a6073" }, { "#7f00ff", "#e100ff" },
 };
 
+/* @r, @g, @b (0..1) made readable as an accent on dark and light themes:
+ * saturated enough to read as a colour, bright enough to see */
+static gchar *
+readable_accent(
+	gfloat r,
+	gfloat g,
+	gfloat b
+){
+	gfloat fh, fs, fv;
+	gfloat fr, fg, fb;
+
+	gtk_rgb_to_hsv(r, g, b, &fh, &fs, &fv);
+	gtk_hsv_to_rgb(fh, MAX(fs, 0.45f), CLAMP(fv, 0.65f, 0.95f), &fr, &fg, &fb);
+	return g_strdup_printf("#%02x%02x%02x", (guint)(fr * 255), (guint)(fg * 255), (guint)(fb * 255));
+}
+
 /*
  * The accent of a cover image: the average of its pixels, weighted
  * towards saturated ones (a grey background should not win over the
@@ -75,15 +91,7 @@ image_accent(
 	}
 	if (weight <= 0)
 		return NULL;
-	{
-		gfloat fh, fs, fv;
-		gfloat fr, fg, fb;
-
-		gtk_rgb_to_hsv((gfloat)(r / weight), (gfloat)(g / weight), (gfloat)(b / weight), &fh, &fs, &fv);
-		/* saturated enough to read as a colour, bright enough to see */
-		gtk_hsv_to_rgb(fh, MAX(fs, 0.45f), CLAMP(fv, 0.65f, 0.95f), &fr, &fg, &fb);
-		return g_strdup_printf("#%02x%02x%02x", (guint)(fr * 255), (guint)(fg * 255), (guint)(fb * 255));
-	}
+	return readable_accent((gfloat)(r / weight), (gfloat)(g / weight), (gfloat)(b / weight));
 }
 
 /**
@@ -124,7 +132,15 @@ launch_gtk_item_accent(
 			return accent;
 		}
 	}
+	/* no art: the generated cover's colour, made readable too (its dark
+	 * slates hid the selected sidebar row's label) */
 	launch_gtk_item_colors(item, &top, &bottom);
+	{
+		GdkRGBA rgba;
+
+		if (gdk_rgba_parse(&rgba, top))
+			return readable_accent(rgba.red, rgba.green, rgba.blue);
+	}
 	return g_steal_pointer(&top);
 }
 

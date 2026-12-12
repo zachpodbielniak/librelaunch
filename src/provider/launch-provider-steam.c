@@ -7,8 +7,10 @@
  *
  *   ROOT/steamapps/libraryfolders.vdf   every library folder
  *   LIB/steamapps/appmanifest_ID.acf    one installed app: name, StateFlags
- *   ROOT/appcache/librarycache/ID/      library_600x900.jpg (cover),
- *                                       library_hero.jpg (hero)
+ *   ROOT/appcache/librarycache/ID/      library_600x900.jpg or library_capsule.jpg
+ *                                       (cover), library_hero.jpg (hero), logo.png;
+ *                                       newer clients one folder deeper
+ *                                       (ID/HASH/NAME), older ones flat (ID_NAME)
  *
  * The item reference is the app id.  Launching asks the Steam client
  * (`steam -applaunch ID`, the flatpak's when Steam is the flatpak), which
@@ -30,7 +32,7 @@ is_tool(
 ){
 	static const gchar *prefixes[] = {
 		"Proton", "Steam Linux Runtime", "Steamworks Common Redistributables", "Steam Runtime",
-		"SteamVR", "Steamworks SDK",
+		"Legacy Steam Runtime", "SteamVR", "Steamworks SDK",
 	};
 	guint i;
 
@@ -137,24 +139,55 @@ launch_steam_list_libraries(
 	return (gchar **)g_ptr_array_free(g_steal_pointer(&out), FALSE);
 }
 
-/* the first existing artwork file for @appid among @names */
+/* @name in one of the folders directly under @dir (Steam's per-image
+ * hash folders: librarycache/ID/HASH/NAME), or NULL */
+static gchar *
+find_in_subdirs(
+	const gchar *dir,
+	const gchar *name
+){
+	g_autoptr(GDir) listing = g_dir_open(dir, 0, NULL);
+	const gchar *entry;
+
+	while (listing != NULL && (entry = g_dir_read_name(listing)) != NULL)
+	{
+		g_autofree gchar *candidate = g_build_filename(dir, entry, name, NULL);
+
+		if (g_file_test(candidate, G_FILE_TEST_IS_REGULAR))
+			return g_steal_pointer(&candidate);
+	}
+	return NULL;
+}
+
+/*
+ * the first existing artwork file for @appid among @names (best first).
+ * Steam has kept three layouts of appcache/librarycache:
+ * - ID_NAME (older clients);
+ * - ID/NAME;
+ * - ID/HASH/NAME, one folder per image (since 2025; old games keep ID/NAME
+ *   until Steam refreshes their art).
+ */
 static gchar *
 find_art(
 	const gchar         *root,
 	const gchar         *appid,
 	const gchar * const *names
 ){
+	g_autofree gchar *dir = g_build_filename(root, "appcache", "librarycache", appid, NULL);
 	guint i;
 
 	for (i = 0; names[i] != NULL; i++)
 	{
-		/* current layout: librarycache/ID/NAME; older: librarycache/ID_NAME */
-		g_autofree gchar *nested = g_build_filename(root, "appcache", "librarycache", appid, names[i], NULL);
+		g_autofree gchar *nested = g_build_filename(dir, names[i], NULL);
 		g_autofree gchar *flat_name = g_strdup_printf("%s_%s", appid, names[i]);
 		g_autofree gchar *flat = g_build_filename(root, "appcache", "librarycache", flat_name, NULL);
+		gchar *hashed;
 
 		if (g_file_test(nested, G_FILE_TEST_IS_REGULAR))
 			return g_steal_pointer(&nested);
+		hashed = find_in_subdirs(dir, names[i]);
+		if (hashed != NULL)
+			return hashed;
 		if (g_file_test(flat, G_FILE_TEST_IS_REGULAR))
 			return g_steal_pointer(&flat);
 	}
@@ -279,8 +312,12 @@ describe_manifest(
 	const gchar *root,
 	const gchar *path
 ){
-	static const gchar *cover_names[] = { "library_600x900.jpg", "library_600x900_2x.jpg", "header.jpg", NULL };
-	static const gchar *hero_names[] = { "library_hero.jpg", "library_hero_2x.jpg", NULL };
+	/* portrait covers first (library_capsule.jpg is the newer clients'
+	 * name), the wide header only when there is none */
+	static const gchar *cover_names[] = { "library_600x900_2x.jpg", "library_600x900.jpg", "library_capsule.jpg",
+	                                      "header.jpg", "library_header.jpg", NULL };
+	static const gchar *hero_names[] = { "library_hero_2x.jpg", "library_hero.jpg", NULL };
+	static const gchar *logo_names[] = { "logo_2x.png", "logo.png", NULL };
 	g_autoptr(GVariant) vdf = NULL;
 	LaunchScanResult *result;
 	const gchar *appid;
@@ -301,6 +338,7 @@ describe_manifest(
 	result = launch_scan_result_new(appid, name, LAUNCH_ITEM_KIND_GAME);
 	result->cover = find_art(root, appid, cover_names);
 	result->hero = find_art(root, appid, hero_names);
+	result->logo = find_art(root, appid, logo_names);
 	return result;
 }
 
