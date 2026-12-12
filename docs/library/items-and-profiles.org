@@ -47,3 +47,27 @@ A =LaunchProfile= (=launch-profile.h=) is one way of launching an item. Every it
 =launch_library_save_profile()= inserts a new profile or updates one read from the library, with the same version check as items. It refuses a command that does not parse, an environment entry without ===, and a =via-item= that is missing or is the item itself. =launch_library_set_default_profile()= switches the default; removing the default promotes the next profile; an item's last profile cannot be removed.
 
 Lookups for people: =launch_library_lookup()= resolves an id, an id prefix of 8+ characters, or a title (case-insensitive), reporting an ambiguous title with the candidates; =launch_library_find_profile()= resolves a profile id or name, the default when none is given.
+
+* Merged duplicates
+With =library.merge_duplicates= on (the default), a title that a second provider finds again becomes part of the item already in the library instead of a second card: "DOOM" in Steam and "Doom" in Lutris is one item.
+
+- Titles match after =launch_library_normalize_title()=: case-folded, letters and digits only ("Half-Life 2: Episode One™" = "half life 2 episode one"). The kinds must match too (a game never merges with a tool).
+- The first provider to find it owns the item; its scans update the fields. The later provider gets an /alias/ (the =item_aliases= table, schema migration 2: =provider=, =provider_ref= → item) and a profile named after it ("Lutris") whose =provider-data= is =provider=lutris ref=7=.
+- Launching that profile builds the command through that provider, with its reference; external tracking (Steam's reaper, Lutris's child) follows the same provider.
+- =launch_library_find_item()= resolves aliases, so the merged provider's rescans find the item and add nothing. They contribute only artwork the item lacks.
+- One alias per provider per item: two different Lutris entries with the same title stay two items.
+- Turning the option off stops new merges; existing ones stay. To split an item, remove its profile and the alias goes with the next fresh scan of a new library.
+
+* Icons
+An item added by hand (=librelaunch add=, the =items.add= control method) without an icon gets its provider's: a desktop entry's =Icon=, a flatpak's exported icon, an AppImage's, or, for a Windows program (the =wine= provider), the program's own icon. That one is extracted with =wrestool= and =icotool= from icoutils (Fedora =icoutils=); the largest image is cached as =$XDG_CACHE_HOME/librelaunch/icons/HASH.png=, keyed by the path, size and modification time of the =.exe=. Without icoutils there is no icon and the grid shows a monogram tile. The provider's icon is recorded as the provider's, not as your edit, so a later icon you set wins and a later scan can still replace the provider's.
+
+=launch_service_resolve_icon()= asks the provider; =launch_service_add_item()= adds an item with it.
+
+* Desktop entries
+=librelaunch desktop ITEM= writes =$XDG_DATA_HOME/applications/librelaunch-ID.desktop= (=launch-desktop-entry.h=): the title, the first line of the description, the icon (or the cover art), =Categories=Game;= for games and ROMs and =Utility;= otherwise, and
+
+#+begin_src conf
+Exec='/usr/local/bin/librelaunch' launch ID --detach
+#+end_src
+
+so GNOME's overview, rofi, fuzzel or a gowl menu start the item /through/ librelaunch: its default profile, wrappers and runner apply, and a running primary instance records the session. =librelaunch desktop ITEM --remove= deletes it. The entry carries =X-Librelaunch-Item=ID= so other tools can map it back.

@@ -1,0 +1,63 @@
+#+title: First run
+#+description: Choosing a frontend, the default config, scanning a library, launching, the next steps
+
+* Overview
+librelaunch has no setup wizard: the first start creates an empty library, reads the built-in default config, and scans the providers that need no configuration. This page walks through what happens and what to change first.
+
+* 1. Pick a frontend
+One binary, three frontends:
+
+| Command | Frontend |
+|---------+----------|
+| =librelaunch= | the GTK window (or the CLI when there is no display) |
+| =librelaunch list=, =librelaunch launch hl2=, … | the CLI: a known verb selects it |
+| =librelaunch --daemon= | headless: session tracking, the control socket, the library watch |
+| =librelaunch --picker= | a small quick-launch window, good on a compositor key |
+
+The first instance started (GTK or the daemon) is the /primary/: it owns the control socket and running sessions. Later instances hand work to it. See [[file:../architecture/process-model.org][the process model]].
+
+* 2. The config
+Nothing needs a config file. To start one, write the defaults out with their documentation and edit from there:
+
+#+begin_src bash
+librelaunch --generate-yaml-config > ~/.config/librelaunch/config.yaml
+#+end_src
+
+Or write it in C (compiled by crispy at start): =librelaunch --generate-c-config > ~/.config/librelaunch/config.c=. Every option is in [[file:../configuration/options.org][the options reference]]. The settings dialog in the GTK window writes the same YAML file.
+
+The options worth looking at first:
+
+| Option | Why |
+|--------+-----|
+| =providers.<id>.enabled= | which sources to scan (steam, lutris, flatpak, appimage, emulator, …) |
+| =providers.appimage.dirs= | where your AppImages live |
+| =emulation.rom_dirs= | your ROM folders, one subfolder per system |
+| =library.watch= | rescan when those folders change |
+| =library.merge_duplicates= | one item for a game found by two providers |
+| =ui.theme=, =keys.profile= | looks and keys (=doom=, =emacs=, =vim=) |
+
+* 3. Scan
+The GTK window scans on start when =library.scan_on_start= is on (the default). From the CLI:
+
+#+begin_src bash
+librelaunch scan            # every enabled provider
+librelaunch scan steam      # one
+librelaunch list            # what was found
+#+end_src
+
+Rescans never duplicate items and never overwrite what you changed (titles, icons, descriptions you edited stay yours).
+
+* 4. Launch
+#+begin_src bash
+librelaunch launch 'Half-Life 2'
+librelaunch pick                     # fzf over the library
+#+end_src
+
+In the window: double-click a card, press =RET=, or =SPC l= (doom keys). Each launch runs in its own systemd user scope, so playtime, the exit status and the output log are recorded, and =stop= ends the whole process tree.
+
+* 5. Next steps
+- Metadata and cover art: =librelaunch fetch ITEM= ([[file:../library/metadata.org][metadata]]); SteamGridDB and IGDB need keys stored with =librelaunch secret=.
+- Profiles with gamescope, mangohud, Proton runners: [[file:../launching/profiles.org][profiles]].
+- Tags, collections, saved LQL queries: [[file:../library/organization.org][organization]].
+- Show items in the desktop's own menus: =librelaunch desktop ITEM= ([[file:../library/items-and-profiles.org][items]]).
+- Drive it from scripts, Emacs or an AI agent: [[file:../control/librelaunchctl.org][librelaunchctl]].

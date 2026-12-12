@@ -109,6 +109,26 @@ launch_app_get_frontends(
 	return self->frontends;
 }
 
+static void
+on_merge_changed(
+	LaunchConfig *config,
+	const gchar  *key,
+	gpointer      user_data
+){
+	(void)key;
+	launch_library_set_merge_duplicates(user_data, config->library.merge_duplicates);
+}
+
+static void
+on_default_wrappers_changed(
+	LaunchConfig *config,
+	const gchar  *key,
+	gpointer      user_data
+){
+	(void)key;
+	launch_library_set_default_wrappers(user_data, (const gchar * const *)config->launch.default_wrappers);
+}
+
 /**
  * launch_app_startup:
  * @self: a #LaunchApp
@@ -137,6 +157,12 @@ launch_app_startup(
 	if (self->library == NULL)
 		return FALSE;
 	self->service = launch_service_new(self->config, self->library);
+	launch_library_set_default_wrappers(self->library, (const gchar * const *)self->config->launch.default_wrappers);
+	launch_library_set_merge_duplicates(self->library, self->config->library.merge_duplicates);
+	g_signal_connect_object(self->config, "changed::library.merge_duplicates", G_CALLBACK(on_merge_changed),
+	                        self->library, 0);
+	g_signal_connect_object(self->config, "changed::launch.default_wrappers", G_CALLBACK(on_default_wrappers_changed),
+	                        self->library, 0);
 
 	/* plugins are opt-in: with none enabled nothing is loaded or run */
 	self->plugins = launch_plugin_manager_new(self);
@@ -175,6 +201,19 @@ launch_app_get_library(
 	return self->library;
 }
 
+/* library.watch itself, or a watched path or provider switch: rebuild the watches */
+static void
+on_watch_changed(
+	LaunchConfig *config,
+	const gchar  *key,
+	gpointer      user_data
+){
+	if (g_strcmp0(key, "library.watch") != 0 && !g_str_has_prefix(key, "providers.") &&
+	    g_strcmp0(key, "emulation.rom_dirs") != 0)
+		return;
+	launch_service_set_watching(user_data, config->library.watch);
+}
+
 /**
  * launch_app_start_control:
  * @self: a started #LaunchApp
@@ -204,6 +243,9 @@ launch_app_start_control(
 		g_clear_object(&self->control);
 		return FALSE;
 	}
+	/* the primary instance follows the library's folders (library.watch) */
+	launch_service_set_watching(self->service, self->config->library.watch);
+	g_signal_connect_object(self->config, "changed", G_CALLBACK(on_watch_changed), self->service, 0);
 	return TRUE;
 }
 

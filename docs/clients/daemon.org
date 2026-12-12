@@ -16,6 +16,7 @@ librelaunchctl quit                        # stop it
 - =SIGINT= and =SIGTERM= stop it cleanly (the socket file is removed); so does the =instance.quit= method (=librelaunchctl quit=).
 - Messages go to stderr (the journal under systemd): the socket it serves and the result of the start-up scan.
 - Games it launched keep running when it stops.
+- With =library.watch= it follows the scanned folders and rescans a provider a few seconds after they change (see [[file:../architecture/process-model.org][watching the library]]).
 
 * Windows
 The daemon never draws. =librelaunchctl ui show= asks it for a window: with a display (=WAYLAND_DISPLAY= or =DISPLAY=) it starts =librelaunch --frontend gtk=, which finds the daemon primary and runs attached to it. Starting =librelaunch= yourself does the same.

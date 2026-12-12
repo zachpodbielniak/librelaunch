@@ -48,6 +48,8 @@
 #include "control/launch-control-server.h"
 #include "control/launch-control-client.h"
 #include "control/launch-control-provider.h"
+#include "core/launch-log.h"
+#include "core/launch-desktop-entry.h"
 #include "core/launch-app.h"
 #include "frontend/launch-frontend.h"
 #include "frontend/launch-frontend-registry.h"

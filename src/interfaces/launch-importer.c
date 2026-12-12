@@ -119,3 +119,24 @@ launch_importer_scan(
 	}
 	return iface->scan(self, cancellable, error);
 }
+
+/**
+ * launch_importer_get_watch_paths:
+ * @self: a #LaunchImporter
+ *
+ * Returns: (transfer full) (array zero-terminated=1): files and
+ *   directories to watch for changes (`library.watch`); empty when the
+ *   importer has none
+ */
+gchar **
+launch_importer_get_watch_paths(
+	LaunchImporter *self
+){
+	LaunchImporterInterface *iface;
+
+	g_return_val_if_fail(LAUNCH_IS_IMPORTER(self), NULL);
+	iface = LAUNCH_IMPORTER_GET_IFACE(self);
+	if (iface->get_watch_paths == NULL)
+		return g_new0(gchar *, 1);
+	return iface->get_watch_paths(self);
+}

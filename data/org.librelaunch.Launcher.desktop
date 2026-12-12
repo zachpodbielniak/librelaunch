@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=librelaunch
+GenericName=App and game launcher
+Comment=Launch your apps and games: Steam, Lutris, emulators, flatpaks, AppImages and more
+Exec=librelaunch
+Icon=org.librelaunch.Launcher
+Terminal=false
+Categories=Game;
+Keywords=games;launcher;steam;lutris;emulator;library;
+StartupNotify=true
+Actions=picker;
+
+[Desktop Action picker]
+Name=Quick launch
+Exec=librelaunch --picker

@@ -258,7 +258,7 @@ m_items_add(
 	if (title == NULL)
 		title = g_path_get_basename(program);
 	item = launch_item_new(title, kind_value, provider != NULL ? provider : LAUNCH_PROVIDER_PATH, program);
-	if (!launch_library_add_item(LIBRARY(server), item, NULL, &error))
+	if (!launch_service_add_item(SERVICE(server), item, &error))
 	{
 		launch_control_invocation_return_error(inv, error);
 		return;

@@ -26,12 +26,21 @@ Tests never touch the network, a display, the session bus, or real Steam / Lutri
 | =test-keys= | key names, the doom/emacs/vim keymaps (leader, prefixes, cancel, insert pass-through), user bindings, the command registry, the matcher, the minibuffer (narrowing, selection, accept, cancel, free text), every theme's palette and cycling |
 | =test-control= | the control server in-process: every library method, JSON-RPC framing and error codes, events from another connection, forwarding a launch, a second server refused, stale sockets, directory permissions |
 | =test-ctl= | the real =librelaunch --daemon= with the real =librelaunchctl=: commands, exit statuses, =launch --wait=, the CLI handing launches over, a second daemon refused, MCP handshake and a tool call, =quit= |
-| =test-importers= | the KeyValues parser, Steam (two libraries, tools and uninstalled apps skipped, art, flatpak launch, AppId match), Lutris (a real pga.db), emulator folders (presets, cores, overrides, titles, covers), runners (wine, proton, the default runner, prefixes), a real make build, =/proc= matching and a full external-tracking session |
+| =test-importers= | the KeyValues parser, Steam (two libraries, tools and uninstalled apps skipped, art, flatpak launch, AppId match), Lutris (a real pga.db), emulator folders (presets, cores, overrides, titles, covers), runners (wine, proton, the default runner, prefixes), a real make build, =/proc= matching and a full external-tracking session, merged duplicates (Steam + Lutris, the alias launch, rescans, reopen), =library.watch= (a ROM copied in appears), desktop entry export and removal |
 | =test-metadata= | a local libsoup server standing in for every source: the Steam store and CDN, SteamGridDB with its key, Twitch tokens (cached) and IGDB, ScreenScraper (CRC32 match), libretro-thumbnails, Wikipedia (fallback, disambiguation), AppStream from a metainfo file; merge priority, your edits never overwritten, idempotent fetches, automatic fetches, the art cache, secrets (env, 0600 file, refused 0644 file) |
 | =test-plugins= | opt-in loading and broken manifests, the Lua sandbox (removed libraries, instruction and memory limits, recovery), refused and granted capabilities, before-launch environment and veto on a real launch, a Lua provider scanned and launched, storage and settings, a Tallow plugin, native plugins compiled by crispy and an ABI mismatch |
 | =test-query= | LQL sources and results, smart collections, export/import round trip and idempotence |
 | =test-cli= | the real binary's verbs: add, list in every format, profiles, dry run, launch, sessions, search, query, collections, notes, links, metadata, show, export/remove/import, exit codes, help |
 | =test-main= | the real binary: =--help= examples, =--license=, =--version=, unknown verbs, static linking, =--generate-*-config=, =--config= |
+
+* Integration tests (opt-in)
+=make test-integration= runs =tests/integration/run.sh= against the real system, for what the hermetic suite stubs out. It needs a systemd user manager (it skips otherwise) and uses private XDG directories and a private control socket (=LAUNCH_CONTROL_SOCKET=), so it never touches your library or a running instance:
+
+1. a launch through the CLI in a real systemd user scope; the session records the =librelaunch-…= scope and the program's exit status;
+2. =librelaunch --daemon=, =librelaunchctl watch session= and =librelaunchctl launch --wait=: the watcher sees the session start and end, and =--wait= passes the exit status on;
+3. =librelaunchctl mcp=: =initialize= and =tools/list=.
+
+It is not part of =make release-check= (CI containers have no user manager); run it before a release on a real session.
 
 * GUI runs: xvfb-run only
 Every graphical run while developing goes through =xvfb-run=; nothing opens a window on the developer's display:

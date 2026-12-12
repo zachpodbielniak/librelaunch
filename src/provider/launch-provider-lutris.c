@@ -282,11 +282,24 @@ lutris_scan(
 	return results;
 }
 
+/* the database file */
+static gchar **
+lutris_watch_paths(
+	LaunchImporter *importer
+){
+	gchar *path = launch_lutris_get_database(launch_provider_get_config(LAUNCH_PROVIDER(importer)));
+	gchar **paths = g_new0(gchar *, 2);
+
+	paths[0] = path;
+	return paths;
+}
+
 static void
 launch_lutris_provider_importer_init(
 	LaunchImporterInterface *iface
 ){
 	iface->scan = lutris_scan;
+	iface->get_watch_paths = lutris_watch_paths;
 }
 
 static void

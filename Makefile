@@ -18,6 +18,8 @@ LIB_SOURCES = \
 	src/core/launch-version.c \
 	src/core/launch-enums.c \
 	src/core/launch-app.c \
+	src/core/launch-log.c \
+	src/core/launch-desktop-entry.c \
 	src/config/launch-config-schema.c \
 	src/config/launch-config.c \
 	src/config/launch-config-c.c \
@@ -83,6 +85,8 @@ PUBLIC_HEADERS = \
 	src/core/launch-version.h \
 	src/core/launch-error.h \
 	src/core/launch-enums.h \
+	src/core/launch-desktop-entry.h \
+	src/core/launch-log.h \
 	src/core/launch-app.h \
 	src/config/launch-config-schema.h \
 	src/config/launch-config.h \
@@ -345,6 +349,10 @@ tests test: $(TEST_BINS)
 	if [ $$failed -ne 0 ]; then echo "tests: $$failed of $$ran binaries failed" >&2; exit 1; fi; \
 	echo "tests: all $$ran binaries passed"
 
+.PHONY: test-integration  ## Opt-in: a real systemd scope launch, librelaunchctl watch, MCP handshake
+test-integration: $(BIN_TARGET) $(CTL_TARGET)
+	@tests/integration/run.sh $(BIN_TARGET) $(CTL_TARGET)
+
 # Tests that drive the real binaries need them built first.
 $(OUTDIR)/tests/test-main: $(BIN_TARGET)
 $(OUTDIR)/tests/test-cli: $(BIN_TARGET)
@@ -490,6 +498,9 @@ install: all
 	if [ -d $(TALLOW_DIR)/std ]; then cd $(TALLOW_DIR)/std && find . -name '*.tlw' \
 		-exec install -D -m 0644 {} $(DESTDIR)$(DATADIR)/librelaunch/tallow-std/{} \; ; fi
 	install -m 0644 data/librelaunchctl.1 $(DESTDIR)$(MANDIR)/man1/
+	install -D -m 0644 data/org.librelaunch.Launcher.desktop $(DESTDIR)$(DATADIR)/applications/org.librelaunch.Launcher.desktop
+	install -D -m 0644 data/icons/hicolor/scalable/apps/org.librelaunch.Launcher.svg \
+		$(DESTDIR)$(DATADIR)/icons/hicolor/scalable/apps/org.librelaunch.Launcher.svg
 	sed 's|@BINDIR@|$(BINDIR)|g' data/systemd/librelaunch.service > $(DESTDIR)$(SYSTEMD_USER_DIR)/librelaunch.service
 	if [ -f $(TYPELIB_FILE) ]; then install -d $(DESTDIR)$(GIRDIR) $(DESTDIR)$(TYPELIBDIR); \
 		install -m 0644 $(GIR_FILE) $(DESTDIR)$(GIRDIR)/; install -m 0644 $(TYPELIB_FILE) $(DESTDIR)$(TYPELIBDIR)/; fi
@@ -498,6 +509,8 @@ install: all
 uninstall:
 	rm -f $(DESTDIR)$(BINDIR)/librelaunch $(DESTDIR)$(BINDIR)/librelaunchctl
 	rm -f $(DESTDIR)$(MANDIR)/man1/librelaunchctl.1 $(DESTDIR)$(SYSTEMD_USER_DIR)/librelaunch.service
+	rm -f $(DESTDIR)$(DATADIR)/applications/org.librelaunch.Launcher.desktop
+	rm -f $(DESTDIR)$(DATADIR)/icons/hicolor/scalable/apps/org.librelaunch.Launcher.svg
 	rm -f $(DESTDIR)$(LIBDIR)/$(LIB_BASENAME).* $(DESTDIR)$(PKGCONFIGDIR)/librelaunch-$(API_VERSION).pc
 	rm -rf $(DESTDIR)$(INCLUDEDIR)/librelaunch-$(API_VERSION) $(DESTDIR)$(DATADIR)/librelaunch
 	rm -f $(DESTDIR)$(GIRDIR)/$(GIR_NAMESPACE)-$(API_VERSION).gir $(DESTDIR)$(TYPELIBDIR)/$(GIR_NAMESPACE)-$(API_VERSION).typelib

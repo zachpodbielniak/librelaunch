@@ -30,6 +30,11 @@ The GTK preferences and =librelaunchctl config set= change values through =launc
 
 Options flagged /restart/ in the reference take effect after a restart; options flagged /security/ (plugin switches and grants) make the GTK client ask before changing them (=launch_config_needs_confirmation()=).
 
+* Logging
+=logging.level= (=error=, =warning=, =message=, =info=, =debug=; default =warning=) drops messages less severe than it; =logging.file= also appends every shown message, timestamped, to a file created with mode 0600 (for the daemon under systemd the journal already keeps stderr). Both apply at once when changed. =G_MESSAGES_DEBUG=librelaunch= still shows debug output whatever the level, as everywhere in GLib.
+
+=launch_log_setup()= (=launch-log.h=) installs this writer; each frontend calls it once after loading the config, and =launch_log_level_from_name()= maps the option's names to =GLogLevelFlags=. Programs embedding the library keep their own log handling unless they call it.
+
 * Reading configuration from code
 From C, read members directly (=config->ui.theme=, =config->providers.steam_enabled=). From other languages use the getters with the dotted key (=launch_config_get_string(config, "ui.theme")=) or =launch_config_get_value_text()=. =launch_config_get_warnings()= lists the problems found while loading.
 

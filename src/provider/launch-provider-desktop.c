@@ -315,10 +315,26 @@ system_build_command(
 	GError         **error
 ){
 	g_autoptr(GDesktopAppInfo) info = NULL;
+	const gchar *ref = launch_item_get_provider_ref(item);
 
 	(void)self;
 	(void)profile;
-	info = g_desktop_app_info_new(launch_item_get_provider_ref(item));
+	/* "bin:NAME": a $PATH program without a desktop entry */
+	if (g_str_has_prefix(ref, "bin:"))
+	{
+		g_autofree gchar *path = g_find_program_in_path(ref + 4);
+		const gchar *argv[2];
+
+		if (path == NULL)
+		{
+			g_set_error(error, LAUNCH_ERROR, LAUNCH_ERROR_PROVIDER, "%s is no longer in $PATH", ref + 4);
+			return NULL;
+		}
+		argv[0] = path;
+		argv[1] = NULL;
+		return launch_command_new(argv);
+	}
+	info = g_desktop_app_info_new(ref);
 	if (info == NULL)
 	{
 		g_set_error(error, LAUNCH_ERROR, LAUNCH_ERROR_PROVIDER, "no desktop entry \"%s\" is installed",
@@ -340,6 +356,62 @@ system_resolve_icon(
 	return info != NULL ? info_icon(G_APP_INFO(info)) : NULL;
 }
 
+/* the program names the desktop entries already run */
+static GHashTable *
+desktop_programs(
+	GList *infos
+){
+	GHashTable *names = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	GList *l;
+
+	for (l = infos; l != NULL; l = l->next)
+	{
+		const gchar *exe = G_IS_APP_INFO(l->data) ? g_app_info_get_executable(l->data) : NULL;
+
+		if (exe != NULL)
+			g_hash_table_add(names, g_path_get_basename(exe));
+	}
+	return names;
+}
+
+/* every executable in $PATH that no desktop entry covers, as "bin:NAME" */
+static void
+add_path_binaries(
+	GPtrArray    *results,
+	GList        *infos,
+	GCancellable *cancellable
+){
+	g_autoptr(GHashTable) covered = desktop_programs(infos);
+	g_autoptr(GHashTable) seen = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	g_auto(GStrv) dirs = g_strsplit(g_getenv("PATH") != NULL ? g_getenv("PATH") : "/usr/bin:/bin", ":", -1);
+	guint i;
+
+	for (i = 0; dirs[i] != NULL && !g_cancellable_is_cancelled(cancellable); i++)
+	{
+		g_autoptr(GDir) dir = *dirs[i] != '\0' ? g_dir_open(dirs[i], 0, NULL) : NULL;
+		const gchar *name;
+
+		while (dir != NULL && (name = g_dir_read_name(dir)) != NULL)
+		{
+			g_autofree gchar *path = NULL;
+			g_autofree gchar *ref = NULL;
+			LaunchScanResult *result;
+
+			/* the first directory in $PATH wins, as the shell decides */
+			if (g_hash_table_contains(covered, name) || g_hash_table_contains(seen, name) || name[0] == '.')
+				continue;
+			path = g_build_filename(dirs[i], name, NULL);
+			if (!g_file_test(path, G_FILE_TEST_IS_REGULAR) || !g_file_test(path, G_FILE_TEST_IS_EXECUTABLE))
+				continue;
+			g_hash_table_add(seen, g_strdup(name));
+			ref = g_strdup_printf("bin:%s", name);
+			result = launch_scan_result_new(ref, name, LAUNCH_ITEM_KIND_TOOL);
+			result->description = g_strdup(path);
+			g_ptr_array_add(results, result);
+		}
+	}
+}
+
 /*
  * system_scan:
  *
@@ -357,7 +429,6 @@ system_scan(
 	GList *l;
 	GPtrArray *results;
 
-	(void)importer;
 	results = g_ptr_array_new_with_free_func((GDestroyNotify)launch_scan_result_free);
 	infos = g_app_info_get_all();
 	for (l = infos; l != NULL; l = l->next)
@@ -381,6 +452,10 @@ system_scan(
 			continue;
 		g_ptr_array_add(results, result_from_info(info, g_app_info_get_id(l->data)));
 	}
+
+	/* providers.system.path_binaries: $PATH programs no desktop entry runs */
+	if (launch_provider_get_config(LAUNCH_PROVIDER(importer))->providers.system_path_binaries)
+		add_path_binaries(results, infos, cancellable);
 	g_list_free_full(infos, g_object_unref);
 	return results;
 }

@@ -21,7 +21,7 @@ G_BEGIN_DECLS
 G_DECLARE_FINAL_TYPE(LaunchStore, launch_store, LAUNCH, STORE, GObject)
 
 /* the newest schema migration this build knows */
-#define LAUNCH_STORE_SCHEMA_VERSION (1)
+#define LAUNCH_STORE_SCHEMA_VERSION (2)
 
 LaunchStore *
 launch_store_open(

@@ -811,7 +811,7 @@ verb_add(
 	if (title == NULL)
 		title = g_path_get_basename(ref);
 	item = launch_item_new(title, kind_value, provider != NULL ? provider : LAUNCH_PROVIDER_PATH, ref);
-	if (!launch_library_add_item(cli->library, item, NULL, &error))
+	if (!launch_service_add_item(cli->service, item, &error))
 		return cli_report(error);
 	g_print("%s\n", launch_item_get_id(item));
 	return CLI_OK;
@@ -1947,6 +1947,47 @@ verb_secret(
 	return CLI_USAGE;
 }
 
+/* desktop ITEM [--remove]: a .desktop entry so other launchers start it through librelaunch */
+static gint
+verb_desktop(
+	CliContext  *cli,
+	gint         argc,
+	gchar      **argv
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *path = NULL;
+	gboolean remove = FALSE;
+	LaunchItem *item;
+	gint status;
+	GOptionEntry entries[] = {
+		{ "remove", 'r', 0, G_OPTION_ARG_NONE, &remove, "Remove the entry instead", NULL },
+		{ NULL }
+	};
+
+	if (!cli_parse(verb("desktop"), entries,
+	               "Writes $XDG_DATA_HOME/applications/librelaunch-ID.desktop, so the desktop's menus, rofi or gowl\n"
+	               "start the item through librelaunch (profiles, wrappers and tracking apply).\n\n"
+	               "Examples:\n  librelaunch desktop 'Half-Life 2'\n  librelaunch desktop 'Half-Life 2' --remove",
+	               &argc, &argv))
+		return CLI_USAGE;
+	if (argc != 2)
+	{
+		g_printerr("librelaunch desktop: name one item\n");
+		return CLI_USAGE;
+	}
+	status = CLI_OK;
+	item = cli_lookup(cli, argv[1], &status);
+	if (item == NULL)
+		return status;
+	if (remove)
+		return launch_desktop_entry_remove(launch_item_get_id(item), &error) ? CLI_OK : cli_report(error);
+	path = launch_desktop_entry_export(cli->library, item, &error);
+	if (path == NULL)
+		return cli_report(error);
+	g_print("%s\n", path);
+	return CLI_OK;
+}
+
 /* -- plugins -------------------------------------------------------------------------------- */
 
 static const gchar *
@@ -2277,5 +2318,6 @@ const CliVerb launch_cli_verbs[] = {
 	{ "sources", "", "List metadata sources and their keys", verb_sources },
 	{ "secret", "set|delete NAME", "Store or remove a metadata API key", verb_secret },
 	{ "plugin", "ACTION [ID]", "List, enable, disable, run or create plugins", verb_plugin },
+	{ "desktop", "ITEM", "Export (or --remove) a .desktop entry for an item", verb_desktop },
 	{ NULL, NULL, NULL, NULL }
 };

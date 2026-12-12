@@ -8,6 +8,7 @@
 #include <string.h>
 #include "librelaunch.h"
 #include "launch/launch-session-private.h"
+#include "model/launch-model-private.h"
 
 /**
  * LaunchService:
@@ -56,6 +57,8 @@ struct _LaunchService
 	gulong                  item_added_id;
 	GCancellable           *cancellable;   /* cancelled on dispose */
 	GPtrArray              *launch_hooks;  /* LaunchHook, in order */
+	GPtrArray              *monitors;      /* GFileMonitor while watching */
+	GHashTable             *pending_scans; /* provider id -> timeout source id */
 };
 
 typedef struct
@@ -89,6 +92,9 @@ enum
 
 static guint signals[N_SIGNALS];
 
+static LaunchProvider *profile_provider(LaunchService *self, LaunchItem *item, LaunchProfile *profile,
+                                        LaunchItem **target);
+
 /* how deep "via" items may chain (a ROM through an emulator through ...) */
 #define MAX_VIA_DEPTH (4)
 
@@ -109,6 +115,7 @@ launch_service_dispose(
 	g_queue_clear_full(&self->auto_fetch, g_free);
 	g_clear_object(&self->metadata);
 	g_clear_pointer(&self->launch_hooks, g_ptr_array_unref);
+	launch_service_set_watching(self, FALSE);
 	g_clear_object(&self->sessions);
 	g_clear_object(&self->providers);
 	g_clear_object(&self->library);
@@ -404,6 +411,225 @@ launch_service_new(
 	return self;
 }
 
+/* -- library.watch --------------------------------------------------------- */
+
+/* how long changes must settle before the rescan */
+#define WATCH_SETTLE_SECONDS (3)
+
+static void
+on_watch_scanned(
+	GObject      *source,
+	GAsyncResult *result,
+	gpointer      user_data
+){
+	g_autoptr(GError) error = NULL;
+
+	(void)user_data;
+	if (!launch_service_scan_finish(LAUNCH_SERVICE(source), result, NULL, NULL, &error) &&
+	    !g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
+		g_debug("watch: rescan failed: %s", error->message);
+}
+
+typedef struct
+{
+	LaunchService *service;   /* weak through the pending table */
+	gchar         *provider;
+} SettleData;
+
+static void
+settle_data_free(
+	gpointer data
+){
+	SettleData *settle = data;
+
+	g_free(settle->provider);
+	g_free(settle);
+}
+
+static gboolean
+on_settled(
+	gpointer user_data
+){
+	SettleData *settle = user_data;
+	LaunchService *self = settle->service;
+
+	g_hash_table_remove(self->pending_scans, settle->provider);
+	g_debug("watch: %s changed, rescanning", settle->provider);
+	launch_service_scan_async(self, settle->provider, self->cancellable, on_watch_scanned, NULL);
+	return G_SOURCE_REMOVE;
+}
+
+static void
+on_watched_change(
+	GFileMonitor      *monitor,
+	GFile             *file,
+	GFile             *other,
+	GFileMonitorEvent  event,
+	gpointer           user_data
+){
+	LaunchService *self = user_data;
+	const gchar *provider = g_object_get_data(G_OBJECT(monitor), "launch-provider");
+	SettleData *settle;
+	guint id;
+
+	(void)file;
+	(void)other;
+	if (event == G_FILE_MONITOR_EVENT_ATTRIBUTE_CHANGED || event == G_FILE_MONITOR_EVENT_PRE_UNMOUNT)
+		return;
+	/* restart the settle timer for this provider */
+	id = GPOINTER_TO_UINT(g_hash_table_lookup(self->pending_scans, provider));
+	if (id != 0)
+		g_source_remove(id);
+	settle = g_new0(SettleData, 1);
+	settle->service = self;
+	settle->provider = g_strdup(provider);
+	id = g_timeout_add_seconds_full(G_PRIORITY_DEFAULT, WATCH_SETTLE_SECONDS, on_settled, settle, settle_data_free);
+	g_hash_table_replace(self->pending_scans, g_strdup(provider), GUINT_TO_POINTER(id));
+}
+
+/**
+ * launch_service_set_watching:
+ * @self: a #LaunchService
+ * @watching: watch or stop
+ *
+ * With @watching, follows the directories and files every enabled
+ * importer names (launch_importer_get_watch_paths()) and rescans that
+ * provider a few seconds after they change: new ROMs, AppImages or Steam
+ * installs appear on their own.  The primary instance does this when
+ * `library.watch` is on.  Watching again rebuilds the watches.
+ */
+void
+launch_service_set_watching(
+	LaunchService *self,
+	gboolean       watching
+){
+	GListModel *providers;
+	guint i;
+
+	g_return_if_fail(LAUNCH_IS_SERVICE(self));
+	if (self->pending_scans != NULL)
+	{
+		GHashTableIter iter;
+		gpointer id;
+
+		g_hash_table_iter_init(&iter, self->pending_scans);
+		while (g_hash_table_iter_next(&iter, NULL, &id))
+			g_source_remove(GPOINTER_TO_UINT(id));
+		g_clear_pointer(&self->pending_scans, g_hash_table_unref);
+	}
+	if (self->monitors != NULL)
+	{
+		for (i = 0; i < self->monitors->len; i++)
+		{
+			GFileMonitor *monitor = g_ptr_array_index(self->monitors, i);
+
+			g_signal_handlers_disconnect_by_data(monitor, self);
+			g_file_monitor_cancel(monitor);
+		}
+		g_clear_pointer(&self->monitors, g_ptr_array_unref);
+	}
+	if (!watching || self->providers == NULL)
+		return;
+
+	self->monitors = g_ptr_array_new_with_free_func(g_object_unref);
+	self->pending_scans = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	providers = launch_provider_registry_list(self->providers);
+	for (i = 0; i < g_list_model_get_n_items(providers); i++)
+	{
+		g_autoptr(LaunchProvider) provider = g_list_model_get_item(providers, i);
+		g_auto(GStrv) paths = NULL;
+		guint j;
+
+		if (!LAUNCH_IS_IMPORTER(provider) || !launch_service_is_provider_enabled(self, launch_provider_get_id(provider)))
+			continue;
+		paths = launch_importer_get_watch_paths(LAUNCH_IMPORTER(provider));
+		for (j = 0; paths != NULL && paths[j] != NULL; j++)
+		{
+			g_autoptr(GFile) file = g_file_new_for_path(paths[j]);
+			GFileMonitor *monitor;
+
+			if (!g_file_test(paths[j], G_FILE_TEST_EXISTS))
+				continue;
+			monitor = g_file_test(paths[j], G_FILE_TEST_IS_DIR)
+			          ? g_file_monitor_directory(file, G_FILE_MONITOR_WATCH_MOVES, NULL, NULL)
+			          : g_file_monitor_file(file, G_FILE_MONITOR_NONE, NULL, NULL);
+			if (monitor == NULL)
+				continue;
+			g_object_set_data_full(G_OBJECT(monitor), "launch-provider", g_strdup(launch_provider_get_id(provider)),
+			                       g_free);
+			g_signal_connect(monitor, "changed", G_CALLBACK(on_watched_change), self);
+			g_ptr_array_add(self->monitors, monitor);
+		}
+	}
+}
+
+/**
+ * launch_service_get_watching:
+ * @self: a #LaunchService
+ *
+ * Returns: whether the service watches its importers' paths
+ */
+gboolean
+launch_service_get_watching(
+	LaunchService *self
+){
+	g_return_val_if_fail(LAUNCH_IS_SERVICE(self), FALSE);
+	return self->monitors != NULL;
+}
+
+/**
+ * launch_service_resolve_icon:
+ * @self: a #LaunchService
+ * @item: an item
+ *
+ * Asks the item's provider for an icon (a desktop entry's, a flatpak's, a
+ * Windows program's own).
+ *
+ * Returns: (transfer full) (nullable): an icon name or image path
+ */
+gchar *
+launch_service_resolve_icon(
+	LaunchService *self,
+	LaunchItem    *item
+){
+	g_autoptr(LaunchItem) target = NULL;
+	LaunchProvider *provider;
+
+	g_return_val_if_fail(LAUNCH_IS_SERVICE(self), NULL);
+	g_return_val_if_fail(LAUNCH_IS_ITEM(item), NULL);
+	provider = profile_provider(self, item, NULL, &target);
+	return provider != NULL ? launch_provider_resolve_icon(provider, target) : NULL;
+}
+
+/**
+ * launch_service_add_item:
+ * @self: a #LaunchService
+ * @item: a new item
+ * @error: return location for a #GError
+ *
+ * Adds @item to the library with the provider's icon when it has none
+ * (recorded as the provider's, not as your choice).
+ *
+ * Returns: %TRUE when added
+ */
+gboolean
+launch_service_add_item(
+	LaunchService  *self,
+	LaunchItem     *item,
+	GError        **error
+){
+	g_return_val_if_fail(LAUNCH_IS_SERVICE(self), FALSE);
+	g_return_val_if_fail(LAUNCH_IS_ITEM(item), FALSE);
+	if (*launch_item_get_icon(item) == '\0')
+	{
+		g_autofree gchar *icon = launch_service_resolve_icon(self, item);
+
+		if (icon != NULL)
+			launch_item_apply_scanned(item, NULL, launch_item_get_kind(item), icon, NULL);
+	}
+	return launch_library_add_item(self->library, item, NULL, error);
+}
+
 /**
  * launch_service_add_launch_hook:
  * @self: a #LaunchService
@@ -681,6 +907,35 @@ sandbox_to_argv(
 /* -- building the command ----------------------------------------------------- */
 
 /*
+ * profile_provider:
+ *
+ * The provider @profile launches through and the item it is given: the
+ * item's own, or, for a profile of a merged duplicate (provider data
+ * "provider=ID ref=REF"), that provider with a stand-in item carrying
+ * its reference.
+ */
+static LaunchProvider *
+profile_provider(
+	LaunchService  *self,
+	LaunchItem     *item,
+	LaunchProfile  *profile,
+	LaunchItem    **target
+){
+	g_autofree gchar *alias_provider = NULL;
+	g_autofree gchar *alias_ref = NULL;
+
+	alias_provider = launch_source_get_build_option(profile, "provider");
+	alias_ref = launch_source_get_build_option(profile, "ref");
+	if (alias_provider != NULL && alias_ref != NULL)
+	{
+		*target = launch_item_new(launch_item_get_title(item), launch_item_get_kind(item), alias_provider, alias_ref);
+		return launch_provider_registry_lookup(self->providers, alias_provider);
+	}
+	*target = g_object_ref(item);
+	return launch_provider_registry_lookup(self->providers, launch_item_get_provider(item));
+}
+
+/*
  * base_command:
  *
  * Steps 1-2 of the pipeline for @item/@profile: the program and the
@@ -773,16 +1028,18 @@ base_command(
 	}
 	else
 	{
+		g_autoptr(LaunchItem) target = NULL;
 		LaunchProvider *provider;
 
-		provider = launch_provider_registry_lookup(self->providers, launch_item_get_provider(item));
+		/* a merged duplicate's profile launches through its own provider */
+		provider = profile_provider(self, item, profile, &target);
 		if (provider == NULL)
 		{
 			g_set_error(error, LAUNCH_ERROR, LAUNCH_ERROR_NOT_FOUND, "no provider \"%s\" for \"%s\"",
-			            launch_item_get_provider(item), launch_item_get_title(item));
+			            launch_item_get_provider(target), launch_item_get_title(item));
 			return NULL;
 		}
-		command = launch_provider_build_command(provider, item, profile, error);
+		command = launch_provider_build_command(provider, target, profile, error);
 		if (command == NULL)
 			return NULL;
 	}
@@ -1280,10 +1537,11 @@ launch_service_launch(
 	 * the program's processes instead of the launcher */
 	if (self->config->launch.external_tracking)
 	{
-		LaunchProvider *provider = launch_provider_registry_lookup(self->providers, launch_item_get_provider(item));
+		g_autoptr(LaunchItem) target = NULL;
+		LaunchProvider *provider = profile_provider(self, item, chosen, &target);
 
 		if (provider != NULL && *launch_profile_get_command(chosen) == '\0')
-			data->pattern = launch_provider_get_external_match(provider, item);
+			data->pattern = launch_provider_get_external_match(provider, target);
 		if (data->pattern != NULL && *data->pattern != '\0')
 			data->poll_id = g_timeout_add_seconds(EXTERNAL_POLL_SECONDS, on_external_poll, data);
 	}

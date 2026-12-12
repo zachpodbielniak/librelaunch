@@ -161,6 +161,30 @@ launch_service_add_launch_hook(
 	GDestroyNotify           destroy
 );
 
+void
+launch_service_set_watching(
+	LaunchService *self,
+	gboolean       watching
+);
+
+gboolean
+launch_service_get_watching(
+	LaunchService *self
+);
+
+gchar *
+launch_service_resolve_icon(
+	LaunchService *self,
+	LaunchItem    *item
+);
+
+gboolean
+launch_service_add_item(
+	LaunchService  *self,
+	LaunchItem     *item,
+	GError        **error
+);
+
 G_END_DECLS
 
 #endif /* LAUNCH_SERVICE_H */

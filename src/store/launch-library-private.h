@@ -28,6 +28,9 @@ struct _LaunchLibrary
 	GListStore  *collections;  /* owned LaunchCollection, by position */
 	gint64       data_version; /* PRAGMA data_version at the last (re)load */
 	gboolean     store_loaded; /* the first load happened: later ones are reloads */
+	gchar      **default_wrappers; /* for the default profile of new items */
+	gboolean     merge_duplicates; /* fold one title from several providers */
+	GHashTable  *aliases;          /* "provider\x1fref" -> item id */
 };
 
 enum

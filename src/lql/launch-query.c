@@ -150,6 +150,8 @@ sessions_table(
 	lql_table_add_column(table, "ended", LQL_VALUE_TYPE_TIMESTAMP);
 	lql_table_add_column(table, "duration", LQL_VALUE_TYPE_INT);
 	lql_table_add_column(table, "exit_status", LQL_VALUE_TYPE_INT);
+	lql_table_add_column(table, "scope", LQL_VALUE_TYPE_STRING);
+	lql_table_add_column(table, "log", LQL_VALUE_TYPE_STRING);
 
 	sessions = launch_library_list_sessions(library, NULL, 0);
 	for (i = 0; i < sessions->len; i++)
@@ -168,6 +170,9 @@ sessions_table(
 		                                                     : lql_value_new_null());
 		lql_record_take(row, "exit_status", record->ended > 0 ? lql_value_new_int(record->exit_status)
 		                                                        : lql_value_new_null());
+		lql_record_take(row, "scope", record->scope != NULL ? lql_value_new_string(record->scope) : lql_value_new_null());
+		lql_record_take(row, "log", record->log_path != NULL ? lql_value_new_string(record->log_path)
+		                                                     : lql_value_new_null());
 		lql_table_take_row(table, row);
 	}
 	return table;
