@@ -140,6 +140,21 @@ launch_library_list_sessions(
 	guint          limit
 );
 
+gchar *
+launch_library_export(
+	LaunchLibrary  *self,
+	GError        **error
+);
+
+gboolean
+launch_library_import(
+	LaunchLibrary  *self,
+	const gchar    *text,
+	guint          *added,
+	guint          *updated,
+	GError        **error
+);
+
 /* -- tags -- */
 
 gboolean

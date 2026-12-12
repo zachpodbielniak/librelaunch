@@ -13,7 +13,7 @@ Innermost first; each step wraps the command the previous one produced (a =Launc
 5. *Wrappers.* In list order, the first outermost: =gamemode= becomes =gamemoderun=, =gamescope ARGS= gets its =--=, anything else is a prefix command. See [[file:../launching/wrappers.org][wrappers]].
 6. *Sandbox.* =nonet=, =firejail=, =firejail-nonet=, =bwrap:ARGS=, =firejail:ARGS=.
 7. *Pre-launch.* =/bin/sh -c 'PRE; exec "$@"'= runs the profile's shell command in the same process, which then becomes the program, so it shares the session's scope and environment.
-8. *Identity.* =LAUNCH_ITEM_ID=, =LAUNCH_ITEM_TITLE= and =LAUNCH_PROFILE= are set for the program and its scripts.
+8. *Identity* (at launch only, not in previews). =LAUNCH_ITEM_ID=, =LAUNCH_ITEM_TITLE= and =LAUNCH_PROFILE= are set for the program and its scripts.
 9. *Scope.* With a systemd user manager and =launch.systemd_scope=, =systemd-run --user --scope --collect --unit=librelaunch-SLUG-XXXXXXXX.scope --= so every process the program starts belongs to one unit (stop and kill reach all of them).
 
 * Running

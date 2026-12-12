@@ -44,7 +44,7 @@ static const gchar help_description[] =
 	"  librelaunch list --format=fzf       one item per line for fzf\n"
 	"  librelaunch pick                    choose with fzf and launch\n"
 	"  librelaunch launch 'Half-Life 2' -p 'gamescope 1440p'\n"
-	"  librelaunch query 'items | filter favorite | sort last_played desc'\n"
+	"  librelaunch query 'items | filter favorite | sort last_played DESC'\n"
 	"  librelaunch --daemon                run headless (see librelaunchctl)\n"
 	"  librelaunch --generate-yaml-config > ~/.config/librelaunch/config.yaml\n"
 	"  librelaunch --generate-c-config > ~/.config/librelaunch/config.c\n"

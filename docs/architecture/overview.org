@@ -34,6 +34,7 @@ Every write has exactly one owner. Records (items, profiles, tags, notes, links,
 | =launch-library.h= | =LaunchLibrary=, the record write boundary: see [[file:../library/storage.org][storage]] |
 | =launch-service.h= | =LaunchService=, the operation layer: see [[file:launch-pipeline.org][the launch pipeline]] |
 | =launch-command.h=, =launch-session.h= | commands and sessions |
+| =launch-query.h= | LQL over the library: see [[file:../library/lql.org][LQL]] |
 | =launch-provider.h=, =launch-provider-registry.h=, =launch-builtin-providers.h=, =launch-importer.h= | providers: see [[file:../providers/index.org][providers]] |
 | =launch-frontend.h= | =LaunchFrontend=, see [[file:frontends.org][frontends]] |
 | =launch-frontend-registry.h= | =LaunchFrontendRegistry= and the selection rule |

@@ -233,6 +233,6 @@ LIB_CFLAGS = $(CFLAGS_BASE) $(CFLAGS_OPT) $(CFLAGS_SAN) $(LIB_PKG_CFLAGS) $(OPT_
 # headers need (make layering-check enforces the rest).
 CLIENT_ALL_CFLAGS = $(CFLAGS_BASE) $(CFLAGS_OPT) $(CFLAGS_SAN) $(LIB_PKG_CFLAGS) $(CLIENT_CFLAGS) \
                     -DG_LOG_DOMAIN=\"LaunchClient\" -DGLIB_VERSION_MIN_REQUIRED=GLIB_VERSION_2_80 \
-                    -Isrc -I$(OUTDIR)
+                    -Isrc -Iclients -I$(OUTDIR)
 
 LIB_LDFLAGS = $(LDFLAGS_SAN) $(HARDEN_LDFLAGS) $(LIB_PKG_LIBS) $(OPT_LIBS) -ldl -lm

@@ -1,0 +1,45 @@
+#+title: LQL: querying the library
+#+description: The query sources, their columns, and smart collections
+
+librelaunch embeds liblql (libre query language). =librelaunch query 'LQL'=, smart collections, and later the GTK filter bar and the control socket's =query= method all run LQL against snapshots of the library (=launch_query_run()=, =launch_query_items()= in =launch-query.h=). liblql stays a private dependency: results come back as =LaunchQueryResult= (rows and named columns, as text, CSV, JSON or an aligned table).
+
+* Sources
+Each query starts with one of these source commands. Their column names are part of the query language you write smart collections in and never change.
+
+** =items=
+| Column | Type | Notes |
+|--------+------+-------|
+| =id= | string | |
+| =title=, =sort_title= | string | |
+| =kind= | string | app, game, rom, tool, link |
+| =provider=, =provider_ref= | string | |
+| =description= | string | |
+| =favorite=, =hidden= | boolean | |
+| =rating= | int | 0-10 |
+| =status= | string | none, backlog, playing, completed, abandoned, wishlist |
+| =tags= | array of strings | test with ="rpg" in tags= |
+| =added=, =updated=, =last_played= | timestamp | null when never |
+| =playtime= | int | seconds |
+| =playtime_h= | double | hours |
+| =launch_count= | int | |
+
+** =sessions=
+=id=, =item_id=, =title=, =profile_id=, =started=, =ended= (null while running), =duration= (seconds; null while running), =exit_status=.
+
+** =tags=
+=name=, =items= (how many items carry it).
+
+** =collections=
+=id=, =name=, =description=, =smart= (boolean), =query=.
+
+* Examples
+#+begin_src bash
+librelaunch query 'items | filter favorite | sort last_played DESC | limit 10'
+librelaunch query 'items | filter "rpg" in tags and playtime_h < 1 | fields title'
+librelaunch query 'items | filter status == "backlog" and kind == "game" | sort added DESC'
+librelaunch query 'sessions | summarize hours = sum(duration) / 3600, by: title'
+librelaunch query 'tags | sort items DESC' --format=json
+#+end_src
+
+* Smart collections
+A collection with a query is smart: =launch_library_list_collection_items()= runs the query each time and maps the rows' =id= column back to the canonical items, in the query's order. So the query must keep =id= (=fields title= alone would not define a collection). Create one with =librelaunch collection create Unplayed --query 'items | filter launch_count == 0'=.
