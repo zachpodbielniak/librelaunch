@@ -1,0 +1,35 @@
+#+title: Organization
+#+description: Tags, collections, smart collections, notes, links, metadata and artwork
+
+* Tags
+=launch_library_set_tags()= replaces an item's tags; =launch_library_add_tag()= and =launch_library_remove_tag()= change one. Tags are trimmed, empty ones dropped, case-insensitive duplicates folded, and the list sorted. A tag no item uses any more is deleted. =launch_library_list_tags()= lists every tag in use.
+
+* Collections
+A =LaunchCollection= (=launch-records.h=) is a named group with a description, an icon and a sidebar position. Names are unique.
+- A /manual/ collection lists its members: =launch_library_add_to_collection()=, =launch_library_remove_from_collection()=, =launch_library_list_collection_items()= (in the order they were added).
+- A /smart/ collection has an LQL query and contains whatever it returns, for example =items | filter "rpg" in tags and playtime_h < 1=. Members cannot be added by hand. Its contents come from the query layer (see [[file:lql.org][LQL]]).
+
+=launch_library_get_collections()= is a =GListModel= the sidebar binds to; =LaunchLibrary::collections-changed= fires after any change.
+
+* Notes
+Any number of notes per item, in org-mode text, with creation and edit times: =launch_library_add_note()=, =launch_library_update_note()=, =launch_library_remove_note()=, =launch_library_list_notes()=. Notes are full-text searchable.
+
+* Links
+Related links (store pages, wikis, guides, videos) with a label and a free-form kind: =launch_library_add_link()=, =launch_library_remove_link()=, =launch_library_list_links()=. Only =http=, =https=, =file=, =steam=, =lutris= and =mailto= addresses are accepted, so a link can never be a =javascript:= or other surprising scheme.
+
+* Metadata
+Free-form fields per item (=developer=, =publisher=, =genres=, =release_date=, =players=, ...) with the source that set them: =launch_library_set_metadata()=, =launch_library_get_metadata()=, =launch_library_list_metadata()=. Keys are 1-64 lowercase letters, digits, =_= or =.=. A value you set (source =user=) is never replaced by a metadata source; one source's value replaces another's. Setting an empty value removes the field.
+
+* Artwork
+One record per kind (=LaunchArtworkKind=: icon, cover, hero, logo, background, screenshot) with a local path, the URL it came from and its source: =launch_library_set_artwork()=, =launch_library_get_artwork()=, =launch_library_list_artwork()=. As with metadata, your choice beats a source's.
+
+* Search
+=launch_library_search()= is full-text search over titles, descriptions, tags and notes (SQLite FTS5), best matches first. Every typed word must match as a prefix, so "half lif" finds "Half-Life 2". Words are quoted before they reach FTS5: its operators in what you type are searched for, never interpreted.
+
+* Signals
+| Signal | When |
+|--------+------|
+| =items-changed= (GListModel) | the model's contents or order changed |
+| =item-added=, =item-changed=, =item-removed= | after an item's row was written |
+| =records-changed::WHAT= | a per-item record changed; =WHAT= is =profiles=, =notes=, =links=, =metadata=, =artwork= or =collections= |
+| =collections-changed= | a collection or its membership changed |

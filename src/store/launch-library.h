@@ -1,0 +1,340 @@
+/* launch-library.h - the library: every item and its records
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+#ifndef LAUNCH_LIBRARY_H
+#define LAUNCH_LIBRARY_H
+
+#if !defined(LAUNCH_INSIDE) && !defined(LAUNCH_COMPILATION)
+#error "Only <librelaunch.h> can be included directly."
+#endif
+
+#include <gio/gio.h>
+#include "core/launch-types.h"
+#include "model/launch-item.h"
+#include "model/launch-profile.h"
+#include "model/launch-records.h"
+
+G_BEGIN_DECLS
+
+#define LAUNCH_TYPE_LIBRARY (launch_library_get_type ())
+G_DECLARE_FINAL_TYPE(LaunchLibrary, launch_library, LAUNCH, LIBRARY, GObject)
+
+LaunchLibrary *
+launch_library_open(
+	const gchar  *path,
+	GError      **error
+);
+
+gchar *
+launch_library_get_default_path(
+	void
+);
+
+const gchar *
+launch_library_get_path(
+	LaunchLibrary *self
+);
+
+gboolean
+launch_library_reload(
+	LaunchLibrary  *self,
+	GError        **error
+);
+
+gboolean
+launch_library_reload_if_changed(
+	LaunchLibrary  *self,
+	GError        **error
+);
+
+/* -- items -- */
+
+LaunchItem *
+launch_library_get_item_by_id(
+	LaunchLibrary *self,
+	const gchar   *id
+);
+
+LaunchItem *
+launch_library_find_item(
+	LaunchLibrary *self,
+	const gchar   *provider,
+	const gchar   *provider_ref
+);
+
+LaunchItem *
+launch_library_lookup(
+	LaunchLibrary  *self,
+	const gchar    *id_or_title,
+	GError        **error
+);
+
+gboolean
+launch_library_add_item(
+	LaunchLibrary  *self,
+	LaunchItem     *item,
+	LaunchProfile  *profile,
+	GError        **error
+);
+
+gboolean
+launch_library_save_item(
+	LaunchLibrary  *self,
+	LaunchItem     *item,
+	GError        **error
+);
+
+gboolean
+launch_library_remove_item(
+	LaunchLibrary  *self,
+	const gchar    *id,
+	GError        **error
+);
+
+GListModel *
+launch_library_search(
+	LaunchLibrary  *self,
+	const gchar    *text,
+	GError        **error
+);
+
+/* -- tags -- */
+
+gboolean
+launch_library_set_tags(
+	LaunchLibrary        *self,
+	const gchar          *item_id,
+	const gchar * const  *tags,
+	GError              **error
+);
+
+gboolean
+launch_library_add_tag(
+	LaunchLibrary  *self,
+	const gchar    *item_id,
+	const gchar    *tag,
+	GError        **error
+);
+
+gboolean
+launch_library_remove_tag(
+	LaunchLibrary  *self,
+	const gchar    *item_id,
+	const gchar    *tag,
+	GError        **error
+);
+
+gchar **
+launch_library_list_tags(
+	LaunchLibrary *self
+);
+
+/* -- profiles -- */
+
+GListModel *
+launch_library_list_profiles(
+	LaunchLibrary *self,
+	const gchar   *item_id
+);
+
+LaunchProfile *
+launch_library_get_profile(
+	LaunchLibrary *self,
+	const gchar   *profile_id
+);
+
+LaunchProfile *
+launch_library_get_default_profile(
+	LaunchLibrary *self,
+	const gchar   *item_id
+);
+
+LaunchProfile *
+launch_library_find_profile(
+	LaunchLibrary  *self,
+	const gchar    *item_id,
+	const gchar    *id_or_name,
+	GError        **error
+);
+
+gboolean
+launch_library_save_profile(
+	LaunchLibrary  *self,
+	const gchar    *item_id,
+	LaunchProfile  *profile,
+	GError        **error
+);
+
+gboolean
+launch_library_remove_profile(
+	LaunchLibrary  *self,
+	const gchar    *profile_id,
+	GError        **error
+);
+
+gboolean
+launch_library_set_default_profile(
+	LaunchLibrary  *self,
+	const gchar    *profile_id,
+	GError        **error
+);
+
+/* -- notes and links -- */
+
+LaunchNote *
+launch_library_add_note(
+	LaunchLibrary  *self,
+	const gchar    *item_id,
+	const gchar    *text,
+	GError        **error
+);
+
+gboolean
+launch_library_update_note(
+	LaunchLibrary  *self,
+	gint64          note_id,
+	const gchar    *text,
+	GError        **error
+);
+
+gboolean
+launch_library_remove_note(
+	LaunchLibrary  *self,
+	gint64          note_id,
+	GError        **error
+);
+
+GPtrArray *
+launch_library_list_notes(
+	LaunchLibrary *self,
+	const gchar   *item_id
+);
+
+LaunchLink *
+launch_library_add_link(
+	LaunchLibrary  *self,
+	const gchar    *item_id,
+	const gchar    *url,
+	const gchar    *label,
+	const gchar    *kind,
+	GError        **error
+);
+
+gboolean
+launch_library_remove_link(
+	LaunchLibrary  *self,
+	gint64          link_id,
+	GError        **error
+);
+
+GPtrArray *
+launch_library_list_links(
+	LaunchLibrary *self,
+	const gchar   *item_id
+);
+
+/* -- metadata and artwork -- */
+
+gboolean
+launch_library_set_metadata(
+	LaunchLibrary  *self,
+	const gchar    *item_id,
+	const gchar    *key,
+	const gchar    *value,
+	const gchar    *source,
+	GError        **error
+);
+
+gchar *
+launch_library_get_metadata(
+	LaunchLibrary *self,
+	const gchar   *item_id,
+	const gchar   *key
+);
+
+GPtrArray *
+launch_library_list_metadata(
+	LaunchLibrary *self,
+	const gchar   *item_id
+);
+
+gboolean
+launch_library_set_artwork(
+	LaunchLibrary      *self,
+	const gchar        *item_id,
+	LaunchArtworkKind   kind,
+	const gchar        *path,
+	const gchar        *url,
+	const gchar        *source,
+	GError            **error
+);
+
+LaunchArtwork *
+launch_library_get_artwork(
+	LaunchLibrary     *self,
+	const gchar       *item_id,
+	LaunchArtworkKind  kind
+);
+
+GPtrArray *
+launch_library_list_artwork(
+	LaunchLibrary *self,
+	const gchar   *item_id
+);
+
+/* -- collections -- */
+
+GListModel *
+launch_library_get_collections(
+	LaunchLibrary *self
+);
+
+LaunchCollection *
+launch_library_get_collection(
+	LaunchLibrary *self,
+	const gchar   *id_or_name
+);
+
+gboolean
+launch_library_save_collection(
+	LaunchLibrary     *self,
+	LaunchCollection  *collection,
+	GError           **error
+);
+
+gboolean
+launch_library_remove_collection(
+	LaunchLibrary  *self,
+	const gchar    *collection_id,
+	GError        **error
+);
+
+gboolean
+launch_library_add_to_collection(
+	LaunchLibrary  *self,
+	const gchar    *collection_id,
+	const gchar    *item_id,
+	GError        **error
+);
+
+gboolean
+launch_library_remove_from_collection(
+	LaunchLibrary  *self,
+	const gchar    *collection_id,
+	const gchar    *item_id,
+	GError        **error
+);
+
+GListModel *
+launch_library_list_collection_items(
+	LaunchLibrary  *self,
+	const gchar    *collection_id,
+	GError        **error
+);
+
+G_END_DECLS
+
+#endif /* LAUNCH_LIBRARY_H */

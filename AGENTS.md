@@ -5,7 +5,7 @@ Guide for agents and contributors working on librelaunch: a library-first app an
 ## Library first
 
 - Every decision lives in `src/` (the library). `clients/` holds presentation only: GTK widgets, CLI formatting, the daemon's loop. A new feature lands in the library with a headless test first, then gets a frontend.
-- One operation, one owner: launching, scanning, tagging, editing notes and every other write goes through `LaunchService` (`src/core/`). A GTK button, a CLI verb, a control-socket method, an MCP tool, a keymap command and a plugin hook all call the same function; none of them may bypass its validation or events.
+- One write, one owner: records (items, profiles, tags, notes, links, metadata, artwork, collections) are written only through `LaunchLibrary` (`src/store/`); operations (launch, stop, scan, fetch metadata) only through `LaunchService` (`src/core/`). A GTK button, a CLI verb, a control-socket method, an MCP tool, a keymap command and a plugin hook all call the same function; none of them may bypass its validation, transaction or signal.
 - `clients/` includes only `<librelaunch.h>` and its toolkit. It never includes or calls a vendored dependency (liblql, orm-glib, yaml-glib, crispy, tallow). `src/` never includes GTK or libadwaita. `make layering-check` enforces both, and a `GTK=0` build is part of the release gate.
 - `librelaunchctl` links no librelaunch code at all: it speaks the control protocol (`docs/control/protocol.org`) over the socket, so it builds on a machine without GTK, SQLite or LQL headers.
 - The `librelaunch` binary links librelaunch and every `deps/` library **statically** (from the `.a` archives, no rpath). `librelaunch-1.0.so` is still built for GI, the tests and other consumers. `tests/test-main.c` checks this with `ldd`.
@@ -86,6 +86,8 @@ docs/           org-mode documentation, by topic
 - **Enums are append-only.** Values and nicks of `LaunchError` and every other public enum cross the control socket and the database; never reorder, renumber, rename or remove one.
 - `g_return_if_fail()` / `g_return_val_if_fail()` are for programmer errors only, never for untrusted data (they abort the test run under `G_DEBUG=fatal-criticals`).
 - New public functions that can fail on input take `GError **error` last.
+- A `GPtrArray` returned with an element free function is annotated `(transfer container)`, never `(transfer full)`: unreffing the array frees the elements, and pygobject double-frees a `(transfer full)` one. Lists of objects are `GListModel`s.
+- A method of a type that implements `GListModel` must not be called `get_item`, `get_n_items` or `get_item_type`: bindings would shadow the interface (hence `launch_library_get_item_by_id()`).
 
 ## Security
 

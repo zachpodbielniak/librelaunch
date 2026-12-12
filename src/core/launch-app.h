@@ -29,6 +29,17 @@ launch_app_get_config(
 	LaunchApp *self
 );
 
+gboolean
+launch_app_startup(
+	LaunchApp  *self,
+	GError    **error
+);
+
+LaunchLibrary *
+launch_app_get_library(
+	LaunchApp *self
+);
+
 LaunchFrontendRegistry *
 launch_app_get_frontends(
 	LaunchApp *self

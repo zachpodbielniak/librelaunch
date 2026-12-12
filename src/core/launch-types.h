@@ -22,6 +22,11 @@ G_BEGIN_DECLS
 typedef struct _LaunchApp              LaunchApp;
 typedef struct _LaunchFrontend         LaunchFrontend;
 typedef struct _LaunchFrontendRegistry LaunchFrontendRegistry;
+typedef struct _LaunchConfig           LaunchConfig;
+typedef struct _LaunchItem             LaunchItem;
+typedef struct _LaunchProfile          LaunchProfile;
+typedef struct _LaunchCollection       LaunchCollection;
+typedef struct _LaunchLibrary          LaunchLibrary;
 
 G_END_DECLS
 

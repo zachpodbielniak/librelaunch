@@ -21,6 +21,7 @@ Tests never touch the network, a display, the session bus, or real Steam / Lutri
 | =test-core= | version numbers, the error domain, enum nick helpers |
 | =test-frontend= | the =LaunchFrontend= defaults, registry uniqueness, the selection rule, verbs |
 | =test-config= | defaults, warnings, setters and =::changed=, comment-preserving save, conflicts, search path, generated-file drift, a real crispy =config.c= |
+| =test-library= | the model, sorting, saves and reopen, version conflicts between two processes, copies, tags, FTS search, profiles, notes, links, metadata and artwork precedence, collections, lookups, =launch_app_startup()= |
 | =test-main= | the real binary: =--help= examples, =--license=, =--version=, unknown verbs, static linking, =--generate-*-config=, =--config= |
 
 * GUI runs: xvfb-run only

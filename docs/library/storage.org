@@ -1,0 +1,35 @@
+#+title: Storage
+#+description: The SQLite database, migrations, and sharing it between processes
+
+* Where
+The library lives in one SQLite database: =library.database= in the configuration, by default =$XDG_DATA_HOME/librelaunch/library.db= (=launch_library_get_default_path()=). =LaunchApp= opens it in =launch_app_startup()=; embedders can call =launch_library_open()= directly (=":memory:"= gives a throwaway library).
+
+* How it is written
+- *One write boundary*: =LaunchLibrary= (=launch-library.h=) is the only writer. Every change is one transaction, validated first and followed by a signal. The store underneath (=src/store/launch-store.c=, private) wraps orm-glib.
+- *WAL*: the database runs in write-ahead-log mode with a busy timeout, so the GUI, a daemon and CLI invocations can read and write the same file. =launch_library_reload_if_changed()= checks SQLite's =data_version= and reloads only when another process committed; objects views hold are updated in place.
+- *Optimistic versions*: items and profiles carry a =version=; an update only applies if the version is unchanged, otherwise =LAUNCH_ERROR_CONFLICT=.
+- *Foreign keys* cascade: removing an item removes its profiles, notes, links, metadata, artwork records, sessions and memberships.
+
+* Schema
+Migrations are applied by orm-glib's migrator when the database opens and are checksummed, so a released migration is never edited: a change is a new migration. Version 1 creates:
+
+| Table | Holds |
+|-------+-------|
+| =items= | one row per item; =(provider, provider_ref)= unique when the reference is set |
+| =profiles= | launch profiles; list fields as JSON arrays |
+| =tags=, =item_tags= | tag names (unique, case-insensitive) and assignments |
+| =collections=, =collection_items= | collections (smart ones carry a query) and manual membership |
+| =notes=, =links=, =metadata=, =artwork= | per-item records |
+| =sessions= | launch history (start, end, exit status, scope, log) |
+| =scan_state= | per-provider scan bookkeeping |
+| =items_fts= | the FTS5 search index, maintained by every write that touches indexed text |
+
+Enum values are stored as their nicks (=game=, =playing=, =cover=), which are part of the on-disk format and never change.
+
+* Public headers
+| Header | Contents |
+|--------+----------|
+| =launch-item.h= | =LaunchItem=, =LaunchItemKind=, =LaunchItemStatus= |
+| =launch-profile.h= | =LaunchProfile= |
+| =launch-records.h= | =LaunchNote=, =LaunchLink=, =LaunchArtwork=, =LaunchMetadataEntry= (boxed), =LaunchArtworkKind=, =LaunchCollection= |
+| =launch-library.h= | =LaunchLibrary= |
