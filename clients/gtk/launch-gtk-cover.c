@@ -26,6 +26,7 @@ struct _LaunchGtkCover
 	GdkTexture    *texture;     /* decoded artwork, or NULL */
 	gchar         *texture_key; /* path@size the texture was made from */
 	gulong         notify_id;
+	gulong         artwork_id;  /* the library's records-changed::artwork */
 };
 
 G_DEFINE_FINAL_TYPE(LaunchGtkCover, launch_gtk_cover, GTK_TYPE_WIDGET)
@@ -174,6 +175,9 @@ launch_gtk_cover_dispose(
 		g_signal_handler_disconnect(self->item, self->notify_id);
 	self->notify_id = 0;
 	g_clear_object(&self->item);
+	if (self->library != NULL && self->artwork_id != 0)
+		g_signal_handler_disconnect(self->library, self->artwork_id);
+	self->artwork_id = 0;
 	g_clear_object(&self->library);
 	g_clear_object(&self->texture);
 	g_clear_pointer(&self->texture_key, g_free);
@@ -501,6 +505,26 @@ launch_gtk_cover_init(
 	gtk_widget_set_overflow(GTK_WIDGET(self), GTK_OVERFLOW_HIDDEN);
 }
 
+/* artwork of some item changed (a sync, a scan, another process): if it
+ * is this cover's, decode it again and redraw */
+static void
+on_artwork_changed(
+	LaunchLibrary *library,
+	const gchar   *item_id,
+	const gchar   *what,
+	gpointer       user_data
+){
+	LaunchGtkCover *self = user_data;
+
+	(void)library;
+	(void)what;
+	if (self->item == NULL || g_strcmp0(launch_item_get_id(self->item), item_id) != 0)
+		return;
+	g_clear_object(&self->texture);
+	g_clear_pointer(&self->texture_key, g_free);
+	gtk_widget_queue_draw(GTK_WIDGET(self));
+}
+
 GtkWidget *
 launch_gtk_cover_new(
 	LaunchLibrary *library,
@@ -510,6 +534,9 @@ launch_gtk_cover_new(
 
 	self = g_object_new(LAUNCH_TYPE_GTK_COVER, NULL);
 	self->library = library != NULL ? g_object_ref(library) : NULL;
+	if (self->library != NULL)
+		self->artwork_id = g_signal_connect(self->library, "records-changed::artwork", G_CALLBACK(on_artwork_changed),
+		                                    self);
 	self->hero = hero;
 	if (hero)
 		gtk_widget_add_css_class(GTK_WIDGET(self), "hero");

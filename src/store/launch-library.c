@@ -739,6 +739,8 @@ launch_library_get_default_path(
 	return g_build_filename(g_get_user_data_dir(), "librelaunch", "library.db", NULL);
 }
 
+static gint64 records_stamp(LaunchLibrary *self);
+
 /**
  * launch_library_open:
  * @path: (nullable): the database file, ":memory:" for a throwaway one,
@@ -768,6 +770,7 @@ launch_library_open(
 		return NULL;
 	if (!load_all_items(self, error) || !load_aliases(self, error) || !launch_library_load_collections(self, error))
 		return NULL;
+	self->records_stamp = records_stamp(self);
 	self->data_version = launch_store_data_version(self->store);
 	return g_steal_pointer(&self);
 }
@@ -812,6 +815,51 @@ launch_library_get_path(
  *
  * Returns: %TRUE on success
  */
+/* the newest artwork or metadata change in the database */
+static gint64
+records_stamp(
+	LaunchLibrary *self
+){
+	g_autoptr(OrmResult) result = launch_store_query(self->store, NULL,
+	                                                 "SELECT max(coalesce((SELECT max(updated_at) FROM artwork), 0),"
+	                                                 " coalesce((SELECT max(updated_at) FROM metadata), 0))", NULL);
+
+	return result != NULL && orm_result_next(result) ? orm_row_get_integer(orm_result_get_row(result), 0) : 0;
+}
+
+/*
+ * artwork and metadata another process wrote since the last load: their
+ * rows are not item rows, so the item reload cannot see them.  Announced
+ * as ::records-changed ("artwork", "metadata"), once per item, so a view
+ * redraws a cover a CLI scan or sync attached.  Rows of the same second
+ * as the last stamp are announced again (harmless; seconds are coarse).
+ */
+static void
+announce_outside_records(
+	LaunchLibrary *self
+){
+	static const gchar * const kinds[] = { "artwork", "metadata" };
+	gint64 since = self->records_stamp;
+	guint k;
+
+	self->records_stamp = records_stamp(self);
+	if (self->records_stamp < since)
+		return;
+	for (k = 0; k < G_N_ELEMENTS(kinds); k++)
+	{
+		g_autofree gchar *sql = g_strdup_printf("SELECT DISTINCT item_id FROM %s WHERE updated_at >= ?", kinds[k]);
+		g_autoptr(OrmResult) result = launch_store_query(self->store, NULL, sql, LS_INT(since), NULL);
+
+		while (result != NULL && orm_result_next(result))
+		{
+			const gchar *item_id = orm_row_get_string(orm_result_get_row(result), 0);
+
+			if (g_hash_table_contains(self->by_id, item_id))
+				launch_library_emit_records(self, item_id, kinds[k]);
+		}
+	}
+}
+
 gboolean
 launch_library_reload(
 	LaunchLibrary  *self,
@@ -821,6 +869,7 @@ launch_library_reload(
 
 	if (!load_all_items(self, error) || !load_aliases(self, error) || !launch_library_load_collections(self, error))
 		return FALSE;
+	announce_outside_records(self);
 	self->data_version = launch_store_data_version(self->store);
 	g_signal_emit(self, launch_library_signals[LAUNCH_LIBRARY_SIGNAL_COLLECTIONS_CHANGED], 0);
 	return TRUE;

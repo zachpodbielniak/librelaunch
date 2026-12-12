@@ -19,6 +19,8 @@ The frontend is available when =WAYLAND_DISPLAY= or =DISPLAY= is set; with neith
 * As the primary instance
 The window serves the [[file:../control/protocol.org][control socket]] and adds =ui.show=, =ui.select=, =ui.open=, =commands.list= and =commands.run= to the library's methods, so =librelaunchctl run next-theme= or =librelaunchctl call ui.open item=Deepwell= drive it from a shell, Emacs or an agent. With =ui.keep_running: true= closing the window only hides it: sessions keep being tracked and =librelaunchctl ui show= brings it back.
 
+With =library.scan_on_start= (the default) the primary window scans every enabled provider once, in the background, after it opens, as the daemon does: new games appear and refreshed artwork (Steam's cache, say) is picked up at each start. A second window, the picker and screenshot runs never scan.
+
 * The window
 | Area | What it shows |
 |------+---------------|
