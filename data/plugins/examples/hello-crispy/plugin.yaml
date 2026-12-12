@@ -1,0 +1,8 @@
+# hello-crispy: a native plugin in C, compiled by crispy when loaded
+id: hello-crispy
+name: Hello crispy
+version: 1.0.0
+description: Adds an environment variable to every launch and a command, in C.
+runtime: crispy
+entry: plugin.c
+hooks: [before-launch, command]

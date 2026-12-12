@@ -1,0 +1,53 @@
+#+title: Plugins
+#+description: Extending librelaunch with Lua, Tallow or native C plugins: opt-in, sandboxed, hook driven
+
+Plugins react to what happens in the library and around launches, add commands, and can add whole providers or metadata sources. Three runtimes:
+
+| Runtime | Entry | Sandbox | For |
+|---------+-------+---------+-----|
+| [[file:lua.org][lua]] | =main.lua= (LuaJIT) | yes: instruction and memory limits, no io/os/debug/ffi, capabilities | tagging rules, launch gates, small providers |
+| [[file:tallow.org][tallow]] | =main.tlw= (the suet VM) | yes: step and memory limits, no files/network/processes, capabilities | the same, in a typed language |
+| [[file:crispy.org][crispy]] | =plugin.c= (compiled by crispy) or =plugin.so= | none: native code in the process | providers, metadata sources, anything the C API can do |
+
+* Nothing runs unless you say so
+A plugin is *found* when its directory (with a =plugin.yaml=) is in a plugin directory; it is *loaded* only when all of these hold:
+
+- =plugins.enabled= is on (the default),
+- its id is in =plugins.enable= (empty by default),
+- its id is not in =plugins.disabled=,
+- its runtime is in this build (=librelaunch --version= lists features).
+
+Sandboxed plugins then get only the capabilities =plugins.grants= lists for them; native plugins can do anything, which is what enabling one means. See [[file:security.org][security]].
+
+#+begin_src bash
+librelaunch plugin list                              # found plugins and their state
+librelaunch plugin info hello-lua                    # hooks, asked-for and granted capabilities
+librelaunch plugin enable hello-lua --grant write    # asks, then writes plugins.enable / grants
+librelaunch plugin run hello-lua launches 'Half-Life 2'
+librelaunch plugin disable hello-lua
+librelaunch plugin new lua my-plugin                 # a working skeleton to start from
+#+end_src
+
+=plugin enable= writes =plugins.enable= and =plugins.grants= in your YAML file; running instances load plugins when they start. Over the control socket: =plugins.list= and =plugins.run=.
+
+* Where plugins are found
+In order, the first directory holding an id wins:
+
+1. =plugins.dirs= (your own, e.g. a checkout you develop in);
+2. =$XDG_DATA_HOME/librelaunch/plugins= (=plugin new= creates plugins here);
+3. =$(DATADIR)/librelaunch/plugins= (=make install= puts the examples there) and each =$XDG_DATA_DIRS/librelaunch/plugins=.
+
+* Examples
+=data/plugins/examples/= (installed with =make install=):
+
+| Plugin | Shows |
+|--------+-------|
+| =hello-lua= | tagging new games (=write=), refusing items tagged "broken", per-item launch counts in storage, a command, a provider written in Lua |
+| =hello-tallow= | a command, logging session ends, adding launch environment |
+| =hello-crispy= | a native before-launch hook and a command reading the library |
+
+* Pages
+- [[file:manifest.org][The manifest]]: =plugin.yaml=.
+- [[file:hooks.org][Hooks]]: what a plugin hears and how its answers are combined.
+- [[file:lua.org][Lua]], [[file:tallow.org][Tallow]], [[file:crispy.org][crispy]]: the runtimes and their APIs.
+- [[file:security.org][Security]]: the sandboxes, capabilities and what trusting a native plugin means.

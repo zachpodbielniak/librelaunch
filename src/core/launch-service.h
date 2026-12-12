@@ -25,6 +25,22 @@ G_BEGIN_DECLS
 #define LAUNCH_TYPE_SERVICE (launch_service_get_type ())
 G_DECLARE_FINAL_TYPE(LaunchService, launch_service, LAUNCH, SERVICE, GObject)
 
+/**
+ * LaunchServiceLaunchHook:
+ * @service: the service
+ * @item: the item being launched
+ * @command: its command, which the hook may change
+ * @user_data: data given to launch_service_add_launch_hook()
+ * @error: return location for a #GError
+ *
+ * Returns: %FALSE (with @error) to refuse the launch
+ */
+typedef gboolean (*LaunchServiceLaunchHook)(LaunchService  *service,
+                                            LaunchItem     *item,
+                                            LaunchCommand  *command,
+                                            gpointer        user_data,
+                                            GError        **error);
+
 LaunchService *
 launch_service_new(
 	LaunchConfig  *config,
@@ -135,6 +151,14 @@ launch_service_fetch_metadata_finish(
 	guint           *changes,
 	gchar         ***warnings,
 	GError         **error
+);
+
+void
+launch_service_add_launch_hook(
+	LaunchService           *self,
+	LaunchServiceLaunchHook  func,
+	gpointer                 user_data,
+	GDestroyNotify           destroy
 );
 
 G_END_DECLS

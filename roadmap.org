@@ -30,8 +30,8 @@ Steam (KeyValues parser, every library, local art) and Lutris importers with ext
 * DONE M8 Metadata (v0.8.0)
 Seven sources (SteamGridDB, Steam store, IGDB, ScreenScraper, libretro-thumbnails, AppStream, Wikipedia) behind =LaunchInfoProvider=, merged by priority on a worker thread; an art cache; merge rules that never overwrite your edits; secrets from the environment, the keyring or a 0600 file; automatic fetches; the accent colour from cover art; =librelaunch fetch=, =sources=, =secret=; =metadata.fetch= and the =fetch_metadata= MCP tool.
 
-* TODO M9 Plugins
-Plugin manager with consent; Lua (LuaJIT), Tallow (suet) and crispy (.c and .so) runtimes; script-backed providers; examples.
+* DONE M9 Plugins (v0.9.0)
+Opt-in plugin manager (=plugins.enable=, =plugins.grants=); sandboxed Lua (LuaJIT: instruction and memory limits, no io/os/ffi) and Tallow (suet VM with an embedded =launch= host module) runtimes, trusted native crispy plugins (=.c= compiled on load, or =.so=, ABI-checked); hooks with reductions (before-launch transform or veto); Lua-scripted providers; =librelaunch plugin=, =plugins.list= / =plugins.run=; three example plugins.
 
 * TODO M10 and later
 Gamepad couch mode (libmanette), =librelaunch.el= for Emacs, Heroic / itch.io / Bottles providers, a terminal UI.

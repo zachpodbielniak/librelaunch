@@ -55,7 +55,26 @@ struct _LaunchService
 	gboolean                auto_fetching;
 	gulong                  item_added_id;
 	GCancellable           *cancellable;   /* cancelled on dispose */
+	GPtrArray              *launch_hooks;  /* LaunchHook, in order */
 };
+
+typedef struct
+{
+	LaunchServiceLaunchHook  func;
+	gpointer                 user_data;
+	GDestroyNotify           destroy;
+} LaunchHook;
+
+static void
+launch_hook_free(
+	gpointer data
+){
+	LaunchHook *hook = data;
+
+	if (hook->destroy != NULL)
+		hook->destroy(hook->user_data);
+	g_free(hook);
+}
 
 G_DEFINE_FINAL_TYPE(LaunchService, launch_service, G_TYPE_OBJECT)
 
@@ -64,6 +83,7 @@ enum
 	SIGNAL_SESSION_STARTED,
 	SIGNAL_SESSION_ENDED,
 	SIGNAL_METADATA_FETCHED,
+	SIGNAL_SCAN_FINISHED,
 	N_SIGNALS
 };
 
@@ -88,6 +108,7 @@ launch_service_dispose(
 	self->item_added_id = 0;
 	g_queue_clear_full(&self->auto_fetch, g_free);
 	g_clear_object(&self->metadata);
+	g_clear_pointer(&self->launch_hooks, g_ptr_array_unref);
 	g_clear_object(&self->sessions);
 	g_clear_object(&self->providers);
 	g_clear_object(&self->library);
@@ -129,6 +150,17 @@ launch_service_class_init(
 	 * Emitted after launch_service_fetch_metadata_async() applied what the
 	 * sources found (also for automatic fetches).
 	 */
+	/**
+	 * LaunchService::scan-finished:
+	 * @self: the service
+	 * @provider: (nullable): the provider scanned, %NULL for all
+	 * @added: new items
+	 * @updated: updated items
+	 *
+	 * Emitted after a scan merged its results into the library.
+	 */
+	signals[SIGNAL_SCAN_FINISHED] = g_signal_new("scan-finished", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL,
+	                                             NULL, NULL, G_TYPE_NONE, 3, G_TYPE_STRING, G_TYPE_UINT, G_TYPE_UINT);
 	signals[SIGNAL_METADATA_FETCHED] = g_signal_new("metadata-fetched", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST,
 	                                                0, NULL, NULL, NULL, G_TYPE_NONE, 2, LAUNCH_TYPE_ITEM, G_TYPE_UINT);
 }
@@ -370,6 +402,38 @@ launch_service_new(
 	g_queue_init(&self->auto_fetch);
 	self->item_added_id = g_signal_connect(library, "item-added", G_CALLBACK(on_item_added), self);
 	return self;
+}
+
+/**
+ * launch_service_add_launch_hook:
+ * @self: a #LaunchService
+ * @func: (scope notified) (closure user_data) (destroy destroy): called
+ *   with every command about to run, after the pipeline (before the
+ *   systemd scope); it may change the command, or refuse the launch by
+ *   returning %FALSE with an error
+ * @user_data: data for @func
+ * @destroy: (nullable): frees @user_data
+ *
+ * The plugin manager uses this for the before-launch hook.
+ */
+void
+launch_service_add_launch_hook(
+	LaunchService           *self,
+	LaunchServiceLaunchHook  func,
+	gpointer                 user_data,
+	GDestroyNotify           destroy
+){
+	LaunchHook *hook;
+
+	g_return_if_fail(LAUNCH_IS_SERVICE(self));
+	g_return_if_fail(func != NULL);
+	if (self->launch_hooks == NULL)
+		self->launch_hooks = g_ptr_array_new_with_free_func(launch_hook_free);
+	hook = g_new0(LaunchHook, 1);
+	hook->func = func;
+	hook->user_data = user_data;
+	hook->destroy = destroy;
+	g_ptr_array_add(self->launch_hooks, hook);
 }
 
 /**
@@ -1130,6 +1194,20 @@ launch_service_launch(
 	launch_command_set_env(command, "LAUNCH_ITEM_TITLE", launch_item_get_title(item));
 	launch_command_set_env(command, "LAUNCH_PROFILE", launch_profile_get_name(chosen));
 
+	/* launch hooks (plugins' before-launch): change the command or refuse */
+	if (self->launch_hooks != NULL)
+	{
+		guint h;
+
+		for (h = 0; h < self->launch_hooks->len; h++)
+		{
+			LaunchHook *hook = g_ptr_array_index(self->launch_hooks, h);
+
+			if (!hook->func(self, item, command, hook->user_data, error))
+				return NULL;
+		}
+	}
+
 	/* 7: the scope, outermost */
 	slug = slugify(launch_item_get_title(item));
 	if (self->uses_scopes)
@@ -1402,6 +1480,7 @@ on_scan_done(
 	{
 		if (failures->len > 0)
 			g_warning("scan: %s", failures->str);
+		g_signal_emit(self, signals[SIGNAL_SCAN_FINISHED], 0, g_task_get_task_data(outer), counts[0], counts[1]);
 		g_task_return_pointer(outer, counts, g_free);
 	}
 	g_string_free(failures, TRUE);
@@ -1439,6 +1518,8 @@ launch_service_scan_async(
 
 	outer = g_task_new(self, cancellable, callback, user_data);
 	g_task_set_source_tag(outer, launch_service_scan_async);
+	/* the provider named, for LaunchService::scan-finished */
+	g_task_set_task_data(outer, g_strdup(provider_id), g_free);
 
 	/* choose the importers on this thread; scan them on another */
 	importers = g_ptr_array_new_with_free_func(g_object_unref);

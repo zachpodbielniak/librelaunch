@@ -1,0 +1,63 @@
+#+title: Lua plugins
+#+description: LuaJIT, sandboxed: the launch.* API, hooks, providers, limits
+
+Lua plugins run on LuaJIT, one state per plugin, with the JIT off (so the instruction budget is always counted).
+
+* Shape
+#+begin_src lua
+-- runs once when the plugin loads
+function register()                       -- optional; the only time these two work
+	launch.register_command("hello", "Say hello")
+	launch.register_provider{ id = "mine", name = "Mine", scan = scan, command = command }
+end
+
+function on_before_launch(ev)             -- hooks: on_ + the hook name, dashes as underscores
+	if ev.title == "Work" then return { veto = "it is the weekend" } end
+	return { env = { MANGOHUD = "1" }, prepend = { "gamemoderun" } }
+end
+
+function on_command(ev)
+	return "Hello, " .. (ev.argument ~= "" and ev.argument or "world")
+end
+#+end_src
+
+* The launch table
+| Function | Capability | Does |
+|----------+------------+------|
+| =launch.log(text)= | | one line in librelaunch's log |
+| =launch.item(id_or_title)= | | the item as a table, or nil |
+| =launch.find(text)= | | ids of a full-text search (at most 100) |
+| =launch.setting(key)= | | the manifest's setting, or nil |
+| =launch.storage_get(key)=, =launch.storage_set(key, value_or_nil)= | | the plugin's private store (=$XDG_DATA_HOME/librelaunch/plugin-data/ID.ini=) |
+| =launch.tag(item, tag)=, =launch.untag(item, tag)= | =write= | tags |
+| =launch.note(item, text)= | =write= | adds a note |
+| =launch.set_metadata(item, key, value)= | =write= | sets metadata (recorded as =plugin:ID=; your own values still win) |
+| =launch.launch(item [, profile])= | =launch= | starts an item |
+| =launch.register_command(name, description)= | | inside =register()= |
+| =launch.register_provider{...}= | | inside =register()= |
+| =launch.plugin_id=, =launch.version= | | strings |
+
+A refused capability raises an error naming the =plugins.grants= entry that would allow it.
+
+* Providers in Lua
+#+begin_src lua
+launch.register_provider{
+	id = "itch",                -- the provider id items are stored under
+	name = "itch.io",
+	scan = function()           -- optional: makes it an importer (librelaunch scan itch)
+		return { { ref = "celeste", title = "Celeste", kind = "game", description = "..." } }
+	end,
+	command = function(ref, title)
+		return { "itch-launch", ref }                         -- the argv, or
+		-- return { argv = { ... }, cwd = "/games", env = { K = "V" } }
+	end,
+}
+#+end_src
+
+Scans run on librelaunch's scan thread; the call is passed to the thread the plugin lives on and waited for.
+
+* The sandbox
+- Libraries: =base= without =dofile=, =loadfile=, =load=, =loadstring=, =require=, =module=, =getfenv=, =setfenv=, =collectgarbage=, =newproxy=; =table=, =string= (no =dump=), =math=, =bit=, and =os.time=, =os.clock=, =os.date= only. No =io=, =debug=, =package=, =ffi= or =jit=.
+- Every call (loading, =register()=, each hook) runs under =plugins.lua_max_instructions= (default 10 million); an endless loop ends with "instruction limit exceeded" and the plugin stays usable.
+- The whole state is capped at =plugins.lua_max_memory_mb= (default 64 MiB).
+- Only text entries load: bytecode is refused.

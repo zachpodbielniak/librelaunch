@@ -1258,6 +1258,92 @@ m_metadata_sources(
 	launch_control_invocation_return_value(inv, take_array(array));
 }
 
+/* plugins.list: every plugin found, its state, hooks, commands and grants */
+static void
+m_plugins_list(
+	LaunchControlServer     *server,
+	LaunchControlInvocation *inv,
+	gpointer                 user_data
+){
+	LaunchPluginManager *manager = launch_app_get_plugins(APP(server));
+	g_autoptr(GPtrArray) plugins = NULL;
+	JsonArray *array = json_array_new();
+	guint i;
+
+	(void)user_data;
+	plugins = manager != NULL ? launch_plugin_manager_list(manager) : g_ptr_array_new();
+	for (i = 0; i < plugins->len; i++)
+	{
+		LaunchPlugin *plugin = g_ptr_array_index(plugins, i);
+		JsonObject *object = json_object_new();
+		JsonArray *hooks = json_array_new();
+		JsonArray *commands = json_array_new();
+		JsonArray *granted = json_array_new();
+		g_auto(GStrv) names = launch_plugin_list_commands(plugin);
+		const gchar * const *list;
+		guint j;
+
+		json_object_set_string_member(object, "id", launch_plugin_get_id(plugin));
+		json_object_set_string_member(object, "name", launch_plugin_get_name(plugin));
+		json_object_set_string_member(object, "version", launch_plugin_get_version(plugin));
+		json_object_set_string_member(object, "runtime", launch_plugin_get_runtime(plugin));
+		json_object_set_string_member(object, "description", launch_plugin_get_description(plugin));
+		json_object_set_boolean_member(object, "enabled", launch_plugin_manager_is_enabled(manager, launch_plugin_get_id(plugin)));
+		json_object_set_boolean_member(object, "loaded", launch_plugin_is_loaded(plugin));
+		if (launch_plugin_get_load_error(plugin) != NULL)
+			json_object_set_string_member(object, "error", launch_plugin_get_load_error(plugin));
+		list = launch_plugin_get_hooks(plugin);
+		for (j = 0; list[j] != NULL; j++)
+			json_array_add_string_element(hooks, list[j]);
+		list = launch_plugin_get_capabilities(plugin);
+		for (j = 0; list[j] != NULL; j++)
+		{
+			if (launch_plugin_is_granted(plugin, list[j]))
+				json_array_add_string_element(granted, list[j]);
+		}
+		for (j = 0; names[j] != NULL; j++)
+			json_array_add_string_element(commands, names[j]);
+		json_object_set_array_member(object, "hooks", hooks);
+		json_object_set_array_member(object, "granted", granted);
+		json_object_set_array_member(object, "commands", commands);
+		json_array_add_object_element(array, object);
+	}
+	launch_control_invocation_return_value(inv, take_array(array));
+}
+
+/* plugins.run {plugin, command, argument}: a loaded plugin's command */
+static void
+m_plugins_run(
+	LaunchControlServer     *server,
+	LaunchControlInvocation *inv,
+	gpointer                 user_data
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *output = NULL;
+	LaunchPluginManager *manager = launch_app_get_plugins(APP(server));
+	const gchar *plugin;
+	const gchar *command;
+
+	(void)user_data;
+	plugin = param_required(inv, "plugin");
+	if (plugin == NULL)
+		return;
+	command = param_required(inv, "command");
+	if (command == NULL)
+		return;
+	if (manager == NULL ||
+	    !launch_plugin_manager_run_command(manager, plugin, command,
+	                                       launch_control_invocation_get_string(inv, "argument", FALSE, NULL), &output,
+	                                       &error))
+	{
+		if (error == NULL)
+			error = g_error_new_literal(LAUNCH_ERROR, LAUNCH_ERROR_NOT_FOUND, "no plugins");
+		launch_control_invocation_return_error(inv, error);
+		return;
+	}
+	launch_control_invocation_return_value(inv, json_node_init_string(json_node_alloc(), output != NULL ? output : ""));
+}
+
 /* -- registration ----------------------------------------------------------- */
 
 void
@@ -1311,6 +1397,8 @@ launch_control_methods_register(
 		{ "build", "Build a source item: {item, profile, update}; answers when done", m_build, NULL },
 		{ "metadata.fetch", "Fetch and apply metadata: {item, force, sources}; answers when done", m_metadata_fetch, NULL },
 		{ "metadata.sources", "Metadata sources, enabled and configured", m_metadata_sources, NULL },
+		{ "plugins.list", "Plugins found: state, hooks, commands, granted capabilities", m_plugins_list, NULL },
+		{ "plugins.run", "Run a loaded plugin's command: {plugin, command, argument}", m_plugins_run, NULL },
 	};
 	guint i;
 

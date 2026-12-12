@@ -120,6 +120,8 @@ A session object: =id=, =item_id=, =title=, =profile_id=, =pid=, =scope= (the sy
 | =library.export= | | the whole library as YAML text (=librelaunch import= reads it) |
 | =metadata.fetch= | =item=, [=force=, =sources=] | ={changes, warnings}= when applied |
 | =metadata.sources= | | =[{id, name, enabled, configured}]= (never secret values) |
+| =plugins.list= | | =[{id, name, version, runtime, description, enabled, loaded, error, hooks, granted, commands}]= |
+| =plugins.run= | =plugin=, =command=, [=argument=] | the command's output |
 | =runners.list= | | =[{id, kind, name, path}]=: Wine, Proton and umu runners found |
 | =systems.list= | | the emulator provider's systems |
 | =build= | =item=, [=profile=, =update=] | ={item_id, ok, log}= when a source item's build finished |

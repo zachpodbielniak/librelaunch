@@ -1,0 +1,28 @@
+#+title: The plugin manifest
+#+description: plugin.yaml: id, runtime, entry, hooks, capabilities, settings
+
+Every plugin is a directory with a =plugin.yaml=:
+
+#+begin_src yaml
+id: hello-lua                  # a-z, 0-9, -, _; at most 64; unique
+name: Hello Lua                # for lists (default: the id)
+version: 1.0.0
+description: Tags new games and counts launches.
+runtime: lua                   # lua, tallow or crispy
+entry: main.lua                # a file inside the directory
+hooks: [item-added, before-launch, session-ended, command]
+capabilities: [write]          # what it asks for; you grant them in plugins.grants
+settings:                      # defaults the plugin reads with setting(KEY)
+  new_tag: new
+#+end_src
+
+| Key | Required | Notes |
+|-----+----------+-------|
+| =id= | yes | stored in =plugins.enable= and =plugins.grants=; also names the plugin's storage |
+| =runtime= | yes | see [[file:index.org][plugins]] |
+| =entry= | yes | must exist and stay inside the plugin's directory (no absolute paths, no =..=, symlinks resolved) |
+| =hooks= | no | only the hooks listed are delivered (see [[file:hooks.org][hooks]]); providers and commands need none |
+| =capabilities= | no | =write=, =launch=, =network=, =files=: what =librelaunch plugin info= shows you before you grant anything |
+| =settings= | no | scalar defaults |
+
+A manifest or entry larger than 4 MiB is refused, as is an entry that is not text (Lua bytecode included).

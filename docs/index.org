@@ -48,7 +48,7 @@ librelaunch is a library-first app and game launcher written in gnu89 C on GLib/
 - [[file:control/mcp.org][MCP]]: =librelaunchctl mcp= tools for AI agents.
 
 * Plugins
-- [[file:plugins/index.org][Plugins]]: manifest, hooks, Lua, Tallow, crispy, security. /(planned)/
+- [[file:plugins/index.org][Plugins]]: opt-in loading, the [[file:plugins/manifest.org][manifest]], [[file:plugins/hooks.org][hooks]], [[file:plugins/lua.org][Lua]], [[file:plugins/tallow.org][Tallow]], [[file:plugins/crispy.org][native C]], [[file:plugins/security.org][security]].
 
 * Development
 - [[file:development/contributing.org][Contributing]]: workflow, style, commits.

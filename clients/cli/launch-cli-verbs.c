@@ -1947,6 +1947,304 @@ verb_secret(
 	return CLI_USAGE;
 }
 
+/* -- plugins -------------------------------------------------------------------------------- */
+
+static const gchar *
+plugin_state(
+	LaunchPluginManager *manager,
+	LaunchPlugin        *plugin
+){
+	if (launch_plugin_is_loaded(plugin))
+		return "loaded";
+	if (launch_plugin_get_load_error(plugin) != NULL)
+		return "failed";
+	return launch_plugin_manager_is_enabled(manager, launch_plugin_get_id(plugin)) ? "enabled" : "off";
+}
+
+/* a string list option with @value added or removed */
+static gchar **
+list_with(
+	gchar       **list,
+	const gchar  *value,
+	gboolean      add
+){
+	GPtrArray *out = g_ptr_array_new();
+	guint i;
+
+	for (i = 0; list != NULL && list[i] != NULL; i++)
+	{
+		if (g_strcmp0(list[i], value) != 0)
+			g_ptr_array_add(out, g_strdup(list[i]));
+	}
+	if (add)
+		g_ptr_array_add(out, g_strdup(value));
+	g_ptr_array_add(out, NULL);
+	return (gchar **)g_ptr_array_free(out, FALSE);
+}
+
+static gint
+plugin_enable(
+	CliContext   *cli,
+	LaunchPlugin *plugin,
+	gchar       **grants,
+	gboolean      yes
+){
+	g_autoptr(GError) error = NULL;
+	g_auto(GStrv) enable = NULL;
+	g_auto(GStrv) grant_list = NULL;
+	const gchar *id = launch_plugin_get_id(plugin);
+	gboolean native = g_strcmp0(launch_plugin_get_runtime(plugin), "crispy") == 0;
+	guint i;
+
+	if (!yes)
+	{
+		gchar answer[8];
+
+		if (!isatty(STDIN_FILENO))
+		{
+			g_printerr("librelaunch plugin: pass --yes to enable without a terminal to confirm on\n");
+			return CLI_USAGE;
+		}
+		g_printerr("Enable %s (%s, %s)?\n", id, launch_plugin_get_name(plugin), launch_plugin_get_runtime(plugin));
+		if (native)
+			g_printerr("  It is native code: it runs inside librelaunch with everything you can do.\n");
+		else
+		{
+			g_printerr("  It runs sandboxed.");
+			for (i = 0; grants != NULL && grants[i] != NULL; i++)
+				g_printerr("%s%s", i == 0 ? " Granted: " : ", ", grants[i]);
+			g_printerr("\n");
+		}
+		g_printerr("  From %s\n[y/N] ", launch_plugin_get_dir(plugin));
+		if (fgets(answer, sizeof(answer), stdin) == NULL || (answer[0] != 'y' && answer[0] != 'Y'))
+			return CLI_ERROR;
+	}
+	enable = list_with(cli->config->plugins.enable, id, TRUE);
+	grant_list = g_strdupv(cli->config->plugins.grants);
+	for (i = 0; grants != NULL && grants[i] != NULL; i++)
+	{
+		g_autofree gchar *entry = g_strdup_printf("%s:%s", id, grants[i]);
+		gchar **next = list_with(grant_list, entry, TRUE);
+
+		g_strfreev(grant_list);
+		grant_list = next;
+	}
+	if (!launch_config_set_boolean(cli->config, "plugins.enabled", TRUE, &error) ||
+	    !launch_config_set_string_list(cli->config, "plugins.enable", (const gchar * const *)enable, &error) ||
+	    !launch_config_set_string_list(cli->config, "plugins.grants", (const gchar * const *)grant_list, &error) ||
+	    !launch_config_save(cli->config, &error))
+		return cli_report(error);
+	g_printerr("librelaunch: enabled %s (running instances load it when restarted)\n", id);
+	return CLI_OK;
+}
+
+static gint
+plugin_disable(
+	CliContext  *cli,
+	const gchar *id
+){
+	g_autoptr(GError) error = NULL;
+	g_auto(GStrv) enable = list_with(cli->config->plugins.enable, id, FALSE);
+	g_autoptr(GPtrArray) grants = g_ptr_array_new();
+	g_autofree gchar *prefix = g_strdup_printf("%s:", id);
+	guint i;
+
+	for (i = 0; cli->config->plugins.grants != NULL && cli->config->plugins.grants[i] != NULL; i++)
+	{
+		if (!g_str_has_prefix(cli->config->plugins.grants[i], prefix))
+			g_ptr_array_add(grants, cli->config->plugins.grants[i]);
+	}
+	g_ptr_array_add(grants, NULL);
+	if (!launch_config_set_string_list(cli->config, "plugins.enable", (const gchar * const *)enable, &error) ||
+	    !launch_config_set_string_list(cli->config, "plugins.grants", (const gchar * const *)grants->pdata, &error) ||
+	    !launch_config_save(cli->config, &error))
+		return cli_report(error);
+	return CLI_OK;
+}
+
+/* plugin new RUNTIME ID: a working skeleton in the user's plugin directory */
+static gint
+plugin_new(
+	const gchar *runtime,
+	const gchar *id,
+	const gchar *dir_option
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *base = dir_option != NULL ? g_strdup(dir_option)
+	                                            : g_build_filename(g_get_user_data_dir(), "librelaunch", "plugins", NULL);
+	g_autofree gchar *dir = g_build_filename(base, id, NULL);
+	g_autofree gchar *manifest_path = g_build_filename(dir, "plugin.yaml", NULL);
+	g_autofree gchar *manifest = NULL;
+	g_autofree gchar *entry_path = NULL;
+	const gchar *entry;
+	const gchar *source;
+
+	if (g_file_test(dir, G_FILE_TEST_EXISTS))
+	{
+		g_printerr("librelaunch plugin: %s exists\n", dir);
+		return CLI_CONFLICT;
+	}
+	if (g_strcmp0(runtime, "lua") == 0)
+	{
+		entry = "main.lua";
+		source = "-- a librelaunch plugin\n\nfunction register()\n\tlaunch.register_command(\"hello\", \"Say hello\")\nend\n\n"
+		         "function on_command(ev)\n\treturn \"Hello from \" .. launch.plugin_id\nend\n";
+	}
+	else if (g_strcmp0(runtime, "tallow") == 0)
+	{
+		entry = "main.tlw";
+		source = "/* a librelaunch plugin */\nimport launch;\n\nfn plugin_register() {\n\tregister_command(\"hello\", \"Say hello\");\n}\n\n"
+		         "fn on_command(ev: Event) -> own ?str {\n\treturn some \"Hello!\".dup();\n}\n";
+	}
+	else if (g_strcmp0(runtime, "crispy") == 0)
+	{
+		entry = "plugin.c";
+		source = "/* a librelaunch plugin */\n#include <librelaunch.h>\n\nextern const guint launch_plugin_abi_version;\n"
+		         "gboolean launch_plugin_register(LaunchPlugin *plugin, GError **error);\n\n"
+		         "const guint launch_plugin_abi_version = LAUNCH_PLUGIN_ABI_VERSION;\n\n"
+		         "gboolean\nlaunch_plugin_register(\n\tLaunchPlugin  *plugin,\n\tGError       **error\n){\n"
+		         "\treturn launch_plugin_register_command(plugin, \"hello\", \"Say hello\", error);\n}\n";
+	}
+	else
+	{
+		g_printerr("librelaunch plugin new: lua, tallow or crispy\n");
+		return CLI_USAGE;
+	}
+	manifest = g_strdup_printf("id: %s\nname: %s\nversion: 0.1.0\ndescription: \"\"\nruntime: %s\nentry: %s\n"
+	                           "hooks: [command]\ncapabilities: []\n", id, id, runtime, entry);
+	entry_path = g_build_filename(dir, entry, NULL);
+	if (g_mkdir_with_parents(dir, 0755) != 0 || !g_file_set_contents(manifest_path, manifest, -1, &error) ||
+	    !g_file_set_contents(entry_path, source, -1, &error))
+	{
+		g_printerr("librelaunch plugin: cannot write %s%s%s\n", dir, error != NULL ? ": " : "",
+		           error != NULL ? error->message : "");
+		return CLI_ERROR;
+	}
+	g_print("%s\n", dir);
+	g_printerr("librelaunch: created %s; enable it with: librelaunch plugin enable %s\n", dir, id);
+	return CLI_OK;
+}
+
+static gint
+verb_plugin(
+	CliContext  *cli,
+	gint         argc,
+	gchar      **argv
+){
+	g_auto(GStrv) grants = NULL;
+	g_autofree gchar *dir_option = NULL;
+	LaunchPluginManager *manager;
+	LaunchPlugin *plugin;
+	gboolean yes = FALSE;
+	guint i;
+	GOptionEntry entries[] = {
+		{ "grant", 'g', 0, G_OPTION_ARG_STRING_ARRAY, &grants, "enable: grant a capability (write, launch, network, files)",
+		  "CAP" },
+		{ "yes", 'y', 0, G_OPTION_ARG_NONE, &yes, "enable: do not ask", NULL },
+		{ "dir", 0, 0, G_OPTION_ARG_FILENAME, &dir_option, "new: create the plugin in DIR", "DIR" },
+		{ NULL }
+	};
+
+	if (!cli_parse(verb("plugin"), entries,
+	               "Plugins are opt-in: list shows every plugin found, enable turns one on (asking first).\n\n"
+	               "Actions:\n  list | info ID | enable ID [--grant CAP] | disable ID | run ID COMMAND [ARG] |\n"
+	               "  new lua|tallow|crispy ID [--dir DIR]\n\n"
+	               "Examples:\n  librelaunch plugin list\n  librelaunch plugin enable hello-lua --grant write\n"
+	               "  librelaunch plugin run hello-lua launches 'Half-Life 2'\n  librelaunch plugin new lua my-plugin",
+	               &argc, &argv))
+		return CLI_USAGE;
+	manager = launch_app_get_plugins(cli->app);
+	/* list, info and enable need every plugin found, enabled or not: with
+	 * none enabled at start-up nothing was looked for yet */
+	if (argc >= 2 && (g_strcmp0(argv[1], "list") == 0 || g_strcmp0(argv[1], "info") == 0 ||
+	                  g_strcmp0(argv[1], "enable") == 0))
+	{
+		g_autoptr(GPtrArray) found = launch_plugin_manager_list(manager);
+
+		if (found->len == 0)
+			launch_plugin_manager_load(manager);
+	}
+	if (argc == 2 && g_strcmp0(argv[1], "list") == 0)
+	{
+		g_autoptr(GPtrArray) plugins = launch_plugin_manager_list(manager);
+
+		for (i = 0; i < plugins->len; i++)
+		{
+			plugin = g_ptr_array_index(plugins, i);
+			g_print("%-20s %-7s %-8s %s\n", launch_plugin_get_id(plugin), launch_plugin_get_runtime(plugin),
+			        plugin_state(manager, plugin), launch_plugin_get_description(plugin));
+		}
+		if (plugins->len == 0)
+		{
+			g_auto(GStrv) dirs = launch_plugin_manager_get_search_dirs(manager);
+
+			g_printerr("librelaunch: no plugins found in %s (librelaunch plugin new lua NAME makes one)\n", dirs[0]);
+		}
+		return CLI_OK;
+	}
+	if (argc == 3 && g_strcmp0(argv[1], "info") == 0)
+	{
+		g_auto(GStrv) commands = NULL;
+		g_autofree gchar *hooks = NULL;
+		g_autofree gchar *wanted = NULL;
+		g_autoptr(GString) granted = g_string_new(NULL);
+		const gchar * const *caps;
+
+		plugin = launch_plugin_manager_lookup(manager, argv[2]);
+		if (plugin == NULL)
+		{
+			g_printerr("librelaunch plugin: no plugin \"%s\"\n", argv[2]);
+			return CLI_NOT_FOUND;
+		}
+		caps = launch_plugin_get_capabilities(plugin);
+		for (i = 0; caps[i] != NULL; i++)
+		{
+			if (launch_plugin_is_granted(plugin, caps[i]))
+				g_string_append_printf(granted, "%s%s", granted->len > 0 ? ", " : "", caps[i]);
+		}
+		hooks = g_strjoinv(", ", (gchar **)launch_plugin_get_hooks(plugin));
+		wanted = g_strjoinv(", ", (gchar **)caps);
+		commands = launch_plugin_list_commands(plugin);
+		g_print("id:           %s\nname:         %s\nversion:      %s\nruntime:      %s\nstate:        %s\n"
+		        "directory:    %s\nhooks:        %s\nasks for:     %s\ngranted:      %s\n",
+		        launch_plugin_get_id(plugin), launch_plugin_get_name(plugin), launch_plugin_get_version(plugin),
+		        launch_plugin_get_runtime(plugin), plugin_state(manager, plugin), launch_plugin_get_dir(plugin), hooks,
+		        *wanted != '\0' ? wanted : "nothing", granted->len > 0 ? granted->str : "nothing");
+		for (i = 0; commands[i] != NULL; i++)
+			g_print("command:      %s - %s\n", commands[i], launch_plugin_get_command_description(plugin, commands[i]));
+		if (launch_plugin_get_load_error(plugin) != NULL)
+			g_print("error:        %s\n", launch_plugin_get_load_error(plugin));
+		return CLI_OK;
+	}
+	if (argc == 3 && g_strcmp0(argv[1], "enable") == 0)
+	{
+		plugin = launch_plugin_manager_lookup(manager, argv[2]);
+		if (plugin == NULL)
+		{
+			g_printerr("librelaunch plugin: no plugin \"%s\" (librelaunch plugin list)\n", argv[2]);
+			return CLI_NOT_FOUND;
+		}
+		return plugin_enable(cli, plugin, grants, yes);
+	}
+	if (argc == 3 && g_strcmp0(argv[1], "disable") == 0)
+		return plugin_disable(cli, argv[2]);
+	if ((argc == 4 || argc == 5) && g_strcmp0(argv[1], "run") == 0)
+	{
+		g_autoptr(GError) error = NULL;
+		g_autofree gchar *output = NULL;
+
+		if (!launch_plugin_manager_run_command(manager, argv[2], argv[3], argc == 5 ? argv[4] : NULL, &output, &error))
+			return cli_report(error);
+		if (output != NULL)
+			g_print("%s\n", output);
+		return CLI_OK;
+	}
+	if (argc == 4 && g_strcmp0(argv[1], "new") == 0)
+		return plugin_new(argv[2], argv[3], dir_option);
+	g_printerr("librelaunch plugin: list | info ID | enable ID | disable ID | run ID COMMAND [ARG] | new RUNTIME ID\n");
+	return CLI_USAGE;
+}
+
 /* -- the table ---------------------------------------------------------------------------- */
 
 const CliVerb launch_cli_verbs[] = {
@@ -1978,5 +2276,6 @@ const CliVerb launch_cli_verbs[] = {
 	{ "fetch", "ITEM...", "Fetch metadata and artwork (or --all, --missing)", verb_fetch },
 	{ "sources", "", "List metadata sources and their keys", verb_sources },
 	{ "secret", "set|delete NAME", "Store or remove a metadata API key", verb_secret },
+	{ "plugin", "ACTION [ID]", "List, enable, disable, run or create plugins", verb_plugin },
 	{ NULL, NULL, NULL, NULL }
 };

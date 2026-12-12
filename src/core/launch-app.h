@@ -61,6 +61,11 @@ launch_app_get_control(
 	LaunchApp *self
 );
 
+LaunchPluginManager *
+launch_app_get_plugins(
+	LaunchApp *self
+);
+
 G_END_DECLS
 
 #endif /* LAUNCH_APP_H */

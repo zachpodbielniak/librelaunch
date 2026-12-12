@@ -1,0 +1,24 @@
+#+title: Hooks
+#+description: The events plugins receive, their payloads and how answers combine
+
+A plugin receives a hook only when its manifest lists it. Hooks reach plugins in load order (discovery order: directory, then name). Payloads are dictionaries (Lua tables, the Tallow =Event= struct, an =a{sv}= =GVariant= in C).
+
+| Hook | When | Payload | Answer |
+|------+------+---------+--------|
+| =item-added= | an item was added (by a scan, the CLI, anything) | the item | ignored |
+| =item-changed= | an item's fields changed | the item | ignored |
+| =before-launch= | a launch is about to start (after the whole pipeline, before the systemd scope) | the item and =argv= | =env= (=KEY = VALUE=), =prepend= and =append= (argument lists), or =veto= (a reason) |
+| =session-started= | the process started | the item, =session=, =pid=, =elapsed= | ignored |
+| =session-ended= | it exited | as above plus =exit_status= | ignored |
+| =scan-finished= | a scan merged its results | =provider= (empty for all), =added=, =updated= | ignored |
+| =metadata-fetched= | metadata was applied to an item | the item and =changes= | ignored |
+| =command= | =librelaunch plugin run ID COMMAND [ARG]=, =plugins.run= | =command=, =argument= | =output= (Lua and Tallow may return a string) |
+
+An item payload has =id=, =title=, =kind=, =provider=, =provider_ref=, =description=, =favorite=, =rating=, =status=, =playtime= (seconds), =launch_count= and =tags=.
+
+* Reductions
+- Broadcast hooks ignore answers; a failing plugin is logged and the others still run.
+- =before-launch= runs plugin after plugin on the same command: each may add environment and arguments; the first =veto= refuses the launch (=LAUNCH_ERROR_DENIED=, "plugin ID refused the launch: REASON"). A plugin that fails (an error, a limit) is logged and skipped: it never blocks your launch.
+- =command= goes to the one plugin named; its answer is printed.
+
+Commands are registered during loading (=register_command=); they exist only for loaded plugins.
