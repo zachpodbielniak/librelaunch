@@ -16,7 +16,7 @@ G_BEGIN_DECLS
 
 /* -- items -- */
 
-void
+gboolean
 launch_item_load(
 	LaunchItem          *self,
 	const gchar         *id,
@@ -40,7 +40,7 @@ launch_item_load(
 	const gchar * const *user_fields
 );
 
-void
+gboolean
 launch_item_load_tags(
 	LaunchItem          *self,
 	const gchar * const *tags

@@ -23,7 +23,7 @@ The window serves the [[file:../control/protocol.org][control socket]] and adds 
 | Area | What it shows |
 |------+---------------|
 | Sidebar | Views (all items, favourites, recently played, running), media (continue watching, each media server with its count, /Media servers…/; only once a server is added), collections, smart collections (saved LQL queries), providers (each provider that has items, with its count) and tags. Collapsible (=toggle-sidebar=); =previous-view= / =next-view= step through it. |
-| Header | Sidebar toggle, the search entry, grid/list switch, scan, preferences. |
+| Header | Sidebar toggle, the search entry, the layout switch (it shows the layout it switches to: a grid icon in the list, a list icon in the grid; also =t v=, =C-x t v= in the emacs profile, =toggle-view= from =M-x=, or =ui.view: grid= in the configuration), scan, preferences. |
 | Grid | Cover cards in 2:3; the card under the cursor lifts and glows in the accent colour. A star marks favourites, a dot marks running items. =ui.card_size= (or =C-+= / =C--=, or Ctrl+scroll) sets the width. |
 | List | One compact row per item: monogram, title, kind, playtime, tags. |
 | Detail page | A blurred hero of the cover, chips (kind, provider, tags), the description, stat chips (playtime, last played, sessions, rating, status), a Play split button whose menu lists profiles, favourite and stop buttons; below, media (screenshots, hero, logo and background art; click one to see it large), profiles with the exact command each runs (an edit button on each, and "New profile"), notes, links, metadata and recent sessions (a terminal button opens a session's output log). |

@@ -957,8 +957,10 @@ launch_item_is_user_field(
  * Fills every field from storage (or from another item) and notifies the
  * ones that changed, without marking anything as edited.  @user_fields
  * replaces the saved set; pending edits are kept.
+ *
+ * Returns: whether any field changed (a reload tells views only of those)
  */
-void
+gboolean
 launch_item_load(
 	LaunchItem          *self,
 	const gchar         *id,
@@ -982,30 +984,33 @@ launch_item_load(
 	const gchar * const *user_fields
 ){
 	GObject *object;
+	gboolean changed = FALSE;
 
 	object = G_OBJECT(self);
 	g_object_freeze_notify(object);
+	/* a field changed: notified, and remembered for the return value */
+#define LOAD_NOTIFY(pspec) (changed = TRUE, g_object_notify_by_pspec(object, (pspec)))
 	if (replace_string(&self->id, id))
-		g_object_notify_by_pspec(object, props[PROP_ID]);
+		LOAD_NOTIFY(props[PROP_ID]);
 	if (replace_string(&self->title, title))
-		g_object_notify_by_pspec(object, props[PROP_TITLE]);
+		LOAD_NOTIFY(props[PROP_TITLE]);
 	if (replace_string(&self->sort_title, sort_title))
-		g_object_notify_by_pspec(object, props[PROP_SORT_TITLE]);
+		LOAD_NOTIFY(props[PROP_SORT_TITLE]);
 	if (self->kind != kind)
 	{
 		self->kind = kind;
-		g_object_notify_by_pspec(object, props[PROP_KIND]);
+		LOAD_NOTIFY(props[PROP_KIND]);
 	}
 	if (replace_string(&self->provider, provider))
-		g_object_notify_by_pspec(object, props[PROP_PROVIDER]);
+		LOAD_NOTIFY(props[PROP_PROVIDER]);
 	if (replace_string(&self->provider_ref, provider_ref))
-		g_object_notify_by_pspec(object, props[PROP_PROVIDER_REF]);
+		LOAD_NOTIFY(props[PROP_PROVIDER_REF]);
 	if (replace_string(&self->icon, icon))
-		g_object_notify_by_pspec(object, props[PROP_ICON]);
+		LOAD_NOTIFY(props[PROP_ICON]);
 	if (replace_string(&self->description, description))
-		g_object_notify_by_pspec(object, props[PROP_DESCRIPTION]);
+		LOAD_NOTIFY(props[PROP_DESCRIPTION]);
 #define LOAD_SCALAR(field, value, prop) \
-	if (self->field != (value)) { self->field = (value); g_object_notify_by_pspec(object, props[prop]); }
+	if (self->field != (value)) { self->field = (value); LOAD_NOTIFY(props[prop]); }
 	LOAD_SCALAR(favorite, !!favorite, PROP_FAVORITE)
 	LOAD_SCALAR(hidden, !!hidden, PROP_HIDDEN)
 	LOAD_SCALAR(rating, MIN(rating, LAUNCH_ITEM_RATING_MAX), PROP_RATING)
@@ -1017,13 +1022,24 @@ launch_item_load(
 	LOAD_SCALAR(launch_count, launch_count, PROP_LAUNCH_COUNT)
 	LOAD_SCALAR(version, version, PROP_VERSION)
 #undef LOAD_SCALAR
-	g_strfreev(self->user_fields);
-	self->user_fields = user_fields != NULL ? g_strdupv((gchar **)user_fields) : g_new0(gchar *, 1);
+#undef LOAD_NOTIFY
+	{
+		static const gchar * const none[] = { NULL };
+		const gchar * const *wanted = user_fields != NULL ? user_fields : none;
+
+		if (!g_strv_equal((const gchar * const *)self->user_fields, wanted))
+		{
+			g_strfreev(self->user_fields);
+			self->user_fields = g_strdupv((gchar **)wanted);
+			changed = TRUE;
+		}
+	}
 	g_object_thaw_notify(object);
+	return changed;
 }
 
-/* replaces the tag list (already sorted by the caller) */
-void
+/* replaces the tag list (already sorted by the caller); TRUE when it changed */
+gboolean
 launch_item_load_tags(
 	LaunchItem          *self,
 	const gchar * const *tags
@@ -1034,10 +1050,11 @@ launch_item_load_tags(
 		tags = none;
 	}
 	if (g_strv_equal((const gchar * const *)self->tags, tags))
-		return;
+		return FALSE;
 	g_strfreev(self->tags);
 	self->tags = g_strdupv((gchar **)tags);
 	g_object_notify_by_pspec(G_OBJECT(self), props[PROP_TAGS]);
+	return TRUE;
 }
 
 /*

@@ -21,7 +21,7 @@ Tests never touch the network, a display, the session bus, or real Steam / Lutri
 | =test-core= | version numbers, the error domain, enum nick helpers |
 | =test-frontend= | the =LaunchFrontend= defaults, registry uniqueness, the selection rule, verbs |
 | =test-config= | defaults, warnings, setters and =::changed=, comment-preserving save, conflicts, search path, generated-file drift, a real crispy =config.c= |
-| =test-library= | the model, sorting, saves and reopen, version conflicts between two processes, copies, tags, FTS search, profiles, notes, links, metadata and artwork precedence, collections, lookups, =launch_app_startup()= |
+| =test-library= | the model, sorting, saves and reopen, version conflicts between two processes, another process's writes reaching the model as only the rows they touched (and a rename falling back to a whole replacement), copies, tags, FTS search, profiles, notes, links, metadata and artwork precedence, collections, lookups, =launch_app_startup()= |
 | =test-launch= | commands and quoting, wrappers, Exec field codes, AppImage titles and a real squashfs AppImage fixture, the full pipeline, via items, real launches with captured output and post-exit, stop, system and flatpak scans with rescans keeping user edits |
 | =test-keys= | key names, the doom/emacs/vim keymaps (leader, prefixes, cancel, insert pass-through), user bindings, the command registry, the matcher, the minibuffer (narrowing, selection, accept, cancel, free text), every theme's palette and cycling |
 | =test-control= | the control server in-process: every library method, JSON-RPC framing and error codes, events from another connection, forwarding a launch, a second server refused, stale sockets, directory permissions |
