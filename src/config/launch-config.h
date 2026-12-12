@@ -117,6 +117,15 @@ typedef struct
  * @wine_runner_dirs: (array zero-terminated=1): `providers.wine.runner_dirs`
  * @wine_default_runner: `providers.wine.default_runner`, the runner of
  *   Windows items whose profile names none
+ * @heroic_enabled: `providers.heroic.enabled`
+ * @heroic_root: `providers.heroic.root`, Heroic's config directory ("" to
+ *   detect)
+ * @itch_enabled: `providers.itch.enabled`
+ * @itch_database: `providers.itch.database`, the itch app's butler.db (""
+ *   to detect)
+ * @bottles_enabled: `providers.bottles.enabled`
+ * @bottles_root: `providers.bottles.root`, the directory of bottles (""
+ *   to detect)
  *
  * The `providers` section, flattened: one member per provider option.
  */
@@ -141,6 +150,12 @@ typedef struct
 	gchar     *wine_prefixes;
 	gchar    **wine_runner_dirs;
 	gchar     *wine_default_runner;
+	gboolean   heroic_enabled;
+	gchar     *heroic_root;
+	gboolean   itch_enabled;
+	gchar     *itch_database;
+	gboolean   bottles_enabled;
+	gchar     *bottles_root;
 } LaunchConfigProviders;
 
 /**

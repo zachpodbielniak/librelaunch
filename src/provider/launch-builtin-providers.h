@@ -27,6 +27,9 @@ G_BEGIN_DECLS
 #define LAUNCH_PROVIDER_EMULATOR "emulator"
 #define LAUNCH_PROVIDER_WINE     "wine"
 #define LAUNCH_PROVIDER_SOURCE   "source"
+#define LAUNCH_PROVIDER_HEROIC   "heroic"
+#define LAUNCH_PROVIDER_ITCH     "itch"
+#define LAUNCH_PROVIDER_BOTTLES  "bottles"
 
 LaunchProvider *
 launch_path_provider_new(
@@ -70,6 +73,36 @@ launch_wine_provider_new(
 
 LaunchProvider *
 launch_source_provider_new(
+	LaunchConfig *config
+);
+
+LaunchProvider *
+launch_heroic_provider_new(
+	LaunchConfig *config
+);
+
+LaunchProvider *
+launch_itch_provider_new(
+	LaunchConfig *config
+);
+
+LaunchProvider *
+launch_bottles_provider_new(
+	LaunchConfig *config
+);
+
+gchar *
+launch_heroic_get_root(
+	LaunchConfig *config
+);
+
+gchar *
+launch_itch_get_database(
+	LaunchConfig *config
+);
+
+gchar *
+launch_bottles_get_root(
 	LaunchConfig *config
 );
 

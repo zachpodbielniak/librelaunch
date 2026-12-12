@@ -1,0 +1,34 @@
+#+title: The itch provider
+#+description: Games installed by the itch.io app
+
+The =itch= provider imports the games and tools the itch.io app installed. The item reference is the itch /cave/ id (one install of one upload).
+
+* What it reads
+The app's butler daemon keeps its records in an SQLite database, =butler.db=, opened read-only:
+
+| Table | Columns used |
+|-------+--------------|
+| =caves= | =id=, =game_id=, =verdict=, =install_location_id=, =install_folder_name=, =custom_install_folder= |
+| =games= | =id=, =title=, =classification=, =short_text= (the description) |
+| =install_locations= | =id=, =path= |
+
+Only games and tools are imported; assets, soundtracks, books and comics are not launchable. The database is =providers.itch.database=, or =~/.config/itch/db/butler.db=, or the flatpak's =~/.var/app/io.itch.itch/config/itch/db/butler.db=.
+
+* Launching
+Each cave's /verdict/ is the list of launch candidates butler found when it installed the game (=basePath= and =candidates= with a =path= and a =flavor=). librelaunch runs the best one itself, so the itch app need not be running and the session is tracked like any program:
+
+| Flavor (in order of preference) | Command |
+|---------------------------------+---------|
+| =linux=, =script= | the program, in its folder |
+| =windows= | the =.exe= through =providers.wine.default_runner= (or the profile's runner), with the item's own prefix |
+| =jar= | =java -jar FILE= |
+| =love= | =love FILE= |
+| =html= | =xdg-open FILE= |
+
+A game installed but never verified has no candidates: open it once in the itch app.
+
+* Options
+| Option | Default |
+|--------+---------|
+| =providers.itch.enabled= | =true= |
+| =providers.itch.database= | detected |

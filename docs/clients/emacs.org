@@ -1,0 +1,67 @@
+#+title: Emacs: librelaunch.el
+#+description: Launching, browsing and querying the library from Emacs, and org links to items
+
+* Overview
+=clients/emacs/librelaunch.el= is an Emacs front end. It runs the =librelaunch= command line (always with =--format=json=), so it needs no running instance: with one (the GTK window or =librelaunch --daemon=) launches are handed to it and tracked there; without one the launch process itself records the session. Nothing blocks Emacs: launches run asynchronously.
+
+Requires Emacs 28.1 or newer; no other packages. Completion works with the built-in UI and with vertico, marginalia, consult and embark (candidates have the category =librelaunch-item= and an annotation).
+
+* Installing
+=make install= puts it in =$(DATADIR)/emacs/site-lisp=. Or load it from the source tree:
+
+#+begin_src emacs-lisp
+(add-to-list 'load-path "~/source/projects/librelaunch/clients/emacs")
+(require 'librelaunch)
+(keymap-global-set "C-c l l" #'librelaunch-launch)
+(keymap-global-set "C-c l L" #'librelaunch-list)
+(keymap-global-set "C-c l q" #'librelaunch-query)
+#+end_src
+
+In a crispy =init.c= the same is an =(require 'librelaunch)= evaluated at start; the package defines no global keys itself.
+
+* Commands
+| Command | Does |
+|---------+------|
+| =librelaunch-launch= | choose an item with completion and launch it; with =C-u=, choose a profile first |
+| =librelaunch-list= | the library as a table (=*librelaunch*=) |
+| =librelaunch-query= | the items an LQL query returns, in a table (=*librelaunch query*=); the prompt continues =items \|= |
+| =librelaunch-show= | an item's details, profiles, notes, links and history (=RET= launches, =g= refreshes) |
+| =librelaunch-sessions= | the launch history |
+| =librelaunch-stop= | stop an item's running session (needs a running instance) |
+| =librelaunch-scan= | scan every provider; with =C-u=, one |
+
+** The library table
+| Key | Does |
+|-----+------|
+| =RET= | launch |
+| =o= | show the item |
+| =f= | toggle favourite |
+| =t= / =T= | add / remove a tag |
+| =n= | add a note |
+| =k= | stop its session |
+| =/= | an LQL query |
+| =s= | scan |
+| =w= | copy the item id |
+| =g= | refresh |
+| =S= | sort by the column at point (=tabulated-list-sort=) |
+
+* Org links
+#+begin_src org
+- [[librelaunch:09bad296-b710-4da2-a967-7775e0429811][Starfall Odyssey]]: the save before the nebula.
+#+end_src
+
+Following a =librelaunch:ID= link launches the item. =org-store-link= on a row of the library table stores one with the title as the description, and =org-insert-link= completes =librelaunch:= over the library. Links use the stable item id, so renaming the item never breaks them.
+
+* Options
+| Option | Default | Meaning |
+|--------+---------+---------|
+| =librelaunch-program= | ="librelaunch"= | the executable |
+| =librelaunch-extra-arguments= | =()= | arguments before every verb, e.g. =("--config" "~/games.yaml")= |
+| =librelaunch-show-hidden= | =nil= | include hidden items |
+| =librelaunch-list-sort= | ="title"= | the table's order: title, last-played, added, playtime, rating |
+| =librelaunch-launch-hook= | =nil= | functions called with the item after a launch starts |
+
+Errors from the command line arrive as =librelaunch-error= signals carrying its message (=No item "x"=, an LQL parse error).
+
+* Testing
+=make emacs-check= byte-compiles the file with warnings as errors and runs =clients/emacs/test/librelaunch-test.el= with =emacs -Q --batch= against the real binary and a private library (items, completion strings and annotations, LQL, errors, the table and favourites, an asynchronous launch recorded as a session, the org link type). =make release-check= runs it when Emacs is installed.

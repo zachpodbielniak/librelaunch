@@ -1,0 +1,34 @@
+#+title: The heroic provider
+#+description: Epic, GOG and Amazon games installed through the Heroic Games Launcher
+
+The =heroic= provider imports what the Heroic Games Launcher installed: Epic games (through legendary), GOG games (gogdl), Amazon games (nile) and Heroic's side-loaded apps. The item reference is =RUNNER:APP=, for example =legendary:Quail=, =gog:1207658924=, =nile:amzn1.adg.product.…= or =sideload:APP=.
+
+* What it reads
+Only files in Heroic's configuration directory, never the network or your store accounts:
+
+| Store | Installed games | Titles |
+|-------+-----------------+--------|
+| Epic | =legendaryConfig/legendary/installed.json= (an object keyed by app name: =title=, =install_path=, =is_dlc=) | in the same file |
+| GOG | =gog_store/installed.json= (=installed=: =appName=, =install_path=, =is_dlc=) | =store_cache/gog_library.json= or =gog_store/library.json= (=games=: =app_name=, =title=) |
+| Amazon | =nile_config/nile/installed.json= (a list of =id=, =path=) | =store_cache/nile_library.json= (=library=: =app_name=, =title=) |
+| Side-loaded | =sideload_apps/library.json= (=games=: =app_name=, =title=, =folder_name=) | in the same file |
+
+DLC is left out. A game whose title is not cached is named after its install folder; =librelaunch fetch= finds its artwork and details.
+
+The directory is =providers.heroic.root=, or =~/.config/heroic=, or the flatpak's =~/.var/app/com.heroicgameslauncher.hgl/config/heroic=. A malformed file is reported once and that store skipped.
+
+* Launching
+#+begin_example
+heroic --no-gui 'heroic://launch?appName=Quail&runner=legendary'
+flatpak run com.heroicgameslauncher.hgl --no-gui 'heroic://launch?appName=Quail&runner=legendary'
+#+end_example
+
+Heroic starts the game with its own per-game settings (Wine or Proton version, prefix, cloud saves, updates), so a librelaunch profile's runner does not apply; wrappers, environment and the sandbox still wrap the Heroic command. Heroic hands the game to another process, so the session follows processes whose command line contains the game's install directory and ends when the last one exits.
+
+=library.watch= follows the four installed-games files, so an install or uninstall in Heroic shows up in librelaunch a few seconds later.
+
+* Options
+| Option | Default |
+|--------+---------|
+| =providers.heroic.enabled= | =true= |
+| =providers.heroic.root= | detected |

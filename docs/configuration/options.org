@@ -116,6 +116,27 @@ Windows programs through Wine, Proton or umu-launcher.
 
 - =providers.wine.default_runner= (string; default =wine=) :: Runner of Windows programs whose profile names none: wine, wine:NAME, proton, proton:NAME, umu or umu:PROTON (see `librelaunch runners`).
 
+** =providers.heroic=
+Epic, GOG and Amazon games installed through the Heroic Games Launcher.
+
+- =providers.heroic.enabled= (boolean; default =true=) :: Import games Heroic installed (and its side-loaded apps).
+
+- =providers.heroic.root= (string; default empty) :: Heroic's configuration directory; empty finds ~/.config/heroic or the flatpak's. A path; =~/= is expanded.
+
+** =providers.itch=
+Games installed by the itch.io app.
+
+- =providers.itch.enabled= (boolean; default =true=) :: Import games the itch app installed.
+
+- =providers.itch.database= (string; default empty) :: The itch app's butler.db; empty finds ~/.config/itch/db/butler.db or the flatpak's. A path; =~/= is expanded.
+
+** =providers.bottles=
+Programs added to Bottles (Wine environments).
+
+- =providers.bottles.enabled= (boolean; default =true=) :: Import each bottle's programs, launched with bottles-cli.
+
+- =providers.bottles.root= (string; default empty) :: The directory holding the bottles; empty finds ~/.local/share/bottles/bottles or the flatpak's. A path; =~/= is expanded.
+
 * =launch=
 How things are started and tracked.
 

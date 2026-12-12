@@ -1817,13 +1817,14 @@ static const gchar *
 provider_icon(
 	const gchar *id
 ){
-	if (g_strcmp0(id, LAUNCH_PROVIDER_STEAM) == 0 || g_strcmp0(id, LAUNCH_PROVIDER_LUTRIS) == 0)
+	if (g_strcmp0(id, LAUNCH_PROVIDER_STEAM) == 0 || g_strcmp0(id, LAUNCH_PROVIDER_LUTRIS) == 0 ||
+	    g_strcmp0(id, LAUNCH_PROVIDER_HEROIC) == 0 || g_strcmp0(id, LAUNCH_PROVIDER_ITCH) == 0)
 		return "input-gaming-symbolic";
 	if (g_strcmp0(id, LAUNCH_PROVIDER_EMULATOR) == 0)
 		return "media-optical-symbolic";
 	if (g_strcmp0(id, LAUNCH_PROVIDER_FLATPAK) == 0)
 		return "package-x-generic-symbolic";
-	if (g_strcmp0(id, LAUNCH_PROVIDER_WINE) == 0)
+	if (g_strcmp0(id, LAUNCH_PROVIDER_WINE) == 0 || g_strcmp0(id, LAUNCH_PROVIDER_BOTTLES) == 0)
 		return "application-x-executable-symbolic";
 	if (g_strcmp0(id, LAUNCH_PROVIDER_SOURCE) == 0)
 		return "text-x-script-symbolic";

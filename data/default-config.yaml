@@ -161,6 +161,31 @@ providers:
     # proton, proton:NAME, umu or umu:PROTON (see `librelaunch runners`).
     default_runner: wine
 
+  # Epic, GOG and Amazon games installed through the Heroic Games Launcher.
+  heroic:
+    # Import games Heroic installed (and its side-loaded apps).
+    enabled: true
+
+    # Heroic's configuration directory; empty finds ~/.config/heroic or the flatpak's.
+    root: ""
+
+  # Games installed by the itch.io app.
+  itch:
+    # Import games the itch app installed.
+    enabled: true
+
+    # The itch app's butler.db; empty finds ~/.config/itch/db/butler.db or the flatpak's.
+    database: ""
+
+  # Programs added to Bottles (Wine environments).
+  bottles:
+    # Import each bottle's programs, launched with bottles-cli.
+    enabled: true
+
+    # The directory holding the bottles; empty finds ~/.local/share/bottles/bottles
+    # or the flatpak's.
+    root: ""
+
 # How things are started and tracked.
 launch:
   # Run each launch in its own systemd user scope (stop/kill the whole tree,

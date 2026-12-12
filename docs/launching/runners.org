@@ -1,7 +1,7 @@
 #+title: Runners
 #+description: Wine, Proton and umu-launcher: running Windows programs with per-item prefixes
 
-A runner puts a Windows compatibility layer in front of a program. A profile names one with =--runner= (=launch_profile_set_runner()=); items of the [[file:../providers/wine.org][wine provider]] fall back to =providers.wine.default_runner=. =librelaunch runners= (or the =runners.list= control method) lists what this machine has.
+A runner puts a Windows compatibility layer in front of a program. A profile names one with =--runner= (=launch_profile_set_runner()=); items of the [[file:../providers/wine.org][wine provider]], and any command whose program is a =.exe=, =.bat= or =.msi= (an [[file:../providers/itch.org][itch.io]] Windows build), fall back to =providers.wine.default_runner=. =librelaunch runners= (or the =runners.list= control method) lists what this machine has.
 
 | Runner | Found | Command | Environment |
 |--------+-------+---------+-------------|

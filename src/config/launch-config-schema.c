@@ -149,6 +149,25 @@ static const LaunchConfigOption options[] = {
 	    "Runner of Windows programs whose profile names none: wine, wine:NAME,\n"
 	    "proton, proton:NAME, umu or umu:PROTON (see `librelaunch runners`)."),
 
+	SECTION("providers.heroic", "Epic, GOG and Amazon games installed through the Heroic Games Launcher."),
+	BOOL("providers.heroic.enabled", providers.heroic_enabled, "true", F_NONE,
+	     "Import games Heroic installed (and its side-loaded apps)."),
+	STR("providers.heroic.root", providers.heroic_root, "", F_PATH,
+	    "Heroic's configuration directory; empty finds ~/.config/heroic or the flatpak's."),
+
+	SECTION("providers.itch", "Games installed by the itch.io app."),
+	BOOL("providers.itch.enabled", providers.itch_enabled, "true", F_NONE,
+	     "Import games the itch app installed."),
+	STR("providers.itch.database", providers.itch_database, "", F_PATH,
+	    "The itch app's butler.db; empty finds ~/.config/itch/db/butler.db or the flatpak's."),
+
+	SECTION("providers.bottles", "Programs added to Bottles (Wine environments)."),
+	BOOL("providers.bottles.enabled", providers.bottles_enabled, "true", F_NONE,
+	     "Import each bottle's programs, launched with bottles-cli."),
+	STR("providers.bottles.root", providers.bottles_root, "", F_PATH,
+	    "The directory holding the bottles; empty finds ~/.local/share/bottles/bottles\n"
+	    "or the flatpak's."),
+
 	SECTION("launch", "How things are started and tracked."),
 	BOOL("launch.systemd_scope", launch.systemd_scope, "true", F_NONE,
 	     "Run each launch in its own systemd user scope (stop/kill the whole tree,\n"

@@ -15,6 +15,9 @@ A provider knows one way programs are installed and started. Every item stores i
 | =emulator= | ROMs in per-system folders | =SYSTEM:PATH= | yes | [[file:emulator.org][emulator]] |
 | =wine= | Windows programs through a runner | the program's path | no | [[file:wine.org][wine]] |
 | =source= | programs built from source | a git URL or a local directory | no | [[file:source.org][source]] |
+| =heroic= | Epic, GOG and Amazon games installed through Heroic | =RUNNER:APP= (=legendary:Quail=) | yes | [[file:heroic.org][heroic]] |
+| =itch= | games installed by the itch.io app | the itch cave id | yes | [[file:itch.org][itch]] |
+| =bottles= | programs added to Bottles | =BOTTLE-DIRECTORY:PROGRAM-ID= | yes | [[file:bottles.org][bottles]] |
 
 Each has =providers.NAME.enabled= in the configuration. A disabled provider still launches the items it already has; it is only skipped by scans.
 
