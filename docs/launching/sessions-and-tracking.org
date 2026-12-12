@@ -1,0 +1,24 @@
+#+title: Sessions and tracking
+#+description: What is recorded about each launch, and stopping sessions
+
+Each launch is a =LaunchSession= (=launch-session.h=) while it runs and a =LaunchSessionRecord= (=launch-records.h=) in the history afterwards.
+
+* What is recorded
+| When | What |
+|------+------|
+| start | the session (item, profile, start time, systemd scope, pid, log file, host); the item's =last-played= and =launch-count= |
+| exit | end time and exit status (128 + N when killed by signal N); the duration is added to the item's =playtime= |
+
+=launch_library_list_sessions()= returns the history, newest first, for one item or all. Bookkeeping never bumps an item's version, so a launch never makes an edit in progress conflict.
+
+* systemd scopes
+With a systemd user manager and =launch.systemd_scope= (default on), each launch runs in its own transient scope unit, =librelaunch-SLUG-XXXXXXXX.scope=. Every process the program starts (launchers, helpers, the real game) belongs to it, so stopping reaches all of them and =systemctl --user status= shows what is running. Without a user manager librelaunch runs the program as a plain child process.
+
+* Logs
+With =launch.capture_output= (default on) a session's stdout and stderr go to =launch.log_dir= (default =$XDG_STATE_HOME/librelaunch/logs/=), one file per session named after the item and start time.
+
+* Stopping
+=launch_service_stop()= asks first (SIGTERM), then kills (SIGKILL) after =launch.kill_timeout= seconds; force kills at once.
+
+* Programs started by other clients
+Games started through Steam or Lutris are followed by process matching when those providers arrive (=launch.external_tracking=). /(planned)/

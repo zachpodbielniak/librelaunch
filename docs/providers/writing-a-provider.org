@@ -1,0 +1,15 @@
+#+title: Writing a provider
+#+description: Subclass LaunchProvider, optionally implement LaunchImporter
+
+1. Subclass =LaunchProvider= (from C, or from any GI language) and implement at least =get_id= (a stable, unique id: it is stored with every item) and =build_command=.
+2. To find items yourself, implement =LaunchImporter.scan=. It runs on a worker thread: read files and your own state only, never the library or GTK objects. Return =LaunchScanResult= values with a reference unique within your provider; the library merges them by (provider, reference), keeps fields the user edited, and never deletes items you stop reporting.
+3. Read options from =launch_provider_get_config()=.
+4. Register it with =launch_provider_registry_register()= on the registry from =launch_service_get_providers()=.
+
+Plugins (see the plugins documentation, /planned/) register providers the same way, including script-backed ones written in Lua or Tallow.
+
+* Rules
+- Never execute what you scan; parse files.
+- Treat every file you read as untrusted: bounded reads, validated values.
+- Build commands as argument vectors; never pass user data through a shell.
+- Report problems with =LAUNCH_ERROR_PROVIDER= and a message that says what to do.

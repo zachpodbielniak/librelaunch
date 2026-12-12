@@ -1,0 +1,18 @@
+#+title: Launch profiles
+#+description: Several ways to launch the same item
+
+Every item has one or more profiles and one default (see [[file:../library/items-and-profiles.org][items and profiles]] for the fields and how they are saved). A profile is how you keep "normal", "gamescope 1440p", "safe mode, no mods" and "debug with a log level" side by side and pick one at launch: =librelaunch launch Game -p 'gamescope 1440p'=, the Play button's menu, or =launch_service_launch(service, item, "gamescope 1440p", &error)=.
+
+* Examples
+| Want | Profile settings |
+|------+------------------|
+| Different arguments | =args: [--safe-mode]= |
+| Another program entirely | =command: /opt/game/launcher.sh --direct= |
+| Vulkan HUD | =env: [DXVK_HUD=fps,frametimes]= |
+| Upscaled in gamescope with gamemode | =wrappers: [gamemode, "gamescope -W 2560 -H 1440 -F fsr -f"]= |
+| No network | =sandbox: nonet= |
+| Discrete GPU | =gpu: dgpu= |
+| Mount a drive first, back up saves after | =pre-launch: udisksctl mount -b /dev/sdb1=, =post-exit: ~/bin/backup-saves= |
+| A ROM through an emulator | =via-item: <the RetroArch item's id>= (the ROM's path is appended, or put where the emulator's arguments say ={file}=) |
+
+See [[file:../architecture/launch-pipeline.org][the launch pipeline]] for the exact order these are applied in.

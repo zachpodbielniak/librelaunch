@@ -28,6 +28,14 @@ LIB_SOURCES = \
 	src/store/launch-store.c \
 	src/store/launch-library.c \
 	src/store/launch-library-records.c \
+	src/launch/launch-command.c \
+	src/launch/launch-session.c \
+	src/interfaces/launch-importer.c \
+	src/provider/launch-provider.c \
+	src/provider/launch-provider-registry.c \
+	src/provider/launch-provider-desktop.c \
+	src/provider/launch-provider-appimage.c \
+	src/core/launch-service.c \
 	src/frontend/launch-frontend.c \
 	src/frontend/launch-frontend-registry.c
 
@@ -44,6 +52,13 @@ PUBLIC_HEADERS = \
 	src/model/launch-profile.h \
 	src/model/launch-records.h \
 	src/store/launch-library.h \
+	src/launch/launch-command.h \
+	src/launch/launch-session.h \
+	src/interfaces/launch-importer.h \
+	src/provider/launch-provider.h \
+	src/provider/launch-provider-registry.h \
+	src/provider/launch-builtin-providers.h \
+	src/core/launch-service.h \
 	src/frontend/launch-frontend.h \
 	src/frontend/launch-frontend-registry.h
 

@@ -40,6 +40,11 @@ launch_app_get_library(
 	LaunchApp *self
 );
 
+LaunchService *
+launch_app_get_service(
+	LaunchApp *self
+);
+
 LaunchFrontendRegistry *
 launch_app_get_frontends(
 	LaunchApp *self

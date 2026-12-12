@@ -13,7 +13,7 @@ librelaunch is a library-first app and game launcher written in gnu89 C on GLib/
 - [[file:architecture/frontends.org][Frontends]]: =LaunchFrontend=, the registry and the selection rule.
 - [[file:architecture/layering.org][Layering]]: what may include what, static linking, =make layering-check=.
 - [[file:architecture/process-model.org][Process model]]: primary instance, daemon, CLI forwarding. /(planned)/
-- [[file:architecture/launch-pipeline.org][Launch pipeline]]: provider, via-chain, wrappers, hooks, runner. /(planned)/
+- [[file:architecture/launch-pipeline.org][Launch pipeline]]: provider, via-chain, wrappers, sandbox, scope, sessions.
 
 * Configuration
 - [[file:configuration/index.org][Configuration]]: YAML, =config.c=, precedence, write-back.
@@ -28,10 +28,10 @@ librelaunch is a library-first app and game launcher written in gnu89 C on GLib/
 - [[file:library/lql.org][LQL]], [[file:library/metadata.org][metadata sources]], [[file:library/artwork.org][artwork cache]]. /(planned)/
 
 * Providers
-- [[file:providers/index.org][Providers]]: system, path, appimage, flatpak, source, steam, lutris, emulator, wine, and writing your own. /(planned)/
+- [[file:providers/index.org][Providers]]: [[file:providers/path.org][path]], [[file:providers/system.org][system]], [[file:providers/flatpak.org][flatpak]], [[file:providers/appimage.org][appimage]], and [[file:providers/writing-a-provider.org][writing your own]]; source, steam, lutris, emulator and wine are planned.
 
 * Launching
-- [[file:launching/profiles.org][Profiles]], [[file:launching/wrappers.org][wrappers]] (gamescope, mangohud, gamemode, sandboxes), [[file:launching/runners.org][runners]] (wine, proton, umu), [[file:launching/sessions-and-tracking.org][sessions and tracking]]. /(planned)/
+- [[file:launching/profiles.org][Profiles]], [[file:launching/wrappers.org][wrappers and sandboxes]], [[file:launching/sessions-and-tracking.org][sessions and tracking]]; [[file:launching/runners.org][runners]] (wine, proton, umu) are planned.
 
 * Clients
 - [[file:clients/gtk.org][GTK]], [[file:clients/cli.org][CLI and fzf]], [[file:clients/picker.org][picker]], [[file:clients/daemon.org][daemon]]. /(planned)/

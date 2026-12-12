@@ -116,6 +116,47 @@ typedef struct
 	gint64  updated;
 } LaunchMetadataEntry;
 
+/**
+ * LaunchSessionRecord:
+ * @id: the session's id
+ * @item_id: the item launched
+ * @profile_id: the profile used (possibly empty)
+ * @started: start time, Unix seconds
+ * @ended: end time, Unix seconds (0 while running or when unknown)
+ * @exit_status: the exit status, or -1 while running or when unknown
+ * @scope: the systemd scope unit (possibly empty)
+ * @log_path: the captured output (possibly empty)
+ *
+ * One launch in the history.
+ */
+typedef struct
+{
+	gint64  id;
+	gchar  *item_id;
+	gchar  *profile_id;
+	gint64  started;
+	gint64  ended;
+	gint    exit_status;
+	gchar  *scope;
+	gchar  *log_path;
+} LaunchSessionRecord;
+
+#define LAUNCH_TYPE_SESSION_RECORD (launch_session_record_get_type ())
+GType
+launch_session_record_get_type(
+	void
+) G_GNUC_CONST;
+
+LaunchSessionRecord *
+launch_session_record_copy(
+	const LaunchSessionRecord *record
+);
+
+void
+launch_session_record_free(
+	LaunchSessionRecord *record
+);
+
 #define LAUNCH_TYPE_NOTE (launch_note_get_type ())
 GType
 launch_note_get_type(
@@ -184,6 +225,7 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC(LaunchNote, launch_note_free)
 G_DEFINE_AUTOPTR_CLEANUP_FUNC(LaunchLink, launch_link_free)
 G_DEFINE_AUTOPTR_CLEANUP_FUNC(LaunchArtwork, launch_artwork_free)
 G_DEFINE_AUTOPTR_CLEANUP_FUNC(LaunchMetadataEntry, launch_metadata_entry_free)
+G_DEFINE_AUTOPTR_CLEANUP_FUNC(LaunchSessionRecord, launch_session_record_free)
 
 /* -- collections ------------------------------------------------------------ */
 

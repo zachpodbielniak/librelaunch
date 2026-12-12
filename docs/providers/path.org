@@ -1,0 +1,4 @@
+#+title: The path provider
+#+description: Local programs and scripts
+
+Items you add by hand: the reference is the program, an absolute path, a =~/= path or a name looked up in =$PATH=. =build_command= checks it exists and is executable before anything runs. Use a profile's command line, arguments and environment for everything else. This is also the provider to use for an emulator item that ROM items launch through (=via-item=).

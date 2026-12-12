@@ -169,6 +169,48 @@ launch_metadata_entry_free(
 	g_free(entry);
 }
 
+G_DEFINE_BOXED_TYPE(LaunchSessionRecord, launch_session_record, launch_session_record_copy,
+                    launch_session_record_free)
+
+/**
+ * launch_session_record_copy:
+ * @record: a #LaunchSessionRecord
+ *
+ * Returns: (transfer full): an independent copy
+ */
+LaunchSessionRecord *
+launch_session_record_copy(
+	const LaunchSessionRecord *record
+){
+	LaunchSessionRecord *copy;
+
+	g_return_val_if_fail(record != NULL, NULL);
+	copy = g_new0(LaunchSessionRecord, 1);
+	*copy = *record;
+	copy->item_id = g_strdup(record->item_id);
+	copy->profile_id = g_strdup(record->profile_id);
+	copy->scope = g_strdup(record->scope);
+	copy->log_path = g_strdup(record->log_path);
+	return copy;
+}
+
+/**
+ * launch_session_record_free:
+ * @record: (nullable): a #LaunchSessionRecord
+ */
+void
+launch_session_record_free(
+	LaunchSessionRecord *record
+){
+	if (record == NULL)
+		return;
+	g_free(record->item_id);
+	g_free(record->profile_id);
+	g_free(record->scope);
+	g_free(record->log_path);
+	g_free(record);
+}
+
 /* -- LaunchCollection ---------------------------------------------------------- */
 
 /**

@@ -12,7 +12,7 @@ Build system, dependency submodules, =AGENTS.md=, README and docs, error domain,
 * DONE M2 Store and model (v0.2.0)
 orm-glib migrations; items, profiles, tags, collections, notes, links, metadata, artwork; =LaunchLibrary= (=GListModel=), =LaunchService=, FTS search.
 
-* TODO M3 Launch pipeline
+* DONE M3 Launch pipeline (v0.3.0)
 =LaunchCommand=, wrappers (gamescope, mangohud, gamemode, sandboxes, generic chain), runner in systemd user scopes, tracker and sessions; system, path, appimage and flatpak providers.
 
 * TODO M4 CLI and LQL

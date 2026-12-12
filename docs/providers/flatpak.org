@@ -1,0 +1,8 @@
+#+title: The flatpak provider
+#+description: Flatpak applications, user and system installations
+
+Scans the desktop entries each installation exports: =$XDG_DATA_HOME/flatpak/exports/share/applications= (user) and =/var/lib/flatpak/exports/share/applications= (system), as enabled by =providers.flatpak.user= and =providers.flatpak.system=.
+
+- Reference: =user:APP-ID= or =system:APP-ID= (the =X-Flatpak= key, or the file name).
+- Command: =flatpak run --user APP-ID= or =flatpak run --system APP-ID=, so the installation it was found in is the one that runs.
+- Available when the =flatpak= command is installed.

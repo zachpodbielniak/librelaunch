@@ -1,0 +1,26 @@
+#+title: Wrappers and sandboxes
+#+description: Prefix commands, gamescope, gamemode, mangohud, bwrap, firejail
+
+* Wrappers
+A profile's =wrappers= is an ordered list; the first is outermost. Each entry is expanded by =launch_wrapper_to_argv()=:
+
+| Entry | Becomes |
+|-------+---------|
+| =gamemode= | =gamemoderun= |
+| =mangohud= | =mangohud= |
+| =gamescope -W 2560 -H 1440 -f= | =gamescope -W 2560 -H 1440 -f --= (the separator is added when missing) |
+| anything else | split with shell quoting rules and used as a prefix: =prime-run=, =strangle 60=, =obs-gamecapture= |
+
+=launch.default_wrappers= lists wrappers added to every new profile.
+
+* Sandboxes
+| =sandbox= | Runs |
+|-----------+------|
+| =nonet= | =bwrap --dev-bind / / --unshare-net --die-with-parent --=: everything as usual, no network |
+| =firejail= | =firejail --quiet= with its default profile |
+| =firejail-nonet= | =firejail --quiet --net=none= |
+| =bwrap:ARGS= | =bwrap ARGS --= |
+| =firejail:ARGS= | =firejail ARGS= |
+| =podman:IMAGE= | not supported yet |
+
+The sandbox wraps the wrappers, and the pre-launch command wraps the sandbox, so pre-launch commands run outside it.

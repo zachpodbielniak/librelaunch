@@ -1,0 +1,33 @@
+#+title: Providers
+#+description: Where items come from and how they are started
+
+A provider knows one way programs are installed and started. Every item stores its provider's id and the provider's reference for it; the provider turns that into a base command (=LaunchProvider.build_command=). Providers that can find their items also implement the =LaunchImporter= interface.
+
+* Built in
+| Id | What | Reference | Scans | Page |
+|----+------+-----------+-------+------|
+| =path= | a local program or script you add | a path, =~/path= or a name in =$PATH= | no | [[file:path.org][path]] |
+| =system= | installed applications | a desktop id (=org.gnome.Nautilus.desktop=) | yes | [[file:system.org][system]] |
+| =flatpak= | flatpak applications | =user:APP-ID= or =system:APP-ID= | yes | [[file:flatpak.org][flatpak]] |
+| =appimage= | AppImages in directories | the file's path | yes | [[file:appimage.org][appimage]] |
+| =source=, =steam=, =lutris=, =emulator=, =wine= | builds, game clients, ROMs, Windows programs | | | /(planned)/ |
+
+Each has =providers.NAME.enabled= in the configuration. A disabled provider still launches the items it already has; it is only skipped by scans.
+
+* The contracts
+=LaunchProvider= (=launch-provider.h=) is an abstract class:
+
+| vfunc | Required | Default |
+|-------+----------+---------|
+| =get_id= | yes | |
+| =get_name= | no | the id |
+| =get_capabilities= | no | =LAUNCH_PROVIDER_CAN_LAUNCH= (plus =CAN_IMPORT= for importers) |
+| =is_available= | no | available |
+| =build_command= | to launch | =LAUNCH_ERROR_NOT_SUPPORTED= |
+| =resolve_icon= | no | none |
+
+=LaunchImporter= (=launch-importer.h=) has one method, =scan()=, which runs on a worker thread and returns =LaunchScanResult= values (reference, title, kind, icon, description, and local cover or hero art the provider already has). The provider's configuration is the =LaunchConfig= passed to its constructor (=LaunchProvider:config=).
+
+=LaunchProviderRegistry= (=launch-provider-registry.h=) holds the providers of a process; =launch_provider_registry_add_builtins()= registers the built-in ones (=launch-builtin-providers.h=). Ids are stored with items, so they are unique and never change.
+
+See [[file:writing-a-provider.org][writing a provider]].
