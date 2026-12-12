@@ -847,20 +847,95 @@ test_commands(
 ){
 	g_autoptr(GError) error = NULL;
 	g_autofree gchar *jf1 = NULL;
+	g_autofree gchar *mpv = NULL;
+	g_autofree gchar *expected = NULL;
+	g_autoptr(LaunchCommand) movie = NULL;
+	g_autoptr(LaunchCommand) episode = NULL;
+	g_auto(GStrv) argv = NULL;
+	guint asked;
+
+	(void)data;
+	jf1 = add_server(f, "jellyfin", "jf1", "Living room");
+	g_assert_true(launch_media_manager_sync(f->media, NULL, TRUE, NULL, NULL, NULL, NULL, &error));
+	mpv = fake_mpv_dir(f);
+	g_assert_true(launch_config_set_string(f->config, "media.player", mpv, &error));
+	g_assert_true(launch_config_set_from_text(f->config, "media.player_args", "--fullscreen", &error));
+
+	/* a preview names what it will play and asks no server */
+	asked = fakes.requests->len;
+	movie = command_for(f, media_item(f, "jellyfin", jf1, "m1"), NULL);
+	argv = launch_command_get_argv(movie);
+	expected = g_strdup_printf("librelaunch-media:%s:m1", jf1);
+	g_assert_cmpstr(argv[0], ==, mpv);
+	g_assert_cmpstr(argv[1], ==, "--fullscreen");
+	g_assert_cmpstr(argv[2], ==, expected);
+	g_assert_null(argv[3]);
+	g_assert_null(launch_command_get_env(movie, "LAUNCH_MEDIA_PLAYBACK"));
+	g_clear_pointer(&argv, g_strfreev);
+	g_clear_pointer(&expected, g_free);
+	episode = command_for(f, media_item(f, "jellyfin", jf1, "s1"), "entry=e3;start=5000");
+	argv = launch_command_get_argv(episode);
+	expected = g_strdup_printf("librelaunch-media:%s:s1?entry=e3&start=5000", jf1);
+	g_assert_cmpstr(argv[2], ==, expected);
+	g_assert_cmpuint(fakes.requests->len, ==, asked);
+}
+
+/* plays @item with the fake mpv (which logs its arguments) and returns the log */
+static gboolean launched_finished;
+
+static void
+on_launched_finished(
+	LaunchMediaManager *media,
+	gpointer            user_data
+){
+	(void)media;
+	(void)user_data;
+	launched_finished = TRUE;
+}
+
+static gchar *
+play_logged(
+	Fixture     *f,
+	LaunchItem  *item,
+	const gchar *entry,
+	gint64       start
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *log = g_build_filename(f->dir, "mpv-args.log", NULL);
+	gchar *text = NULL;
+	gint64 until;
+	gulong handler;
+
+	g_unlink(log);
+	g_setenv("FAKE_MPV_LOG", log, TRUE);
+	g_setenv("FAKE_MPV_SCRIPT", "", TRUE);
+	launched_finished = FALSE;
+	handler = g_signal_connect(f->media, "continue-changed", G_CALLBACK(on_launched_finished), NULL);
+	g_assert_nonnull(launch_media_manager_play(f->media, item, entry, start, &error));
+	g_assert_no_error(error);
+	until = g_get_monotonic_time() + 20 * G_USEC_PER_SEC;
+	while (!launched_finished && g_get_monotonic_time() < until)
+		g_main_context_iteration(NULL, FALSE), g_usleep(5000);
+	g_assert_true(launched_finished);
+	g_signal_handler_disconnect(f->media, handler);
+	g_unsetenv("FAKE_MPV_LOG");
+	g_unsetenv("FAKE_MPV_SCRIPT");
+	g_file_get_contents(log, &text, NULL, NULL);
+	return text != NULL ? text : g_strdup("");
+}
+
+/* what the player really gets, for each kind of item */
+static void
+test_launch_arguments(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *jf1 = NULL;
 	g_autofree gchar *px = NULL;
 	g_autofree gchar *mpv = NULL;
-	g_autofree gchar *include_text = NULL;
-	g_autoptr(LaunchCommand) movie = NULL;
-	g_autoptr(LaunchCommand) show = NULL;
-	g_autoptr(LaunchCommand) album = NULL;
-	g_autoptr(LaunchCommand) episode = NULL;
-	g_autoptr(LaunchCommand) plex_movie = NULL;
-	g_autoptr(LaunchCommand) other = NULL;
-	g_auto(GStrv) argv = NULL;
-	g_autofree gchar *joined = NULL;
-	const gchar *include;
-	struct stat st;
-	guint i;
+	g_autofree gchar *other = NULL;
+	gchar *log;
 
 	(void)data;
 	jf1 = add_server(f, "jellyfin", "jf1", "Living room");
@@ -870,73 +945,64 @@ test_commands(
 	g_assert_true(launch_config_set_string(f->config, "media.player", mpv, &error));
 
 	/* a movie resumes where it was left; the token is in a 0600 file */
-	movie = command_for(f, media_item(f, "jellyfin", jf1, "m1"), NULL);
-	argv = launch_command_get_argv(movie);
-	g_assert_cmpstr(argv[0], ==, mpv);
-	g_assert_cmpstr(arg_with(argv, "--start="), ==, "--start=60.000");
-	g_assert_cmpstr(arg_with(argv, "--force-media-title="), ==, "--force-media-title=Arrival");
-	g_assert_nonnull(arg_with(argv, "--input-ipc-server="));
-	g_assert_nonnull(strstr(arg_with(argv, "http://"), "/Videos/m1/stream?static=true&mediaSourceId=ms-m1"));
-	include = arg_with(argv, "--include=") + strlen("--include=");
-	g_assert_cmpint(g_stat(include, &st), ==, 0);
-	g_assert_cmpint(st.st_mode & 0777, ==, 0600);
-	include_text = read_text(include);
-	g_assert_nonnull(strstr(include_text, "http-header-fields-append=Authorization: MediaBrowser "));
-	g_assert_nonnull(strstr(include_text, "Token=\"" JF_TOKEN "\""));
-	joined = g_strjoinv(" ", argv);
-	g_assert_null(strstr(joined, JF_TOKEN));
-	g_assert_nonnull(launch_command_get_env(movie, "LAUNCH_MEDIA_PLAYBACK"));
-	g_clear_pointer(&argv, g_strfreev);
-	g_clear_pointer(&joined, g_free);
+	log = play_logged(f, media_item(f, "jellyfin", jf1, "m1"), NULL, -1);
+	g_assert_nonnull(strstr(log, "arg: --start=60.000\n"));
+	g_assert_nonnull(strstr(log, "arg: --force-media-title=Arrival\n"));
+	g_assert_nonnull(strstr(log, "arg: --input-ipc-server="));
+	g_assert_nonnull(strstr(log, "/Videos/m1/stream?static=true&mediaSourceId=ms-m1&playSessionId="));
+	g_assert_nonnull(strstr(log, "include-mode: 600\n"));
+	g_assert_nonnull(strstr(log, "include: http-header-fields-append=Authorization: MediaBrowser "));
+	g_assert_nonnull(strstr(log, "Token=\"" JF_TOKEN "\""));
+	g_assert_null(strstr(log, "arg: librelaunch-media:"));
+	/* the token reaches the player only through the file */
+	{
+		g_auto(GStrv) lines = g_strsplit(log, "\n", -1);
+		guint l;
 
-	/* a show plays its next episode and the rest of its season, sought
-	 * over IPC (no --start, which would apply to every entry) */
-	show = command_for(f, media_item(f, "jellyfin", jf1, "s1"), NULL);
-	argv = launch_command_get_argv(show);
-	g_assert_null(arg_with(argv, "--start="));
-	g_assert_null(arg_with(argv, "--force-media-title="));
-	for (i = 0; argv[i] != NULL && !g_str_has_prefix(argv[i], "http://"); i++)
-		;
-	g_assert_nonnull(strstr(argv[i], "/Videos/e2/"));
-	g_assert_nonnull(strstr(argv[i + 1], "/Videos/e3/"));
-	g_assert_null(argv[i + 2]);
-	g_clear_pointer(&argv, g_strfreev);
+		for (l = 0; lines[l] != NULL; l++)
+			if (g_str_has_prefix(lines[l], "arg: "))
+				g_assert_null(strstr(lines[l], JF_TOKEN));
+	}
+	g_free(log);
+
+	/* a show: its next episode and the rest of its season, no --start */
+	log = play_logged(f, media_item(f, "jellyfin", jf1, "s1"), NULL, -1);
+	g_assert_null(strstr(log, "arg: --start="));
+	g_assert_null(strstr(log, "--force-media-title"));
+	g_assert_nonnull(strstr(log, "/Videos/e2/stream"));
+	g_assert_nonnull(strstr(log, "/Videos/e3/stream"));
+	g_assert_null(strstr(log, "/Videos/e1/stream"));
+	g_assert_true(strstr(log, "/Videos/e2/") < strstr(log, "/Videos/e3/"));
+	g_free(log);
 
 	/* an album: every track, as audio */
-	album = command_for(f, media_item(f, "jellyfin", jf1, "a1"), NULL);
-	argv = launch_command_get_argv(album);
-	for (i = 0; argv[i] != NULL && !g_str_has_prefix(argv[i], "http://"); i++)
-		;
-	g_assert_nonnull(strstr(argv[i], "/Audio/t1/stream?static=true"));
-	g_assert_nonnull(strstr(argv[i + 1], "/Audio/t2/stream"));
-	g_clear_pointer(&argv, g_strfreev);
+	log = play_logged(f, media_item(f, "jellyfin", jf1, "a1"), NULL, -1);
+	g_assert_nonnull(strstr(log, "/Audio/t1/stream?static=true"));
+	g_assert_nonnull(strstr(log, "/Audio/t2/stream"));
+	g_free(log);
 
 	/* one episode, from a given point */
-	episode = command_for(f, media_item(f, "jellyfin", jf1, "s1"), "entry=e3;start=5000");
-	argv = launch_command_get_argv(episode);
-	g_assert_cmpstr(arg_with(argv, "--start="), ==, "--start=5.000");
-	g_assert_cmpstr(arg_with(argv, "--force-media-title="), ==, "--force-media-title=Firefly · S01E03 · Bushwhacked");
-	g_clear_pointer(&argv, g_strfreev);
+	log = play_logged(f, media_item(f, "jellyfin", jf1, "s1"), "e3", 5000);
+	g_assert_nonnull(strstr(log, "arg: --start=5.000\n"));
+	g_assert_nonnull(strstr(log, "arg: --force-media-title=Firefly · S01E03 · Bushwhacked\n"));
+	g_free(log);
 
 	/* Plex: the file of the first part, the token as a header */
-	plex_movie = command_for(f, media_item(f, "plex", px, "pm1"), NULL);
-	argv = launch_command_get_argv(plex_movie);
-	g_assert_true(g_str_has_suffix(arg_with(argv, "http://"), "/plex1/library/parts/77/1/file.mkv"));
-	g_assert_cmpstr(arg_with(argv, "--start="), ==, "--start=120.000");
-	g_free(include_text);
-	include_text = read_text(arg_with(argv, "--include=") + strlen("--include="));
-	g_assert_nonnull(strstr(include_text, "http-header-fields-append=X-Plex-Token: " PLEX_TOKEN));
-	g_clear_pointer(&argv, g_strfreev);
+	log = play_logged(f, media_item(f, "plex", px, "pm1"), NULL, -1);
+	g_assert_nonnull(strstr(log, "/plex1/library/parts/77/1/file.mkv\n"));
+	g_assert_nonnull(strstr(log, "arg: --start=120.000\n"));
+	g_assert_nonnull(strstr(log, "include: http-header-fields-append=X-Plex-Token: " PLEX_TOKEN "\n"));
+	g_free(log);
 
 	/* another player: no IPC, no option file; the token in the URL */
-	g_assert_true(launch_config_set_string(f->config, "media.player", "true --flag", &error));
-	other = command_for(f, media_item(f, "jellyfin", jf1, "m1"), NULL);
-	argv = launch_command_get_argv(other);
-	g_assert_cmpstr(argv[0], ==, "true");
-	g_assert_cmpstr(argv[1], ==, "--flag");
-	g_assert_null(arg_with(argv, "--input-ipc-server="));
-	g_assert_null(arg_with(argv, "--include="));
-	g_assert_nonnull(strstr(argv[2], "&ApiKey=" JF_TOKEN));
+	other = g_build_filename(f->dir, "bin", "otherplayer", NULL);
+	g_assert_cmpint(symlink(mpv, other), ==, 0);
+	g_assert_true(launch_config_set_string(f->config, "media.player", other, &error));
+	log = play_logged(f, media_item(f, "jellyfin", jf1, "m1"), NULL, -1);
+	g_assert_null(strstr(log, "--input-ipc-server"));
+	g_assert_null(strstr(log, "--include"));
+	g_assert_nonnull(strstr(log, "&ApiKey=" JF_TOKEN "\n"));
+	g_free(log);
 }
 
 /* waits (running the main loop) until @what was recorded, or 15 s */
@@ -1081,9 +1147,17 @@ test_playback_jellyfin(
 
 	/* the option file with the token is gone with the session */
 	g_assert_false(g_file_test(include, G_FILE_TEST_EXISTS));
-	/* fake mpv was not given the token on its command line */
+	/* fake mpv was not given the token on its command line (only in the
+	 * option file it read) */
 	log_text = read_text(log);
-	g_assert_null(strstr(log_text, JF_TOKEN));
+	{
+		g_auto(GStrv) lines = g_strsplit(log_text, "\n", -1);
+		guint l;
+
+		for (l = 0; lines[l] != NULL; l++)
+			if (g_str_has_prefix(lines[l], "arg: "))
+				g_assert_null(strstr(lines[l], JF_TOKEN));
+	}
 	g_assert_nonnull(strstr(log_text, "observe_property"));
 	g_unsetenv("FAKE_MPV_SCRIPT");
 	g_unsetenv("FAKE_MPV_LOG");
@@ -1250,6 +1324,7 @@ main(
 	ADD("/media/children-and-continue", test_children_and_continue);
 	ADD("/media/query", test_query);
 	ADD("/media/commands", test_commands);
+	ADD("/media/launch-arguments", test_launch_arguments);
 	ADD("/media/playback/jellyfin", test_playback_jellyfin);
 	ADD("/media/playback/plex", test_playback_plex);
 	ADD("/media/playback/playlist", test_playback_playlist);

@@ -76,6 +76,8 @@ typedef struct
 
 static void on_session_started(LaunchService *service, LaunchSession *session, gpointer user_data);
 static void on_session_ended(LaunchService *service, LaunchSession *session, gpointer user_data);
+static gboolean on_launch_hook(LaunchService *service, LaunchItem *item, LaunchCommand *command, gpointer user_data,
+                               GError **error);
 
 /* -- playback records ---------------------------------------------------------- */
 
@@ -132,6 +134,7 @@ launch_media_manager_dispose(
 
 	if (self->service != NULL)
 	{
+		launch_service_remove_launch_hook(self->service, on_launch_hook, self);
 		g_signal_handlers_disconnect_by_data(self->service, self);
 		g_clear_object(&self->service);
 	}
@@ -255,6 +258,7 @@ launch_media_manager_new(
 	self->service = g_object_ref(service);
 	g_signal_connect(service, "session-started", G_CALLBACK(on_session_started), self);
 	g_signal_connect(service, "session-ended", G_CALLBACK(on_session_ended), self);
+	launch_service_add_launch_hook(service, on_launch_hook, self, NULL);
 
 	jellyfin = launch_media_jellyfin_new();
 	plex = launch_media_plex_new();
@@ -2490,7 +2494,38 @@ write_include(
 	return path;
 }
 
-/* builds the player command for @item (the provider's build_command) */
+/* the player and its own options, from media.player and media.player_args */
+static gchar **
+player_argv(
+	LaunchMediaManager  *self,
+	GError             **error
+){
+	g_autoptr(GPtrArray) argv = g_ptr_array_new_with_free_func(g_free);
+	g_auto(GStrv) player = NULL;
+	guint i;
+
+	if (self->config->media.player == NULL || !g_shell_parse_argv(self->config->media.player, NULL, &player, NULL))
+	{
+		g_set_error(error, LAUNCH_ERROR, LAUNCH_ERROR_CONFIG, "media.player is not a command: %s",
+		            self->config->media.player != NULL ? self->config->media.player : "");
+		return NULL;
+	}
+	for (i = 0; player[i] != NULL; i++)
+		g_ptr_array_add(argv, g_strdup(player[i]));
+	for (i = 0; self->config->media.player_args != NULL && self->config->media.player_args[i] != NULL; i++)
+		g_ptr_array_add(argv, g_strdup(self->config->media.player_args[i]));
+	g_ptr_array_add(argv, NULL);
+	return (gchar **)g_ptr_array_free(g_steal_pointer(&argv), FALSE);
+}
+
+/*
+ * The command of a media item, as shown and as built: the player and a
+ * placeholder naming what to play ("librelaunch-media:1a2b3c4d:m1",
+ * "?entry=e3&start=5000" when a profile chose).  Nothing is asked of the
+ * server here, so previews (a detail page, --dry-run) stay instant; the
+ * launch hook turns the placeholder into streams when the item really
+ * launches.
+ */
 LaunchCommand *
 launch_media_manager_build_command(
 	LaunchMediaManager  *self,
@@ -2498,29 +2533,87 @@ launch_media_manager_build_command(
 	LaunchProfile       *profile,
 	GError             **error
 ){
-	g_autoptr(LaunchMediaPlayback) playback = NULL;
-	g_autoptr(GPtrArray) entries = NULL;
-	g_autoptr(LaunchCommand) command = NULL;
+	g_autoptr(LaunchMediaServer) server = NULL;
+	g_autoptr(GString) placeholder = NULL;
 	g_autofree gchar *entry_ref = NULL;
 	g_autofree gchar *start_text = NULL;
-	g_autofree gchar *dir = NULL;
+	g_auto(GStrv) argv = NULL;
+	LaunchCommand *command;
+
+	g_return_val_if_fail(LAUNCH_IS_MEDIA_MANAGER(self), NULL);
+	server = launch_media_manager_get_item_server(self, item);
+	if (server == NULL)
+	{
+		g_set_error(error, LAUNCH_ERROR, LAUNCH_ERROR_NOT_FOUND, "the server of %s was removed",
+		            launch_item_get_title(item));
+		return NULL;
+	}
+	argv = player_argv(self, error);
+	if (argv == NULL)
+		return NULL;
+	placeholder = g_string_new(LAUNCH_MEDIA_PLACEHOLDER);
+	g_string_append(placeholder, launch_item_get_provider_ref(item));
+	entry_ref = provider_value(profile, "entry");
+	start_text = provider_value(profile, "start");
+	if (entry_ref != NULL || start_text != NULL)
+	{
+		g_autofree gchar *escaped = entry_ref != NULL ? g_uri_escape_string(entry_ref, NULL, FALSE) : NULL;
+
+		g_string_append_printf(placeholder, "?%s%s%s%s%s", entry_ref != NULL ? "entry=" : "",
+		                       entry_ref != NULL ? escaped : "", entry_ref != NULL && start_text != NULL ? "&" : "",
+		                       start_text != NULL ? "start=" : "", start_text != NULL ? start_text : "");
+	}
+	command = launch_command_new((const gchar * const *)argv);
+	launch_command_append(command, placeholder->str);
+	return command;
+}
+
+/* one value of the placeholder's query ("entry", "start"), or NULL */
+static gchar *
+placeholder_value(
+	const gchar *placeholder,
+	const gchar *key
+){
+	const gchar *query = strchr(placeholder, '?');
+	g_auto(GStrv) pairs = NULL;
+	gsize len = strlen(key);
+	guint i;
+
+	if (query == NULL)
+		return NULL;
+	pairs = g_strsplit(query + 1, "&", -1);
+	for (i = 0; pairs[i] != NULL; i++)
+		if (strncmp(pairs[i], key, len) == 0 && pairs[i][len] == '=')
+			return g_uri_unescape_string(pairs[i] + len + 1, NULL);
+	return NULL;
+}
+
+/*
+ * Resolves what to play (blocking on the server) and returns the player's
+ * arguments in place of the placeholder: for mpv its IPC socket, the 0600
+ * option file with the token headers, the start or title, then the
+ * streams; for another player the streams, with the token in the URL.
+ */
+static LaunchMediaPlayback *
+resolve_playback(
+	LaunchMediaManager  *self,
+	LaunchItem          *item,
+	const gchar         *entry_ref,
+	gint64               start,
+	GPtrArray          **args,
+	GError             **error
+){
+	g_autoptr(LaunchMediaPlayback) playback = NULL;
+	g_autoptr(GPtrArray) entries = NULL;
+	g_autoptr(GPtrArray) out = g_ptr_array_new_with_free_func(g_free);
 	g_auto(GStrv) player = NULL;
 	ServerWork *work;
 	LaunchMediaStream *first;
-	gboolean mpv;
-	gint64 start;
 	guint i;
-
-	g_return_val_if_fail(LAUNCH_IS_MEDIA_MANAGER(self), NULL);
-	expire_pending(self);
 
 	work = item_work_new(self, item, NULL, error);
 	if (work == NULL)
 		return NULL;
-	entry_ref = provider_value(profile, "entry");
-	start_text = provider_value(profile, "start");
-	start = start_text != NULL ? g_ascii_strtoll(start_text, NULL, 10) : -1;
-
 	playback = g_new0(LaunchMediaPlayback, 1);
 	playback->refs = 1;
 	playback->nonce = launch_media_random_hex(16);
@@ -2559,24 +2652,14 @@ launch_media_manager_build_command(
 	if (start < 0)
 		start = first->start;
 
-	/* the player and its own options */
-	if (self->config->media.player == NULL || !g_shell_parse_argv(self->config->media.player, NULL, &player, NULL))
-	{
-		g_set_error(error, LAUNCH_ERROR, LAUNCH_ERROR_CONFIG, "media.player is not a command: %s",
-		            self->config->media.player != NULL ? self->config->media.player : "");
+	player = player_argv(self, error);
+	if (player == NULL)
 		return NULL;
-	}
-	command = launch_command_new((const gchar * const *)player);
-	if (self->config->media.player_args != NULL)
-		launch_command_append_strv(command, (const gchar * const *)self->config->media.player_args);
-	mpv = is_mpv(player);
-
-	if (mpv)
+	if (is_mpv(player))
 	{
+		g_autofree gchar *dir = g_build_filename(g_get_user_runtime_dir(), "librelaunch", NULL);
 		g_autofree gchar *socket_name = g_strdup_printf("mpv-%s.sock", playback->nonce);
-		g_autofree gchar *ipc_arg = NULL;
 
-		dir = g_build_filename(g_get_user_runtime_dir(), "librelaunch", NULL);
 		if (g_mkdir_with_parents(dir, 0700) != 0)
 		{
 			g_set_error(error, LAUNCH_ERROR, LAUNCH_ERROR_IO, "cannot create %s", dir);
@@ -2585,36 +2668,29 @@ launch_media_manager_build_command(
 		/* headers (the token) in a 0600 file, never in argv */
 		if (first->headers != NULL && first->headers[0] != NULL)
 		{
-			g_autofree gchar *include_arg = NULL;
-
 			playback->include_path = write_include(dir, playback->nonce, first, error);
 			if (playback->include_path == NULL)
 				return NULL;
-			include_arg = g_strdup_printf("--include=%s", playback->include_path);
-			launch_command_append(command, include_arg);
+			g_ptr_array_add(out, g_strdup_printf("--include=%s", playback->include_path));
 		}
 		playback->ipc_path = g_build_filename(dir, socket_name, NULL);
-		ipc_arg = g_strdup_printf("--input-ipc-server=%s", playback->ipc_path);
-		launch_command_append(command, ipc_arg);
+		g_ptr_array_add(out, g_strdup_printf("--input-ipc-server=%s", playback->ipc_path));
 		/* one file starts where it was left; a playlist's first entry is
 		 * sought over IPC (--start would apply to every entry) */
 		if (playback->streams->len == 1)
 		{
-			g_autofree gchar *title_arg = g_strdup_printf("--force-media-title=%s", first->title);
-
-			launch_command_append(command, title_arg);
+			g_ptr_array_add(out, g_strdup_printf("--force-media-title=%s", first->title));
 			if (start > 0)
 			{
 				g_autofree gchar *seconds = seconds_text(start);
-				g_autofree gchar *start_arg = g_strdup_printf("--start=%s", seconds);
 
-				launch_command_append(command, start_arg);
+				g_ptr_array_add(out, g_strdup_printf("--start=%s", seconds));
 			}
 		}
 		else
 			playback->seek_first = MAX(start, 0);
 		for (i = 0; i < playback->streams->len; i++)
-			launch_command_append(command, ((LaunchMediaStream *)g_ptr_array_index(playback->streams, i))->url);
+			g_ptr_array_add(out, g_strdup(((LaunchMediaStream *)g_ptr_array_index(playback->streams, i))->url));
 	}
 	else
 	{
@@ -2624,14 +2700,54 @@ launch_media_manager_build_command(
 		{
 			LaunchMediaStream *stream = g_ptr_array_index(playback->streams, i);
 
-			launch_command_append(command, stream->headers != NULL && stream->token_url != NULL ? stream->token_url
-			                                                                                    : stream->url);
+			g_ptr_array_add(out, g_strdup(stream->headers != NULL && stream->token_url != NULL ? stream->token_url
+			                                                                                  : stream->url));
 		}
 	}
+	g_ptr_array_add(out, NULL);
+	*args = g_steal_pointer(&out);
+	return g_steal_pointer(&playback);
+}
 
+/* the launch hook: a media item's placeholder becomes its streams */
+static gboolean
+on_launch_hook(
+	LaunchService  *service,
+	LaunchItem     *item,
+	LaunchCommand  *command,
+	gpointer        user_data,
+	GError        **error
+){
+	LaunchMediaManager *self = user_data;
+	g_autoptr(LaunchMediaPlayback) playback = NULL;
+	g_autoptr(GPtrArray) args = NULL;
+	g_autofree gchar *placeholder = NULL;
+	g_autofree gchar *entry_ref = NULL;
+	g_autofree gchar *start_text = NULL;
+	g_auto(GStrv) argv = NULL;
+	guint i;
+
+	(void)service;
+	if (!launch_media_manager_owns_item(self, item))
+		return TRUE;
+	argv = launch_command_get_argv(command);
+	for (i = 0; argv[i] != NULL && placeholder == NULL; i++)
+		if (g_str_has_prefix(argv[i], LAUNCH_MEDIA_PLACEHOLDER))
+			placeholder = g_strdup(argv[i]);
+	/* a profile with its own command plays what it says */
+	if (placeholder == NULL)
+		return TRUE;
+	expire_pending(self);
+	entry_ref = placeholder_value(placeholder, "entry");
+	start_text = placeholder_value(placeholder, "start");
+	playback = resolve_playback(self, item, entry_ref, start_text != NULL ? g_ascii_strtoll(start_text, NULL, 10) : -1,
+	                            &args, error);
+	if (playback == NULL)
+		return FALSE;
+	launch_command_replace_arg(command, placeholder, (const gchar * const *)args->pdata);
 	launch_command_set_env(command, PLAYBACK_ENV, playback->nonce);
 	g_hash_table_replace(self->pending, g_strdup(playback->nonce), launch_media_playback_ref(playback));
-	return g_steal_pointer(&command);
+	return TRUE;
 }
 
 /**

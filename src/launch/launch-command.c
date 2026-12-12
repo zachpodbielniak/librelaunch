@@ -198,6 +198,43 @@ launch_command_append(
 }
 
 /**
+ * launch_command_replace_arg:
+ * @self: a #LaunchCommand
+ * @arg: the argument to replace (its first occurrence)
+ * @replacement: (array zero-terminated=1): what goes in its place (none
+ *   removes it)
+ *
+ * Replaces one argument with several, keeping what comes before and
+ * after it (wrappers, options): a launch hook turning a placeholder into
+ * real arguments.
+ *
+ * Returns: %TRUE when @arg was found
+ */
+gboolean
+launch_command_replace_arg(
+	LaunchCommand       *self,
+	const gchar         *arg,
+	const gchar * const *replacement
+){
+	guint i;
+	guint r;
+
+	g_return_val_if_fail(self != NULL, FALSE);
+	g_return_val_if_fail(arg != NULL, FALSE);
+
+	for (i = 0; i < self->argv->len; i++)
+	{
+		if (g_strcmp0(g_ptr_array_index(self->argv, i), arg) != 0)
+			continue;
+		g_ptr_array_remove_index(self->argv, i);
+		for (r = 0; replacement != NULL && replacement[r] != NULL; r++)
+			g_ptr_array_insert(self->argv, (gint)(i + r), g_strdup(replacement[r]));
+		return TRUE;
+	}
+	return FALSE;
+}
+
+/**
  * launch_command_append_strv:
  * @self: a #LaunchCommand
  * @args: (array zero-terminated=1) (nullable): arguments to append

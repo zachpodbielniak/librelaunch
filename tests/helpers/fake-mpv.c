@@ -6,7 +6,9 @@
  * Test-only.  Run as `mpv` (a symlink named mpv), it does what librelaunch
  * expects of mpv's IPC and nothing else:
  *
- * - writes its arguments to $FAKE_MPV_LOG, one per line ("arg: ...");
+ * - writes its arguments to $FAKE_MPV_LOG, one per line ("arg: ..."), and
+ *   the option file of --include: its mode ("include-mode: 600") and lines
+ *   ("include: ...");
  * - listens on --input-ipc-server=PATH and accepts one client;
  * - answers the client's four observe_property commands;
  * - plays $FAKE_MPV_SCRIPT, steps separated by ';':
@@ -174,6 +176,28 @@ main(
 	for (i = 1; i < argc; i++)
 	{
 		log_line("arg", argv[i]);
+		if (g_str_has_prefix(argv[i], "--include="))
+		{
+			const gchar *path = argv[i] + strlen("--include=");
+			g_autofree gchar *text = NULL;
+			g_autofree gchar *mode = NULL;
+			GStatBuf st;
+
+			if (g_stat(path, &st) == 0)
+			{
+				mode = g_strdup_printf("%o", (guint)(st.st_mode & 0777));
+				log_line("include-mode", mode);
+			}
+			if (g_file_get_contents(path, &text, NULL, NULL))
+			{
+				g_auto(GStrv) lines = g_strsplit(text, "\n", -1);
+				guint l;
+
+				for (l = 0; lines[l] != NULL; l++)
+					if (*lines[l] != '\0')
+						log_line("include", lines[l]);
+			}
+		}
 		if (g_str_has_prefix(argv[i], "--input-ipc-server="))
 			ipc = argv[i] + strlen("--input-ipc-server=");
 	}

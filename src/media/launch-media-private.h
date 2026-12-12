@@ -15,6 +15,9 @@
 
 G_BEGIN_DECLS
 
+/* what a media item's command plays until it launches ("librelaunch-media:SERVER:REF") */
+#define LAUNCH_MEDIA_PLACEHOLDER "librelaunch-media:"
+
 /* the client name servers show for this program */
 #define LAUNCH_MEDIA_CLIENT "librelaunch"
 
@@ -152,7 +155,8 @@ launch_media_playback_unref(
 
 G_DEFINE_AUTOPTR_CLEANUP_FUNC(LaunchMediaPlayback, launch_media_playback_unref)
 
-/* builds the player command for @item (the provider's build_command) */
+/* the player command for @item with a placeholder for what it plays
+ * (the provider's build_command; no network) */
 LaunchCommand *
 launch_media_manager_build_command(
 	LaunchMediaManager  *self,

@@ -193,11 +193,12 @@ test_cli(
 	g_assert_cmpint(status, ==, 3);
 	RESET();
 
-	/* play: the player (here `true`) runs; with --dry-run on launch, the
-	 * command shows the stream */
+	/* play: the player (here `true`) runs; --dry-run shows what it plays
+	 * without asking the server */
 	status = run_cli(f, NULL, &out, &err, "launch", "Arrival", "--dry-run", NULL);
 	g_assert_cmpint(status, ==, 0);
-	g_assert_nonnull(strstr(out, "/Videos/m1/stream?static=true"));
+	g_assert_nonnull(strstr(out, "librelaunch-media:"));
+	g_assert_nonnull(strstr(out, ":m1"));
 	RESET();
 	status = run_cli(f, NULL, &out, &err, "media", "play", "Firefly", "--episode", "S01E02", "--from-start", NULL);
 	g_assert_cmpint(status, ==, 0);

@@ -79,6 +79,13 @@ launch_command_append(
 	const gchar   *arg
 );
 
+gboolean
+launch_command_replace_arg(
+	LaunchCommand       *self,
+	const gchar         *arg,
+	const gchar * const *replacement
+);
+
 void
 launch_command_append_strv(
 	LaunchCommand       *self,
