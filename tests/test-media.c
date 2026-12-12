@@ -1117,8 +1117,11 @@ test_playback_jellyfin(
 	session = launch_media_manager_play(f->media, media_item(f, "jellyfin", jf1, "m1"), NULL, -1, &error);
 	g_assert_no_error(error);
 	g_assert_nonnull(session);
-	include = g_strdup(arg_with(launch_command_get_argv(launch_session_get_command(session)), "--include=") +
-	                   strlen("--include="));
+	{
+		g_auto(GStrv) argv = launch_command_get_argv(launch_session_get_command(session));
+
+		include = g_strdup(arg_with(argv, "--include=") + strlen("--include="));
+	}
 	g_assert_true(g_file_test(include, G_FILE_TEST_EXISTS));
 	run_until_finished();
 	g_assert_true(wait_for("/Sessions/Playing/Stopped"));

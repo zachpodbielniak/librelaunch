@@ -1908,7 +1908,9 @@ on_media_finished(
 	if (job->login_id != NULL)
 	{
 		/* the stored state becomes the job's: added, then forgotten */
-		g_hash_table_steal(media_logins(job->server), job->login_id);
+		g_autofree gchar *key = NULL;
+
+		g_hash_table_steal_extended(media_logins(job->server), job->login_id, (gpointer *)&key, NULL);
 	}
 	media_add_and_answer(job, job->token);
 }
@@ -2175,7 +2177,12 @@ m_media_login_choose(
 	}
 	job = media_job_new(server, inv);
 	job->choose = g_strdup(choice);
-	g_hash_table_steal(media_logins(server), id);
+	{
+		gchar *key = NULL;
+
+		g_hash_table_steal_extended(media_logins(server), id, (gpointer *)&key, NULL);
+		g_free(key);
+	}
 	job->state = state;
 	task = g_task_new(NULL, NULL, on_media_chosen, NULL);
 	g_task_set_task_data(task, job, (GDestroyNotify)media_job_free);
