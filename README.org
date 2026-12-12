@@ -6,7 +6,7 @@ librelaunch launches your apps and games, whatever they are and wherever they ca
 It is written in gnu89 C on GLib/GObject, library first: everything is in =librelaunch-1.0= (GIR namespace =Launch-1.0=), so any program, in C or any GI language, can embed it.
 
 #+begin_quote
-*Status:* early development. The library, the CLI, the GTK client, the daemon, =librelaunchctl= and MCP work today (every provider: system, path, flatpak, AppImage, Steam, Lutris, emulators, Wine/Proton/umu, source builds; sessions, LQL, the control socket); metadata and artwork from seven sources, and opt-in plugins in Lua, Tallow or C. Gamepad couch mode, an Emacs package and more providers come next. See [[file:roadmap.org][roadmap.org]].
+*Status:* early development. The library, the CLI, the GTK client, the daemon, =librelaunchctl= and MCP work today (every provider: system, path, flatpak, AppImage, Steam, Lutris, emulators, Wine/Proton/umu, source builds; sessions, LQL, the control socket); metadata and artwork from seven sources, and opt-in plugins in Lua, Tallow or C. A full-screen couch mode for game controllers, a profile editor and LQL search in the window are in; an Emacs package and more providers come next. See [[file:roadmap.org][roadmap.org]].
 #+end_quote
 
 [[file:docs/images/grid.png]]
@@ -22,6 +22,10 @@ All rendered headless (=make screenshots=, under =xvfb-run=) from a demo library
 | The minibuffer finding an item | Preferences, generated from the config schema |
 | [[file:docs/images/picker.png]] | [[file:docs/images/theme-latte.png]] |
 | =librelaunch --picker= for a compositor keybinding | The catppuccin-latte theme |
+| [[file:docs/images/couch.png]] | [[file:docs/images/profile-editor.png]] |
+| Couch mode: full screen, driven by a gamepad | The profile editor with the live command |
+| [[file:docs/images/lql.png]] | |
+| An LQL search: =\| filter playtime_h > 0.5 \| sort playtime DESC= | |
 
 * Features (planned and landing)
 - *Many providers*: system and =$PATH= binaries, local binaries, AppImages (icons read without executing them), flatpak user/system, source builds with per-profile build options, Steam, Lutris, emulator folders, Wine/Proton/umu runners, and "launch through another item" chains. Plugins can add more.

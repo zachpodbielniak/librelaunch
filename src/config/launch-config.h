@@ -259,6 +259,24 @@ typedef struct
 	gchar  *retroarch;
 } LaunchConfigEmulation;
 
+/**
+ * LaunchConfigGamepad:
+ * @enabled: `gamepad.enabled`, read game controllers in the window
+ * @bindings: (array zero-terminated=1): `gamepad.bindings`, "BUTTON =
+ *   command" additions and overrides
+ * @deadzone: `gamepad.deadzone`, stick travel (percent) that counts
+ * @couch_mode: `gamepad.couch_mode`, start the window in couch mode
+ *
+ * The `gamepad` section.
+ */
+typedef struct
+{
+	gboolean   enabled;
+	gchar    **bindings;
+	gint       deadzone;
+	gboolean   couch_mode;
+} LaunchConfigGamepad;
+
 #define LAUNCH_TYPE_CONFIG (launch_config_get_type ())
 G_DECLARE_FINAL_TYPE(LaunchConfig, launch_config, LAUNCH, CONFIG, GObject)
 
@@ -297,6 +315,7 @@ struct _LaunchConfig
 	LaunchConfigControl    control;
 	LaunchConfigLogging    logging;
 	LaunchConfigEmulation  emulation;
+	LaunchConfigGamepad    gamepad;
 };
 
 /**

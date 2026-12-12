@@ -22,11 +22,11 @@ The window serves the [[file:../control/protocol.org][control socket]] and adds 
 * The window
 | Area | What it shows |
 |------+---------------|
-| Sidebar | Views (all items, favourites, recently played, running), collections (smart collections marked with a search icon), tags; each with a count. Collapsible (=toggle-sidebar=). |
+| Sidebar | Views (all items, favourites, recently played, running), collections, smart collections (saved LQL queries), providers (each provider that has items, with its count) and tags. Collapsible (=toggle-sidebar=); =previous-view= / =next-view= step through it. |
 | Header | Sidebar toggle, the search entry, grid/list switch, scan, preferences. |
 | Grid | Cover cards in 2:3; the card under the cursor lifts and glows in the accent colour. A star marks favourites, a dot marks running items. =ui.card_size= (or =C-+= / =C--=, or Ctrl+scroll) sets the width. |
 | List | One compact row per item: monogram, title, kind, playtime, tags. |
-| Detail page | A blurred hero of the cover, chips (kind, provider, tags), the description, stat chips (playtime, last played, sessions, rating, status), a Play split button whose menu lists profiles, favourite and stop buttons; below, profiles with the exact command each runs, notes, links, metadata and recent sessions. |
+| Detail page | A blurred hero of the cover, chips (kind, provider, tags), the description, stat chips (playtime, last played, sessions, rating, status), a Play split button whose menu lists profiles, favourite and stop buttons; below, media (screenshots, hero, logo and background art; click one to see it large), profiles with the exact command each runs (an edit button on each, and "New profile"), notes, links, metadata and recent sessions (a terminal button opens a session's output log). |
 | Sessions bar | Slides up while anything runs: each session with a live timer and a stop button. |
 | Minibuffer | The bottom prompt for =M-x=, find, tag, note, collection and query; with which-key above it while a key prefix is pending. |
 
@@ -39,7 +39,43 @@ Until artwork exists (the metadata milestone fetches it, and =librelaunch meta= 
 With =ui.dynamic_accent= on, selecting an item (or opening its page) tints the accent colour - focus rings, the selected card's glow, the Play button - from that item's cover colours. Turn it off to keep the theme's own accent.
 
 ** Search
-The header entry filters as you type: words match title, tags, provider and kind in any order (=star rpg= finds "Starfall Odyssey" tagged =rpg=). The =query= command (=SPC s q=) instead shows exactly the items an LQL query returns; see [[file:../library/lql.org][LQL]].
+The header entry filters as you type: words match title, tags, provider and kind in any order (=star rpg= finds "Starfall Odyssey" tagged =rpg=).
+
+Starting the text with =|= makes it an LQL search: the rest is a pipeline over =items=, run on every keystroke, and the grid shows exactly what it returns, *in the query's order* (the entry turns monospace with an accent ring):
+
+#+begin_example
+| filter playtime_h > 10 and "rpg" in tags | sort rating DESC
+| filter kind == "game" | sort playtime DESC
+#+end_example
+
+While the query does not parse (you are still typing it) the grid keeps the last result and the line under the heading says what is wrong. Clearing the =|= returns to the fuzzy search. The =query= command (=SPC s q=) shows a query as a view instead, and a smart collection saves one; see [[file:../library/lql.org][LQL]].
+
+[[file:../images/lql.png]]
+
+** Profile editor
+The pencil on a profile row (or =edit-profile=, which edits the selection's default profile, or the named one given as its argument) opens the editor; "New profile" (or =new-profile=) starts an empty one. Every field of a profile has a row:
+
+| Row | Format |
+|-----+--------|
+| Name | |
+| Command | a whole command line replacing the provider's (shell quoting, never run through a shell) |
+| Extra arguments | shell words: =--fullscreen -w "save 1"= |
+| Environment | shell words, each =KEY=VALUE= |
+| Working directory | |
+| Wrappers | commands separated by =;=, outermost first: =gamemoderun; mangohud; gamescope -W 2560 -H 1440 -f= |
+| Runner | =wine=, =wine:NAME=, =proton:NAME=, =umu:PROTON= (see [[file:../launching/runners.org][runners]]) |
+| Sandbox | =nonet=, =firejail=, =bwrap:ARGS= |
+| Run on the discrete GPU | a switch (=gpu: dgpu=) |
+| Launch through | an emulator item, by title or id |
+| Before launching / After it exits | shell commands |
+| Provider options | provider data (=recipe=meson binary=app= for source builds) |
+
+Under them the exact command those fields would run is shown live, or why it cannot be built. Save writes the profile with its version check, so a profile someone else changed meanwhile is reported rather than overwritten. Delete (with a confirmation) and Make default sit at the bottom; the default profile cannot be deleted.
+
+[[file:../images/profile-editor.png]]
+
+** Session logs
+Every launch writes its output to a log under =launch.log_dir=. The terminal button on a recent-session row opens the last 256 KiB of it, scrolled to the end where a crash usually is.
 
 * Commands
 Every action is a named command from the =LaunchCommands= registry, so a key, a button and =M-x= all reach the same code. =describe-bindings= (=SPC h b=) lists them with their current keys; [[file:../configuration/keybindings.org][keybindings]] has the default keys per profile.
@@ -69,6 +105,9 @@ Every action is a named command from the =LaunchCommands= registry, so a key, a 
 | =preferences= | the preferences dialog |
 | =describe-bindings= | list commands and keys |
 | =quit= | close the window |
+| =toggle-couch-mode= | full screen, large covers, the gamepad legend (see [[file:couch.org][couch mode]]) |
+| =next-view= / =previous-view= | step through the sidebar's views, collections, providers and tags |
+| =edit-profile= / =new-profile= | the profile editor for the selection |
 
 * Mouse
 Everything works without a keyboard: click a card to select it, double-click (or activate) to open its page, and use the header and detail-page buttons - Play, the profile arrow, favourite, stop, note and link entries; the sidebar switches views and the header buttons switch layout, scan and open preferences.
@@ -81,7 +120,7 @@ A change is validated, applied at once (themes, view, card size, keys, sort) and
 [[file:../images/prefs.png]]
 
 * Screenshots and smoke tests
-=LAUNCH_SCREENSHOT=/path.png= makes the client render one page to a PNG and quit: =LAUNCH_SCREENSHOT_PAGE= is one of =grid=, =list=, =detail=, =minibuffer=, =whichkey=, =prefs= or =mx=, and =LAUNCH_SCREENSHOT_SIZE=WxH= sets the window size. =make screenshots= renders =docs/images/= from a demo library, and =make gui-smoke= renders every page into the build directory and checks the PNGs; both run only under =xvfb-run=. See [[file:../development/testing.org][testing]].
+=LAUNCH_SCREENSHOT=/path.png= makes the client render one page to a PNG and quit: =LAUNCH_SCREENSHOT_PAGE= is one of =grid=, =list=, =detail=, =profile-editor=, =lql=, =couch=, =minibuffer=, =whichkey=, =prefs= or =mx=, and =LAUNCH_SCREENSHOT_SIZE=WxH= sets the window size. =make screenshots= renders =docs/images/= from a demo library, and =make gui-smoke= renders every page into the build directory and checks the PNGs; both run only under =xvfb-run=. See [[file:../development/testing.org][testing]].
 
 * Source map
 | File | Holds |
@@ -93,3 +132,4 @@ A change is validated, applied at once (themes, view, card size, keys, sort) and
 | =clients/gtk/launch-gtk-style.c= | the structure CSS and the theme/accent providers |
 | =clients/gtk/launch-gtk-prefs.c= | the schema-driven preferences dialog |
 | =clients/gtk/launch-gtk-picker.c= | the quick-launch picker |
+| =clients/gtk/launch-gtk-profile-editor.c= | the profile editor, the session log viewer, the image viewer |

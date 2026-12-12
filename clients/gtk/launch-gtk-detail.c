@@ -5,8 +5,10 @@
  *
  * A full-bleed hero (the art blurred and darkened) with the cover, title,
  * stats and the Play button (its menu launches other profiles), then the
- * item's profiles, notes, links, metadata and recent sessions.  The page
- * rebuilds its body when the item or its records change.
+ * item's profiles (each editable, plus a new one), media (screenshots and
+ * the other artwork, opened large on click), notes, links, metadata and
+ * recent sessions (with their output logs).  The page rebuilds its body
+ * when the item or its records change.
  */
 
 #include <string.h>
@@ -118,6 +120,67 @@ on_profile_launch(
 	popover = gtk_widget_get_ancestor(GTK_WIDGET(button), GTK_TYPE_POPOVER);
 	if (popover != NULL)
 		gtk_popover_popdown(GTK_POPOVER(popover));
+}
+
+/* the editor for one profile, or a new one */
+static void
+on_edit_profile(
+	GtkButton *button,
+	gpointer   user_data
+){
+	DetailPage *page = user_data;
+	const gchar *id = g_object_get_data(G_OBJECT(button), "profile");
+	g_autoptr(LaunchProfile) profile = NULL;
+
+	if (page->window == NULL)
+		return;
+	if (id != NULL)
+	{
+		profile = launch_library_get_profile(page->library, id);
+		if (profile == NULL)
+			return;
+	}
+	launch_gtk_profile_editor_present(page->window, page->item, profile);
+}
+
+static void
+on_show_log(
+	GtkButton *button,
+	gpointer   user_data
+){
+	DetailPage *page = user_data;
+	g_autofree gchar *title = g_strdup_printf("%s — %s", launch_item_get_title(page->item),
+	                                          (const gchar *)g_object_get_data(G_OBJECT(button), "when"));
+
+	if (page->window != NULL)
+		launch_gtk_log_viewer_present(page->window, title, g_object_get_data(G_OBJECT(button), "log"));
+}
+
+static void
+on_media_clicked(
+	GtkGestureClick *gesture,
+	gint             n_press,
+	gdouble          x,
+	gdouble          y,
+	gpointer         user_data
+){
+	DetailPage *page = user_data;
+	GtkWidget *widget = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(gesture));
+
+	(void)n_press;
+	(void)x;
+	(void)y;
+	if (page->window != NULL)
+		launch_gtk_image_viewer_present(page->window, launch_item_get_title(page->item),
+		                                g_object_get_data(G_OBJECT(widget), "path"));
+}
+
+static void
+on_edit_profile_row(
+	DetailPage *page
+){
+	if (page->window != NULL)
+		launch_gtk_profile_editor_present(page->window, page->item, NULL);
 }
 
 static void
@@ -385,6 +448,8 @@ build_body(
 	g_autoptr(GPtrArray) links = NULL;
 	g_autoptr(GPtrArray) meta = NULL;
 	g_autoptr(GPtrArray) sessions = NULL;
+	g_autoptr(GPtrArray) artwork = NULL;
+	GtkWidget *media;
 	GtkWidget *child;
 	GtkWidget *list;
 	GtkWidget *columns;
@@ -401,6 +466,8 @@ build_body(
 	gtk_widget_set_hexpand(right, TRUE);
 	gtk_box_append(GTK_BOX(columns), left);
 	gtk_box_append(GTK_BOX(columns), right);
+	media = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+	gtk_box_append(GTK_BOX(page->body), media);
 	gtk_box_append(GTK_BOX(page->body), columns);
 
 	/* profiles, with the exact command each runs */
@@ -426,10 +493,75 @@ build_body(
 		gtk_widget_add_css_class(go, "flat");
 		g_object_set_data_full(G_OBJECT(go), "profile", g_strdup(launch_profile_get_id(profile)), g_free);
 		g_signal_connect(go, "clicked", G_CALLBACK(on_profile_launch), page);
+		{
+			GtkWidget *edit = gtk_button_new_from_icon_name("document-edit-symbolic");
+
+			gtk_widget_set_valign(edit, GTK_ALIGN_CENTER);
+			gtk_widget_add_css_class(edit, "flat");
+			gtk_widget_set_tooltip_text(edit, "Edit this profile");
+			g_object_set_data_full(G_OBJECT(edit), "profile", g_strdup(launch_profile_get_id(profile)), g_free);
+			g_signal_connect(edit, "clicked", G_CALLBACK(on_edit_profile), page);
+			adw_action_row_add_suffix(ADW_ACTION_ROW(row), edit);
+		}
 		adw_action_row_add_suffix(ADW_ACTION_ROW(row), go);
 		gtk_list_box_append(GTK_LIST_BOX(list), row);
 	}
+	{
+		GtkWidget *add = adw_button_row_new();
+
+		adw_preferences_row_set_title(ADW_PREFERENCES_ROW(add), "New profile");
+		adw_button_row_set_start_icon_name(ADW_BUTTON_ROW(add), "list-add-symbolic");
+		g_signal_connect_swapped(add, "activated", G_CALLBACK(on_edit_profile_row), page);
+		gtk_list_box_append(GTK_LIST_BOX(list), add);
+	}
 	gtk_box_append(GTK_BOX(left), list);
+
+	/* media: screenshots and the other artwork */
+	artwork = launch_library_list_artwork(page->library, launch_item_get_id(page->item));
+	{
+		GtkWidget *strip = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+		GtkWidget *strip_scroller = gtk_scrolled_window_new();
+		guint shown = 0;
+
+		gtk_widget_add_css_class(strip, "launch-media-strip");
+		for (i = 0; i < artwork->len; i++)
+		{
+			LaunchArtwork *art = g_ptr_array_index(artwork, i);
+			GtkWidget *picture;
+			GtkGesture *click;
+
+			if (art->path == NULL || *art->path == '\0' || !g_file_test(art->path, G_FILE_TEST_IS_REGULAR) ||
+			    art->kind == LAUNCH_ARTWORK_ICON || art->kind == LAUNCH_ARTWORK_COVER)
+				continue;
+			picture = gtk_picture_new_for_filename(art->path);
+			gtk_picture_set_content_fit(GTK_PICTURE(picture), GTK_CONTENT_FIT_COVER);
+			gtk_widget_set_size_request(picture, art->kind == LAUNCH_ARTWORK_LOGO ? 200 : 284, 160);
+			gtk_widget_add_css_class(picture, "launch-media");
+			gtk_widget_set_cursor_from_name(picture, "pointer");
+			gtk_widget_set_tooltip_text(picture, launch_enum_to_nick(LAUNCH_TYPE_ARTWORK_KIND, art->kind));
+			g_object_set_data_full(G_OBJECT(picture), "path", g_strdup(art->path), g_free);
+			click = gtk_gesture_click_new();
+			g_signal_connect(click, "released", G_CALLBACK(on_media_clicked), page);
+			gtk_widget_add_controller(picture, GTK_EVENT_CONTROLLER(click));
+			gtk_box_append(GTK_BOX(strip), picture);
+			shown++;
+		}
+		if (shown > 0)
+		{
+			gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(strip_scroller), GTK_POLICY_AUTOMATIC, GTK_POLICY_NEVER);
+			gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(strip_scroller), strip);
+			gtk_box_append(GTK_BOX(media), section("Media"));
+			gtk_box_append(GTK_BOX(media), strip_scroller);
+		}
+		else
+		{
+			/* never parented: drop the floating references */
+			g_object_ref_sink(strip_scroller);
+			g_object_unref(strip_scroller);
+			g_object_ref_sink(strip);
+			g_object_unref(strip);
+		}
+	}
 
 	/* notes */
 	gtk_box_append(GTK_BOX(left), section("Notes"));
@@ -526,6 +658,18 @@ build_body(
 
 		adw_preferences_row_set_title(ADW_PREFERENCES_ROW(row), title);
 		adw_action_row_set_subtitle(ADW_ACTION_ROW(row), subtitle);
+		if (record->log_path != NULL && g_file_test(record->log_path, G_FILE_TEST_IS_REGULAR))
+		{
+			GtkWidget *log = gtk_button_new_from_icon_name("utilities-terminal-symbolic");
+
+			gtk_widget_set_valign(log, GTK_ALIGN_CENTER);
+			gtk_widget_add_css_class(log, "flat");
+			gtk_widget_set_tooltip_text(log, "Show the output");
+			g_object_set_data_full(G_OBJECT(log), "log", g_strdup(record->log_path), g_free);
+			g_object_set_data_full(G_OBJECT(log), "when", g_strdup(title), g_free);
+			g_signal_connect(log, "clicked", G_CALLBACK(on_show_log), page);
+			adw_action_row_add_suffix(ADW_ACTION_ROW(row), log);
+		}
 		gtk_list_box_append(GTK_LIST_BOX(list), row);
 	}
 	if (sessions->len == 0)

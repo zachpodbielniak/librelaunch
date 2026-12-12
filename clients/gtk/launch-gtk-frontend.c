@@ -7,7 +7,8 @@
  * display (`make screenshots` runs xvfb-run):
  *
  *   LAUNCH_SCREENSHOT=/path.png       render the window to a PNG and quit
- *   LAUNCH_SCREENSHOT_PAGE=PAGE       grid, list, detail, minibuffer,
+ *   LAUNCH_SCREENSHOT_PAGE=PAGE       grid, list, detail, profile-editor,
+ *                                     couch, lql, minibuffer,
  *                                     whichkey, prefs (the picker window
  *                                     is shot with --picker)
  *   LAUNCH_SCREENSHOT_SIZE=WxH        window size (default 1600x1000)
@@ -112,6 +113,27 @@ shot_render(
 	return G_SOURCE_REMOVE;
 }
 
+/* the best rated (then most played) item: it makes the richest page */
+static LaunchItem *
+richest_item(
+	LaunchGtkWindow *window
+){
+	LaunchLibrary *library = launch_app_get_library(launch_gtk_window_get_app(window));
+	LaunchItem *best = NULL;
+	guint i;
+
+	for (i = 0; i < g_list_model_get_n_items(G_LIST_MODEL(library)); i++)
+	{
+		g_autoptr(LaunchItem) item = g_list_model_get_item(G_LIST_MODEL(library), i);
+
+		if (best == NULL || launch_item_get_rating(item) > launch_item_get_rating(best) ||
+		    (launch_item_get_rating(item) == launch_item_get_rating(best) &&
+		     launch_item_get_playtime(item) > launch_item_get_playtime(best)))
+			best = item;
+	}
+	return best;
+}
+
 /* puts the window into the requested state, then renders a moment later */
 static gboolean
 shot_prepare(
@@ -125,23 +147,19 @@ shot_prepare(
 	if (window != NULL)
 	{
 		if (g_strcmp0(shot->page, "detail") == 0)
+			launch_gtk_window_show_detail(window, richest_item(window));
+		else if (g_strcmp0(shot->page, "profile-editor") == 0)
 		{
-			LaunchLibrary *library = launch_app_get_library(launch_gtk_window_get_app(window));
-			LaunchItem *best = NULL;
-			guint i;
+			LaunchItem *best = richest_item(window);
 
-			/* the best rated (then most played) item makes the richest page */
-			for (i = 0; i < g_list_model_get_n_items(G_LIST_MODEL(library)); i++)
-			{
-				g_autoptr(LaunchItem) item = g_list_model_get_item(G_LIST_MODEL(library), i);
-
-				if (best == NULL || launch_item_get_rating(item) > launch_item_get_rating(best) ||
-				    (launch_item_get_rating(item) == launch_item_get_rating(best) &&
-				     launch_item_get_playtime(item) > launch_item_get_playtime(best)))
-					best = item;
-			}
+			launch_gtk_window_select_item(window, best);
 			launch_gtk_window_show_detail(window, best);
+			launch_gtk_window_run_command(window, "edit-profile");
 		}
+		else if (g_strcmp0(shot->page, "couch") == 0)
+			launch_gtk_window_run_command(window, "toggle-couch-mode");
+		else if (g_strcmp0(shot->page, "lql") == 0)
+			launch_gtk_window_set_search(window, "| filter playtime_h > 0.5 | sort playtime DESC");
 		else if (g_strcmp0(shot->page, "list") == 0)
 			launch_gtk_window_run_command(window, "toggle-view");
 		else if (g_strcmp0(shot->page, "minibuffer") == 0)

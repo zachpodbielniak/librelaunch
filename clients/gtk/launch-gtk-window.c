@@ -21,7 +21,8 @@ typedef enum
 	VIEW_RUNNING,
 	VIEW_COLLECTION,
 	VIEW_TAG,
-	VIEW_QUERY
+	VIEW_QUERY,
+	VIEW_PROVIDER
 } ViewKind;
 
 struct _LaunchGtkWindow
@@ -55,6 +56,8 @@ struct _LaunchGtkWindow
 	gchar                *view_arg;      /* collection id, tag, or query */
 	gchar                *view_title;
 	GHashTable           *view_ids;      /* ids of a collection or query */
+	GHashTable           *search_ids;    /* ids an LQL search ("| ...") returned */
+	gchar                *search_error;  /* why the LQL search did not run */
 	gint                  card_size;
 
 	GtkRevealer          *sessions_revealer;
@@ -71,6 +74,11 @@ struct _LaunchGtkWindow
 	GtkGrid              *whichkey_grid;
 	GtkLabel             *echo;
 	guint                 echo_timeout;
+
+	LaunchGamepad        *gamepad;       /* gamepad.enabled */
+	gboolean              couch;         /* couch mode */
+	GtkRevealer          *legend_revealer;
+	GtkBox               *legend_box;
 };
 
 G_DEFINE_FINAL_TYPE(LaunchGtkWindow, launch_gtk_window, ADW_TYPE_APPLICATION_WINDOW)
@@ -123,6 +131,10 @@ filter_item(
 		if (!launch_item_has_tag(item, self->view_arg))
 			return FALSE;
 		break;
+	case VIEW_PROVIDER:
+		if (g_strcmp0(launch_item_get_provider(item), self->view_arg) != 0)
+			return FALSE;
+		break;
 	case VIEW_COLLECTION:
 	case VIEW_QUERY:
 		if (self->view_ids == NULL || !g_hash_table_contains(self->view_ids, launch_item_get_id(item)))
@@ -136,6 +148,9 @@ filter_item(
 	text = self->search != NULL ? gtk_editable_get_text(GTK_EDITABLE(self->search)) : NULL;
 	if (text == NULL || *text == '\0')
 		return TRUE;
+	/* "| filter ..." is an LQL search: what the query returned */
+	if (*text == '|')
+		return self->search_ids == NULL || g_hash_table_contains(self->search_ids, launch_item_get_id(item));
 	tags = g_strjoinv(" ", (gchar **)launch_item_get_tags(item));
 	haystack = g_strdup_printf("%s %s %s %s", launch_item_get_title(item), tags, launch_item_get_provider(item),
 	                           launch_enum_to_nick(LAUNCH_TYPE_ITEM_KIND, launch_item_get_kind(item)));
@@ -166,6 +181,14 @@ sort_items(
 	self = user_data;
 	x = (LaunchItem *)a;
 	y = (LaunchItem *)b;
+	if (self->search_ids != NULL)
+	{
+		guint px = GPOINTER_TO_UINT(g_hash_table_lookup(self->search_ids, launch_item_get_id(x)));
+		guint py = GPOINTER_TO_UINT(g_hash_table_lookup(self->search_ids, launch_item_get_id(y)));
+
+		if (px != py)
+			return px < py ? -1 : 1;
+	}
 	sort = self->view == VIEW_RECENT ? "last-played" : self->config->ui.sort;
 	cmp = 0;
 	if (g_strcmp0(sort, "last-played") == 0)
@@ -680,6 +703,13 @@ on_minibuffer_accepted(
 
 			set_view(self, VIEW_TAG, value + 4, title);
 		}
+		else if (g_str_has_prefix(value, "provider:"))
+		{
+			LaunchProvider *provider = launch_provider_registry_lookup(launch_service_get_providers(self->service),
+			                                                           value + 9);
+
+			set_view(self, VIEW_PROVIDER, value + 9, provider != NULL ? launch_provider_get_name(provider) : value + 9);
+		}
 		else if (g_str_has_prefix(value, "collection:"))
 		{
 			LaunchCollection *c = launch_library_get_collection(self->library, value + 11);
@@ -1069,6 +1099,267 @@ COMMAND(cmd_quit)
 	return TRUE;
 }
 
+/* -- couch mode and the gamepad --------------------------------------------------------- */
+
+/* the covers' width: the configured one, larger in couch mode */
+static gint
+effective_card_size(
+	LaunchGtkWindow *self
+){
+	if (!self->couch)
+		return self->config->ui.card_size;
+	return CLAMP(self->config->ui.card_size * 3 / 2, 280, 480);
+}
+
+/* the glyph a button is drawn with in the legend */
+static const gchar *
+button_glyph(
+	const gchar *button
+){
+	if (g_strcmp0(button, "south") == 0)
+		return "Ⓐ";
+	if (g_strcmp0(button, "east") == 0)
+		return "Ⓑ";
+	if (g_strcmp0(button, "north") == 0)
+		return "Ⓨ";
+	if (g_strcmp0(button, "west") == 0)
+		return "Ⓧ";
+	if (g_strcmp0(button, "start") == 0)
+		return "☰";
+	if (g_strcmp0(button, "l1") == 0)
+		return "LB";
+	if (g_strcmp0(button, "r1") == 0)
+		return "RB";
+	return button;
+}
+
+/* the button legend at the bottom: what the face buttons do now */
+static void
+refresh_legend(
+	LaunchGtkWindow *self
+){
+	static const gchar * const shown[] = { "south", "east", "north", "west", "l1", "r1", "start", NULL };
+	GtkWidget *child;
+	guint i;
+
+	while ((child = gtk_widget_get_first_child(GTK_WIDGET(self->legend_box))) != NULL)
+		gtk_box_remove(self->legend_box, child);
+	for (i = 0; shown[i] != NULL; i++)
+	{
+		const gchar *command = self->gamepad != NULL ? launch_gamepad_get_command(self->gamepad, shown[i]) : NULL;
+		const gchar *description;
+		GtkWidget *chip;
+		GtkWidget *glyph;
+		GtkWidget *label;
+
+		if (command == NULL)
+			continue;
+		description = launch_commands_get_description(self->commands, command);
+		chip = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+		gtk_widget_add_css_class(chip, "launch-legend-chip");
+		glyph = gtk_label_new(button_glyph(shown[i]));
+		gtk_widget_add_css_class(glyph, "launch-legend-glyph");
+		gtk_widget_add_css_class(glyph, shown[i]);
+		label = gtk_label_new(description != NULL ? description : command);
+		gtk_box_append(GTK_BOX(chip), glyph);
+		gtk_box_append(GTK_BOX(chip), label);
+		gtk_box_append(self->legend_box, chip);
+	}
+}
+
+/*
+ * set_couch_mode:
+ *
+ * Couch mode is the library for a television: full screen, no sidebar,
+ * larger covers, a heavier selection ring, and a legend of what the
+ * gamepad's buttons do.  Leaving it restores the window.
+ */
+static void
+set_couch_mode(
+	LaunchGtkWindow *self,
+	gboolean         couch
+){
+	self->couch = couch;
+	if (couch)
+	{
+		gtk_widget_add_css_class(GTK_WIDGET(self), "launch-couch");
+		gtk_window_fullscreen(GTK_WINDOW(self));
+	}
+	else
+	{
+		gtk_widget_remove_css_class(GTK_WIDGET(self), "launch-couch");
+		gtk_window_unfullscreen(GTK_WINDOW(self));
+	}
+	adw_overlay_split_view_set_show_sidebar(self->split, !couch);
+	refresh_legend(self);
+	gtk_revealer_set_reveal_child(self->legend_revealer, couch);
+	self->card_size = effective_card_size(self);
+	gtk_widget_queue_resize(GTK_WIDGET(self->grid));
+	gtk_filter_changed(GTK_FILTER(self->filter), GTK_FILTER_CHANGE_DIFFERENT);
+	/* the legend says it; a toast rather than the echo area, which the legend sits under */
+	if (!couch)
+		launch_gtk_window_toast(self, "Couch mode off");
+}
+
+/* a button pressed: run its command, or steer the open minibuffer */
+static void
+on_gamepad_command(
+	LaunchGamepad *gamepad,
+	const gchar   *command,
+	const gchar   *button,
+	gpointer       user_data
+){
+	LaunchGtkWindow *self = user_data;
+
+	(void)gamepad;
+	/* never while another window (the game) has the focus */
+	if (!gtk_window_is_active(GTK_WINDOW(self)))
+		return;
+	if (launch_minibuffer_is_active(self->minibuffer))
+	{
+		if (g_strcmp0(button, "dpad-up") == 0)
+			launch_gtk_window_feed_keys(self, "C-p");
+		else if (g_strcmp0(button, "dpad-down") == 0)
+			launch_gtk_window_feed_keys(self, "C-n");
+		else if (g_strcmp0(button, "south") == 0)
+			launch_gtk_window_feed_keys(self, "RET");
+		else if (g_strcmp0(button, "east") == 0)
+			launch_gtk_window_feed_keys(self, "C-g");
+		return;
+	}
+	launch_gtk_window_run_command(self, command);
+}
+
+static void
+on_gamepad_devices(
+	LaunchGamepad *gamepad,
+	gpointer       user_data
+){
+	LaunchGtkWindow *self = user_data;
+	g_autofree gchar *message = NULL;
+
+	message = g_strdup_printf("%u game controller%s", launch_gamepad_get_n_devices(gamepad),
+	                          launch_gamepad_get_n_devices(gamepad) == 1 ? "" : "s");
+	echo(self, message);
+}
+
+/* gamepad.* into the reader: start, stop, rebind */
+static void
+apply_gamepad_config(
+	LaunchGtkWindow *self
+){
+	if (!self->config->gamepad.enabled)
+	{
+		if (self->gamepad != NULL)
+		{
+			g_signal_handlers_disconnect_by_data(self->gamepad, self);
+			launch_gamepad_stop(self->gamepad);
+			g_clear_object(&self->gamepad);
+		}
+		return;
+	}
+	if (self->gamepad == NULL)
+	{
+		g_autoptr(GError) error = NULL;
+
+		self->gamepad = launch_gamepad_new();
+		g_signal_connect(self->gamepad, "command", G_CALLBACK(on_gamepad_command), self);
+		g_signal_connect(self->gamepad, "devices-changed", G_CALLBACK(on_gamepad_devices), self);
+		/* the screenshot fixture and tests drive it through feed_gamepad */
+		if (g_getenv("LAUNCH_SCREENSHOT") == NULL && launch_gamepad_start(self->gamepad, &error) == 0 && error != NULL)
+			g_debug("gamepad: %s", error->message);
+	}
+	launch_gamepad_set_bindings(self->gamepad, (const gchar * const *)self->config->gamepad.bindings);
+	launch_gamepad_set_deadzone(self->gamepad, self->config->gamepad.deadzone);
+	refresh_legend(self);
+}
+
+/**
+ * launch_gtk_window_get_gamepad:
+ * @self: the window
+ *
+ * Returns: (transfer none) (nullable): the gamepad reader, when
+ *   `gamepad.enabled`
+ */
+LaunchGamepad *
+launch_gtk_window_get_gamepad(
+	LaunchGtkWindow *self
+){
+	g_return_val_if_fail(LAUNCH_IS_GTK_WINDOW(self), NULL);
+	return self->gamepad;
+}
+
+/* the sidebar rows that switch views, and which one is shown */
+static void
+cycle_view(
+	LaunchGtkWindow *self,
+	gint             step
+){
+	g_autoptr(GPtrArray) rows = g_ptr_array_new();
+	GtkListBoxRow *current = gtk_list_box_get_selected_row(self->sidebar);
+	GtkWidget *child;
+	gint at = -1;
+	gint next;
+
+	for (child = gtk_widget_get_first_child(GTK_WIDGET(self->sidebar)); child != NULL;
+	     child = gtk_widget_get_next_sibling(child))
+	{
+		if (GTK_IS_LIST_BOX_ROW(child) && g_object_get_data(G_OBJECT(child), "target") != NULL)
+		{
+			if (GTK_LIST_BOX_ROW(child) == current)
+				at = (gint)rows->len;
+			g_ptr_array_add(rows, child);
+		}
+	}
+	if (rows->len == 0)
+		return;
+	next = at < 0 ? (step > 0 ? 0 : (gint)rows->len - 1) : ((at + step) % (gint)rows->len + (gint)rows->len) % (gint)rows->len;
+	gtk_list_box_select_row(self->sidebar, g_ptr_array_index(rows, next));
+	on_minibuffer_accepted(NULL, "switch-collection", g_object_get_data(G_OBJECT(g_ptr_array_index(rows, next)), "target"),
+	                       self);
+}
+
+COMMAND(cmd_toggle_couch_mode)
+{
+	LaunchGtkWindow *self = WINDOW(user_data);
+
+	(void)argument; (void)error;
+	set_couch_mode(self, !self->couch);
+	return TRUE;
+}
+
+COMMAND(cmd_next_view) { (void)argument; (void)error; cycle_view(WINDOW(user_data), 1); return TRUE; }
+COMMAND(cmd_previous_view) { (void)argument; (void)error; cycle_view(WINDOW(user_data), -1); return TRUE; }
+
+COMMAND(cmd_edit_profile)
+{
+	LaunchGtkWindow *self = WINDOW(user_data);
+	LaunchItem *item = launch_gtk_window_get_selected(self);
+	g_autoptr(LaunchProfile) profile = NULL;
+
+	(void)error;
+	if (item == NULL)
+		return TRUE;
+	profile = argument != NULL && *argument != '\0'
+	          ? launch_library_find_profile(self->library, launch_item_get_id(item), argument, error)
+	          : launch_library_get_default_profile(self->library, launch_item_get_id(item));
+	if (profile == NULL)
+		return argument == NULL || *argument == '\0';
+	launch_gtk_profile_editor_present(self, item, profile);
+	return TRUE;
+}
+
+COMMAND(cmd_new_profile)
+{
+	LaunchGtkWindow *self = WINDOW(user_data);
+	LaunchItem *item = launch_gtk_window_get_selected(self);
+
+	(void)argument; (void)error;
+	if (item != NULL)
+		launch_gtk_profile_editor_present(self, item, NULL);
+	return TRUE;
+}
+
 static void
 register_commands(
 	LaunchGtkWindow *self
@@ -1112,6 +1403,11 @@ register_commands(
 		{ "preferences", "Open preferences", cmd_preferences },
 		{ "describe-bindings", "List commands and their keys", cmd_describe_bindings },
 		{ "quit", "Close the window", cmd_quit },
+		{ "toggle-couch-mode", "Full screen with large covers, for a gamepad", cmd_toggle_couch_mode },
+		{ "next-view", "Show the next view, collection or tag", cmd_next_view },
+		{ "previous-view", "Show the previous view, collection or tag", cmd_previous_view },
+		{ "edit-profile", "Edit the selected item's default (or named) profile", cmd_edit_profile },
+		{ "new-profile", "Add a launch profile to the selected item", cmd_new_profile },
 	};
 	guint i;
 
@@ -1516,7 +1812,25 @@ sidebar_section(
 	return row;
 }
 
-/* rebuilds the sidebar: views, collections, tags with counts */
+/* a symbolic icon for a provider's sidebar row */
+static const gchar *
+provider_icon(
+	const gchar *id
+){
+	if (g_strcmp0(id, LAUNCH_PROVIDER_STEAM) == 0 || g_strcmp0(id, LAUNCH_PROVIDER_LUTRIS) == 0)
+		return "input-gaming-symbolic";
+	if (g_strcmp0(id, LAUNCH_PROVIDER_EMULATOR) == 0)
+		return "media-optical-symbolic";
+	if (g_strcmp0(id, LAUNCH_PROVIDER_FLATPAK) == 0)
+		return "package-x-generic-symbolic";
+	if (g_strcmp0(id, LAUNCH_PROVIDER_WINE) == 0)
+		return "application-x-executable-symbolic";
+	if (g_strcmp0(id, LAUNCH_PROVIDER_SOURCE) == 0)
+		return "text-x-script-symbolic";
+	return "application-x-executable-symbolic";
+}
+
+/* rebuilds the sidebar: views, collections, smart collections, providers, tags */
 static void
 refresh_sidebar(
 	LaunchGtkWindow *self
@@ -1549,17 +1863,64 @@ refresh_sidebar(
 	                                               "view:recent"));
 	gtk_list_box_append(self->sidebar, sidebar_row("media-playback-start-symbolic", "Running", NULL, "view:running"));
 
+	/* collections, then smart collections (saved LQL queries) */
 	collections = launch_library_get_collections(self->library);
-	if (g_list_model_get_n_items(collections) > 0)
-		gtk_list_box_append(self->sidebar, sidebar_section("COLLECTIONS"));
-	for (i = 0; i < g_list_model_get_n_items(collections); i++)
+	for (j = 0; j < 2; j++)
 	{
-		g_autoptr(LaunchCollection) c = g_list_model_get_item(collections, i);
-		g_autofree gchar *target = g_strdup_printf("collection:%s", launch_collection_get_id(c));
+		gboolean smart = j == 1;
+		gboolean headed = FALSE;
 
-		gtk_list_box_append(self->sidebar, sidebar_row(launch_collection_is_smart(c) ? "edit-find-symbolic"
-		                                                                              : "folder-symbolic",
-		                                               launch_collection_get_name(c), NULL, target));
+		for (i = 0; i < g_list_model_get_n_items(collections); i++)
+		{
+			g_autoptr(LaunchCollection) c = g_list_model_get_item(collections, i);
+			g_autofree gchar *target = NULL;
+
+			if (launch_collection_is_smart(c) != smart)
+				continue;
+			if (!headed)
+			{
+				gtk_list_box_append(self->sidebar, sidebar_section(smart ? "SMART COLLECTIONS" : "COLLECTIONS"));
+				headed = TRUE;
+			}
+			target = g_strdup_printf("collection:%s", launch_collection_get_id(c));
+			gtk_list_box_append(self->sidebar, sidebar_row(smart ? "edit-find-symbolic" : "folder-symbolic",
+			                                               launch_collection_get_name(c), NULL, target));
+		}
+	}
+
+	/* providers with items, by count */
+	{
+		g_autoptr(GHashTable) counts = g_hash_table_new(g_str_hash, g_str_equal);
+		GListModel *providers = launch_provider_registry_list(launch_service_get_providers(self->service));
+		gboolean headed = FALSE;
+
+		for (i = 0; i < n_items; i++)
+		{
+			g_autoptr(LaunchItem) item = g_list_model_get_item(G_LIST_MODEL(self->library), i);
+			const gchar *id = launch_item_get_provider(item);
+
+			g_hash_table_replace(counts, (gpointer)id,
+			                     GUINT_TO_POINTER(GPOINTER_TO_UINT(g_hash_table_lookup(counts, id)) + 1));
+		}
+		for (i = 0; i < g_list_model_get_n_items(providers); i++)
+		{
+			g_autoptr(LaunchProvider) provider = g_list_model_get_item(providers, i);
+			guint n = GPOINTER_TO_UINT(g_hash_table_lookup(counts, launch_provider_get_id(provider)));
+			g_autofree gchar *target = NULL;
+			g_autofree gchar *count = NULL;
+
+			if (n == 0)
+				continue;
+			if (!headed)
+			{
+				gtk_list_box_append(self->sidebar, sidebar_section("PROVIDERS"));
+				headed = TRUE;
+			}
+			target = g_strdup_printf("provider:%s", launch_provider_get_id(provider));
+			count = g_strdup_printf("%u", n);
+			gtk_list_box_append(self->sidebar, sidebar_row(provider_icon(launch_provider_get_id(provider)),
+			                                               launch_provider_get_name(provider), count, target));
+		}
 	}
 
 	tags = launch_library_list_tags(self->library);
@@ -1602,7 +1963,11 @@ update_heading(
 	g_autofree gchar *count = NULL;
 
 	gtk_label_set_text(self->heading, self->view_title != NULL ? self->view_title : "Library");
-	count = g_strdup_printf("%u items", n_visible(self));
+	/* an LQL search that does not parse says why instead of a count */
+	if (self->search_error != NULL)
+		count = g_strdup_printf("LQL: %s", self->search_error);
+	else
+		count = g_strdup_printf("%u items", n_visible(self));
 	gtk_label_set_text(self->subheading, count);
 	gtk_stack_set_visible_child_name(self->views, n_visible(self) == 0 ? "empty"
 	                                 : g_strcmp0(self->config->ui.view, "list") == 0 ? "list" : "grid");
@@ -1750,9 +2115,11 @@ on_config_changed(
 		launch_gtk_style_apply_theme(config);
 	else if (g_strcmp0(key, "ui.font") == 0 || g_strcmp0(key, "ui.animations") == 0)
 		launch_gtk_style_apply_options(config);
+	else if (g_str_has_prefix(key, "gamepad."))
+		apply_gamepad_config(self);
 	else if (g_strcmp0(key, "ui.card_size") == 0)
 	{
-		self->card_size = config->ui.card_size;
+		self->card_size = effective_card_size(self);
 		gtk_widget_queue_resize(GTK_WIDGET(self->grid));
 		gtk_filter_changed(GTK_FILTER(self->filter), GTK_FILTER_CHANGE_DIFFERENT);
 	}
@@ -1774,12 +2141,63 @@ on_config_changed(
 
 /* -- construction -------------------------------------------------------------------------- */
 
+/*
+ * run_search_query:
+ *
+ * The search entry starting with '|' is the rest of an LQL pipeline over
+ * items ("| filter playtime_h > 10 | sort rating desc").  The ids it
+ * returns become the filter; a query that does not parse (yet: the user
+ * is typing) keeps the last good result and says why under the heading.
+ */
+static void
+run_search_query(
+	LaunchGtkWindow *self,
+	const gchar     *text
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GListModel) items = NULL;
+	g_autofree gchar *query = NULL;
+	g_autofree gchar *rest = g_strstrip(g_strdup(text + 1));
+	guint i;
+
+	g_clear_pointer(&self->search_error, g_free);
+	query = *rest != '\0' ? g_strdup_printf("items | %s", rest) : g_strdup("items");
+	items = launch_query_items(self->library, query, &error);
+	if (items == NULL)
+	{
+		self->search_error = g_strdup(error->message);
+		return;
+	}
+	g_clear_pointer(&self->search_ids, g_hash_table_unref);
+	/* id -> position + 1: the query's own order ("| sort rating DESC") wins */
+	self->search_ids = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	for (i = 0; i < g_list_model_get_n_items(items); i++)
+	{
+		g_autoptr(LaunchItem) item = g_list_model_get_item(items, i);
+
+		g_hash_table_insert(self->search_ids, g_strdup(launch_item_get_id(item)), GUINT_TO_POINTER(i + 1));
+	}
+}
+
 static void
 on_search_changed(
 	GtkSearchEntry *entry,
 	gpointer        user_data
 ){
-	(void)entry;
+	LaunchGtkWindow *self = user_data;
+	const gchar *text = gtk_editable_get_text(GTK_EDITABLE(entry));
+
+	if (*text == '|')
+	{
+		gtk_widget_add_css_class(GTK_WIDGET(entry), "launch-lql");
+		run_search_query(self, text);
+	}
+	else
+	{
+		gtk_widget_remove_css_class(GTK_WIDGET(entry), "launch-lql");
+		g_clear_pointer(&self->search_ids, g_hash_table_unref);
+		g_clear_pointer(&self->search_error, g_free);
+	}
 	refilter(user_data);
 	if (n_visible(user_data) > 0)
 		select_position(user_data, 0);
@@ -2001,7 +2419,7 @@ build_library_page(
 	g_signal_connect(sidebar_button, "clicked", G_CALLBACK(on_sidebar_toggle), self);
 	adw_header_bar_pack_start(ADW_HEADER_BAR(header), sidebar_button);
 	self->search = GTK_SEARCH_ENTRY(gtk_search_entry_new());
-	gtk_search_entry_set_placeholder_text(self->search, "Search titles, tags, providers…");
+	gtk_search_entry_set_placeholder_text(self->search, "Search, or | filter LQL…");
 	gtk_widget_add_css_class(GTK_WIDGET(self->search), "launch-search");
 	g_signal_connect(self->search, "search-changed", G_CALLBACK(on_search_changed), self);
 	g_signal_connect(self->search, "activate", G_CALLBACK(on_search_activate), self);
@@ -2064,6 +2482,13 @@ launch_gtk_window_dispose(
 	g_clear_object(&self->minibuffer);
 	g_clear_object(&self->app);
 	g_clear_pointer(&self->view_ids, g_hash_table_unref);
+	g_clear_pointer(&self->search_ids, g_hash_table_unref);
+	if (self->gamepad != NULL)
+	{
+		g_signal_handlers_disconnect_by_data(self->gamepad, self);
+		launch_gamepad_stop(self->gamepad);
+		g_clear_object(&self->gamepad);
+	}
 	G_OBJECT_CLASS(launch_gtk_window_parent_class)->dispose(object);
 }
 
@@ -2076,6 +2501,7 @@ launch_gtk_window_finalize(
 	self = LAUNCH_GTK_WINDOW(object);
 	g_free(self->view_arg);
 	g_free(self->view_title);
+	g_free(self->search_error);
 	G_OBJECT_CLASS(launch_gtk_window_parent_class)->finalize(object);
 }
 
@@ -2115,7 +2541,7 @@ launch_gtk_window_new(
 	self->config = launch_app_get_config(app);
 	self->library = launch_app_get_library(app);
 	self->service = launch_app_get_service(app);
-	self->card_size = self->config->ui.card_size;
+	self->card_size = effective_card_size(self);
 
 	/* keys, commands, minibuffer */
 	profile = LAUNCH_KEYMAP_DOOM;
@@ -2155,9 +2581,18 @@ launch_gtk_window_new(
 	gtk_revealer_set_transition_type(self->sessions_revealer, GTK_REVEALER_TRANSITION_TYPE_SLIDE_UP);
 	gtk_revealer_set_child(self->sessions_revealer, sessions);
 
+	/* couch mode's button legend */
+	self->legend_box = GTK_BOX(gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 28));
+	gtk_widget_set_halign(GTK_WIDGET(self->legend_box), GTK_ALIGN_CENTER);
+	gtk_widget_add_css_class(GTK_WIDGET(self->legend_box), "launch-legend");
+	self->legend_revealer = GTK_REVEALER(gtk_revealer_new());
+	gtk_revealer_set_transition_type(self->legend_revealer, GTK_REVEALER_TRANSITION_TYPE_SLIDE_UP);
+	gtk_revealer_set_child(self->legend_revealer, GTK_WIDGET(self->legend_box));
+
 	outer = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
 	gtk_box_append(GTK_BOX(outer), GTK_WIDGET(self->split));
 	gtk_box_append(GTK_BOX(outer), GTK_WIDGET(self->sessions_revealer));
+	gtk_box_append(GTK_BOX(outer), GTK_WIDGET(self->legend_revealer));
 	overlay = gtk_overlay_new();
 	gtk_overlay_set_child(GTK_OVERLAY(overlay), outer);
 	gtk_overlay_add_overlay(GTK_OVERLAY(overlay), build_minibuffer(self));
@@ -2183,10 +2618,27 @@ launch_gtk_window_new(
 
 	refresh_sidebar(self);
 	refresh_sessions(self);
+	apply_gamepad_config(self);
+	if (self->config->gamepad.couch_mode)
+		set_couch_mode(self, TRUE);
 	refilter(self);
 	if (n_visible(self) > 0)
 		select_position(self, 0);
 	return self;
+}
+
+/**
+ * launch_gtk_window_set_search:
+ * @self: the window
+ * @text: the search text ("| ..." for an LQL query)
+ */
+void
+launch_gtk_window_set_search(
+	LaunchGtkWindow *self,
+	const gchar     *text
+){
+	g_return_if_fail(LAUNCH_IS_GTK_WINDOW(self));
+	gtk_editable_set_text(GTK_EDITABLE(self->search), text);
 }
 
 LaunchApp *

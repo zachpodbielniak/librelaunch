@@ -219,6 +219,19 @@ static const LaunchConfigOption options[] = {
 	    "The RetroArch command used by the built-in presets\n"
 	    "(\"flatpak run org.libretro.RetroArch\" for the flatpak)."),
 
+	SECTION("gamepad", "Game controllers in the window (couch mode)."),
+	BOOL("gamepad.enabled", gamepad.enabled, "true", F_NONE,
+	     "Read game controllers (evdev) while the window is focused; buttons run\n"
+	     "commands, so the library works from the couch."),
+	LIST("gamepad.bindings", gamepad.bindings, "", F_NONE,
+	     "Extra button bindings, each \"BUTTON = command\": \"west = tag-item\".\n"
+	     "Buttons: south east north west l1 r1 l2 r2 select start mode thumbl thumbr\n"
+	     "dpad-up dpad-down dpad-left dpad-right.  \"BUTTON = none\" removes one."),
+	INT("gamepad.deadzone", gamepad.deadzone, "50", 10, 90, F_NONE,
+	    "How far (percent) a stick must move to count as a direction."),
+	BOOL("gamepad.couch_mode", gamepad.couch_mode, "false", F_NONE,
+	     "Start the window in couch mode: full screen, large covers, a button legend."),
+
 	SECTION("logging", "Diagnostics."),
 	ENUM("logging.level", logging.level, "warning", "error|warning|message|info|debug", F_NONE,
 	     "Least severe message printed."),

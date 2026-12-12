@@ -38,7 +38,8 @@ librelaunch is a library-first app and game launcher written in gnu89 C on GLib/
 
 * Clients
 - [[file:clients/cli.org][CLI and fzf]]: every verb, formats, exit status, fzf recipes.
-- [[file:clients/gtk.org][GTK]]: the window, detail pages, commands, preferences.
+- [[file:clients/gtk.org][GTK]]: the window, detail pages, LQL search, the profile editor, commands, preferences.
+- [[file:clients/couch.org][Couch mode]]: game controllers and the full-screen television layout.
 - [[file:clients/picker.org][Picker]]: =librelaunch --picker= quick launch.
 - [[file:clients/daemon.org][Daemon]]: =librelaunch --daemon= and its systemd user unit.
 
