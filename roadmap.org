@@ -9,7 +9,7 @@ Build system, dependency submodules, =AGENTS.md=, README and docs, error domain,
 * DONE M1 Configuration (v0.1.0)
 =LaunchConfig= public struct, schema field table, YAML load and comment-preserving save, crispy =config.c=, =--generate-yaml-config= / =--generate-c-config=, generated options reference with a drift test.
 
-* TODO M2 Store and model
+* DONE M2 Store and model (v0.2.0)
 orm-glib migrations; items, profiles, tags, collections, notes, links, metadata, artwork; =LaunchLibrary= (=GListModel=), =LaunchService=, FTS search.
 
 * TODO M3 Launch pipeline

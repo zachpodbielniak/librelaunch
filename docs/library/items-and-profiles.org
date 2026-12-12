@@ -1,0 +1,49 @@
+#+title: Items and profiles
+#+description: What an item is, how profiles describe launching it, and how edits are saved
+
+* Items
+A =LaunchItem= (=launch-item.h=) is one thing you can launch. Its fields:
+
+| Field | Meaning |
+|-------+---------|
+| =id= | a UUID assigned when the item is added; stable forever |
+| =title=, =sort-title= | display name and ordering name; the sort title is derived ("The Witcher 3" sorts as "witcher 3") unless you set one |
+| =kind= | =app=, =game=, =rom=, =tool= or =link= (=LaunchItemKind=) |
+| =provider=, =provider-ref= | who launches it and their reference: =steam= + app id, =flatpak= + app id, =path= + a file, ... |
+| =icon=, =description= | an icon name or image path; a description |
+| =favorite=, =hidden=, =rating= (0-10), =status= | your organisation: backlog, playing, completed, abandoned, wishlist |
+| =added=, =updated=, =last-played=, =playtime=, =launch-count= | bookkeeping, in Unix seconds / seconds |
+| =tags= | sorted tag names (see [[file:organization.org][organization]]) |
+| =version= | the stored version, for conflict detection |
+
+The items in the =LaunchLibrary= model are the canonical objects: every view (the grid, the CLI, the control socket) shares them, and property notifications reach all of them.
+
+** Editing and saving
+Change an item with its setters, then call =launch_library_save_item()=. Or edit a detached =launch_item_copy()= (for a dialog with a Cancel button) and save that; the canonical object takes the saved values.
+
+Every save checks that the stored =version= is still the one the item was read at. If another process saved first (the CLI while the GUI is open), the save fails with =LAUNCH_ERROR_CONFLICT=, the canonical item is reloaded with the other writer's values, and you edit again: an edit is never silently overwritten.
+
+** User fields and rescans
+Fields a person edits through the setters (title, sort title, kind, icon, description) become /user fields/ (=launch_item_get_user_fields()=). When the item's provider rescans its library, it updates the fields it owns but never a user field, so renaming a Steam game sticks.
+
+* Profiles
+A =LaunchProfile= (=launch-profile.h=) is one way of launching an item. Every item has at least one, and exactly one is its default (=is-default=); =launch_library_add_item()= creates "Default" unless you pass a first profile.
+
+| Field | Meaning |
+|-------+---------|
+| =name= | unique enough for you to pick it: "Default", "gamescope 1440p", "safe mode" |
+| =command= | a command line replacing the provider's (parsed with shell quoting rules, never run through a shell); empty uses the provider's |
+| =args= | extra arguments appended |
+| =working-dir= | the working directory |
+| =env= | =KEY=VALUE= entries |
+| =wrappers= | ordered prefix commands: =gamemode=, =mangohud=, =gamescope -W 2560 -H 1440 -f=, any command |
+| =runner= | =wine:ID=, =proton:ID=, =umu:ID= for Windows programs |
+| =sandbox= | =bwrap=, =firejail=, =podman:IMAGE= |
+| =gpu= | =dgpu= to prefer the discrete GPU |
+| =pre-launch=, =post-exit= | shell commands run before launching and after the session ends |
+| =via-item= | the id of another item to launch this one through: an emulator for a ROM |
+| =provider-data= | opaque text the provider keeps (a source build's options, an emulator core) |
+
+=launch_library_save_profile()= inserts a new profile or updates one read from the library, with the same version check as items. It refuses a command that does not parse, an environment entry without ===, and a =via-item= that is missing or is the item itself. =launch_library_set_default_profile()= switches the default; removing the default promotes the next profile; an item's last profile cannot be removed.
+
+Lookups for people: =launch_library_lookup()= resolves an id, an id prefix of 8+ characters, or a title (case-insensitive), reporting an ambiguous title with the candidates; =launch_library_find_profile()= resolves a profile id or name, the default when none is given.

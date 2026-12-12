@@ -22,6 +22,12 @@ LIB_SOURCES = \
 	src/config/launch-config.c \
 	src/config/launch-config-c.c \
 	src/config/launch-crispy.c \
+	src/model/launch-item.c \
+	src/model/launch-profile.c \
+	src/model/launch-records.c \
+	src/store/launch-store.c \
+	src/store/launch-library.c \
+	src/store/launch-library-records.c \
 	src/frontend/launch-frontend.c \
 	src/frontend/launch-frontend-registry.c
 
@@ -34,6 +40,10 @@ PUBLIC_HEADERS = \
 	src/core/launch-app.h \
 	src/config/launch-config-schema.h \
 	src/config/launch-config.h \
+	src/model/launch-item.h \
+	src/model/launch-profile.h \
+	src/model/launch-records.h \
+	src/store/launch-library.h \
 	src/frontend/launch-frontend.h \
 	src/frontend/launch-frontend-registry.h
 

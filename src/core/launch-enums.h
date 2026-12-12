@@ -25,6 +25,24 @@ launch_error_get_type(
 	void
 ) G_GNUC_CONST;
 
+#define LAUNCH_TYPE_ITEM_KIND (launch_item_kind_get_type ())
+GType
+launch_item_kind_get_type(
+	void
+) G_GNUC_CONST;
+
+#define LAUNCH_TYPE_ITEM_STATUS (launch_item_status_get_type ())
+GType
+launch_item_status_get_type(
+	void
+) G_GNUC_CONST;
+
+#define LAUNCH_TYPE_ARTWORK_KIND (launch_artwork_kind_get_type ())
+GType
+launch_artwork_kind_get_type(
+	void
+) G_GNUC_CONST;
+
 const gchar *
 launch_enum_to_nick(
 	GType  enum_type,
