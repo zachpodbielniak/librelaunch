@@ -1,0 +1,30 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * main.tlw - hello-tallow: an example librelaunch plugin in Tallow
+ *
+ * Loading runs nothing; librelaunch calls plugin_register() once, the only
+ * time register_command() is allowed.  Hooks are
+ * `fn on_HOOK(ev: Event) -> own ?str`.  For before-launch the answer is
+ * lines: "env KEY=VALUE", "prepend ARG", "append ARG" or "veto REASON".
+ */
+import launch;
+
+fn plugin_register() {
+	register_command("hello-tallow", "Say hello from Tallow");
+}
+
+fn on_session_ended(ev: Event) -> own ?str {
+	log("${ev.title} exited with status ${ev.exit_status}");
+	return none;
+}
+
+fn on_before_launch(ev: Event) -> own ?str {
+	return some "env LIBRELAUNCH_HELLO_TALLOW=1".dup();
+}
+
+fn on_command(ev: Event) -> own ?str {
+	if ev.argument == "" {
+		return some "Hello from Tallow!".dup();
+	}
+	return some "Hello, ${ev.argument}!".dup();
+}

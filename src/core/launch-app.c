@@ -24,6 +24,7 @@ struct _LaunchApp
 	LaunchService          *service;
 	LaunchFrontendRegistry *frontends;
 	LaunchControlServer    *control;
+	LaunchPluginManager    *plugins;
 };
 
 G_DEFINE_FINAL_TYPE(LaunchApp, launch_app, G_TYPE_OBJECT)
@@ -38,6 +39,7 @@ launch_app_dispose(
 	if (self->control != NULL)
 		launch_control_server_stop(self->control);
 	g_clear_object(&self->control);
+	g_clear_object(&self->plugins);
 	g_clear_object(&self->frontends);
 	g_clear_object(&self->service);
 	g_clear_object(&self->library);
@@ -135,6 +137,11 @@ launch_app_startup(
 	if (self->library == NULL)
 		return FALSE;
 	self->service = launch_service_new(self->config, self->library);
+
+	/* plugins are opt-in: with none enabled nothing is loaded or run */
+	self->plugins = launch_plugin_manager_new(self);
+	if (self->config->plugins.enabled && self->config->plugins.enable != NULL && self->config->plugins.enable[0] != NULL)
+		launch_plugin_manager_load(self->plugins);
 	return TRUE;
 }
 
@@ -213,4 +220,18 @@ launch_app_get_control(
 ){
 	g_return_val_if_fail(LAUNCH_IS_APP(self), NULL);
 	return self->control;
+}
+
+/**
+ * launch_app_get_plugins:
+ * @self: a started #LaunchApp
+ *
+ * Returns: (transfer none) (nullable): the plugin manager
+ */
+LaunchPluginManager *
+launch_app_get_plugins(
+	LaunchApp *self
+){
+	g_return_val_if_fail(LAUNCH_IS_APP(self), NULL);
+	return self->plugins;
 }

@@ -1,0 +1,42 @@
+#+title: Tallow plugins
+#+description: Tallow on the suet VM: the launch module, hooks, limits
+
+Tallow plugins run on the suet VM from =deps/tallow= (built when its dependencies are present: =SUET=1=). Loading compiles the program and runs nothing; =fn plugin_register()= (optional) runs once.
+
+#+begin_src tallow
+import launch;
+
+fn plugin_register() {
+	register_command("hello", "Say hello");
+}
+
+fn on_command(ev: Event) -> own ?str {
+	return some "Hello, ${ev.argument}!".dup();
+}
+
+fn on_before_launch(ev: Event) -> own ?str {
+	if ev.tags == "broken" {
+		return some "veto it is broken".dup();
+	}
+	return some "env MANGOHUD=1\nprepend gamemoderun".dup();
+}
+#+end_src
+
+* The launch module
+=Event= has string fields =hook=, =item_id=, =title=, =provider=, =kind=, =tags= (comma separated), =command=, =argument=, =exit_status= ("" when the hook does not use one).
+
+| Function | Capability |
+|----------+------------|
+| =log(message: str)= | |
+| =item_field(item: str, field: str) -> own ?str= | |
+| =find(text: str) -> own str= (ids, one per line) | |
+| =setting(key: str) -> own ?str= | |
+| =storage_get(key: str) -> own ?str=, =storage_set(key: str, value: str)= | |
+| =tag=, =untag(item: str, tag: str)=, =note(item: str, text: str)=, =set_metadata(item: str, key: str, value: str)= | =write= |
+| =launch_item(item: str)= | =launch= |
+| =register_command(name: str, description: str)= | inside =plugin_register()= |
+
+Hooks are =fn on_HOOK(ev: Event) -> own ?str= (dashes as underscores). A =before-launch= answer is lines: =env KEY=VALUE=, =prepend ARG=, =append ARG= or =veto REASON=; a =command= answer is the output.
+
+* The sandbox
+suet's sandbox is on and no Tallow capability is granted, so file, network, process and environment access are refused by the VM itself; GIR calls are off. Every call runs under =plugins.tallow_max_steps= and the heap under =plugins.tallow_max_memory_mb=; a panic or a limit ends the call with an error, never the process. The host module source is =src/plugin/launch-tallow-host.tlw=, embedded in the library.

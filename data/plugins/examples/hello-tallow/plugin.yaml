@@ -1,0 +1,8 @@
+# hello-tallow: a Tallow plugin on the sandboxed suet VM
+id: hello-tallow
+name: Hello Tallow
+version: 1.0.0
+description: Logs every session's end and answers a command.
+runtime: tallow
+entry: main.tlw
+hooks: [session-ended, before-launch, command]

@@ -1,0 +1,11 @@
+# hello-lua: a Lua plugin showing hooks, storage, commands and a provider
+id: hello-lua
+name: Hello Lua
+version: 1.0.0
+description: Tags new games, refuses items tagged "broken", counts launches, adds a script provider.
+runtime: lua
+entry: main.lua
+hooks: [item-added, before-launch, session-ended, command]
+capabilities: [write]
+settings:
+  new_tag: new

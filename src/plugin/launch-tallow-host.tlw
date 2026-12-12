@@ -1,0 +1,58 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * launch-tallow-host.tlw - the `launch` module a Tallow plugin imports.
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ *
+ * Embedded into librelaunch and registered on every Tallow plugin's suet
+ * VM as a host module.  Each `extern fn` is bound to a C function in
+ * src/plugin/launch-suet-runtime.c; they are the only way out of the
+ * sandbox, each checked against the plugin's grants (plugins.grants).
+ * A refused call ends the plugin's call with LAUNCH_ERROR_DENIED.
+ */
+module launch;
+
+/*
+ * One hook event.  Every field is always present ("" when the hook does
+ * not use it).  tags are comma separated.
+ */
+struct Event {
+	hook: own str,
+	item_id: own str,
+	title: own str,
+	provider: own str,
+	kind: own str,
+	tags: own str,
+	command: own str,
+	argument: own str,
+	exit_status: own str,
+}
+
+/* one line in librelaunch's log; no capability */
+extern fn log(message: str) = "launch_tlw_log";
+
+/* a field of an item (id or title): title, kind, provider, description,
+ * tags (comma separated), playtime, ...; none when unknown; no capability */
+extern fn item_field(item: str, field: str) -> own ?str = "launch_tlw_item_field";
+
+/* ids of the items a full-text search finds, one per line; no capability */
+extern fn find(text: str) -> own str = "launch_tlw_find";
+
+/* changes; capability `write` */
+extern fn tag(item: str, tag: str) = "launch_tlw_tag";
+extern fn untag(item: str, tag: str) = "launch_tlw_untag";
+extern fn note(item: str, text: str) = "launch_tlw_note";
+extern fn set_metadata(item: str, key: str, value: str) = "launch_tlw_set_metadata";
+
+/* start an item with its default profile; capability `launch` */
+extern fn launch_item(item: str) = "launch_tlw_launch_item";
+
+/* this plugin's manifest setting; none when not set */
+extern fn setting(key: str) -> own ?str = "launch_tlw_setting";
+
+/* this plugin's private key-value store */
+extern fn storage_get(key: str) -> own ?str = "launch_tlw_storage_get";
+extern fn storage_set(key: str, value: str) = "launch_tlw_storage_set";
+
+/* a command run through on_command; only inside plugin_register() */
+extern fn register_command(name: str, description: str) = "launch_tlw_register_command";

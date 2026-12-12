@@ -1,0 +1,24 @@
+#+title: Plugin security
+#+description: Opt-in loading, the two sandboxes, capabilities, and what a native plugin can do
+
+* The rules
+1. *Opt-in.* A plugin you did not list in =plugins.enable= is never loaded or run, whoever put it on disk. =plugins.disabled= wins over =plugins.enable=; =plugins.enabled: false= turns all of them off.
+2. *Sandboxed by default.* Lua and Tallow plugins cannot touch files, the network, processes or the environment, and run under instruction (step) and memory limits; what they can do to your library is the host API, each call checked.
+3. *Capabilities are granted, not taken.* A manifest only asks (=capabilities=); =plugins.grants= (=ID:capability=) grants. =librelaunch plugin info= shows both; =plugin enable --grant= asks you before writing them.
+4. *Native means trusted.* A crispy plugin runs as you, with everything you can do. Only enable native plugins you would run as a program.
+
+* Capabilities
+| Capability | Allows |
+|------------+--------|
+| =write= | tagging, notes, metadata (as =plugin:ID=, never over your own values) |
+| =launch= | starting items |
+| =network= | reserved for sandboxed network access (no sandboxed API uses it yet) |
+| =files= | reserved for sandboxed file access (no sandboxed API uses it yet) |
+
+Reading the library, logging, the plugin's own storage and settings need no capability.
+
+* Changing these options
+=plugins.enabled=, =plugins.enable=, =plugins.dirs= and =plugins.grants= are security options: the preferences dialog asks before changing them, =config.set= over the control socket needs =confirm: true=, and MCP has no tool that changes them.
+
+* What a failing plugin can do
+Nothing to the process: errors, panics, budgets and memory caps end the plugin's call with an error that is logged (or shown by =plugin run=), the plugin stays loaded, the other plugins still run, and a =before-launch= failure never blocks your launch (only an explicit =veto= does).

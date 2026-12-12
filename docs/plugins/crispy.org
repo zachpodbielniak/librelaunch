@@ -1,0 +1,46 @@
+#+title: Native (crispy) plugins
+#+description: C plugins compiled by crispy or prebuilt .so files, with the whole library API
+
+A =crispy= plugin's entry is a =.c= file, compiled with crispy's GCC backend (gnu89, against =<librelaunch.h>=, cached by content) the first time it loads, or a prebuilt =.so=. It runs in the process with no sandbox and the full C API: it can register providers (=launch_provider_registry_register()=), metadata sources (=launch_metadata_fetcher_register()=), control methods (=LaunchControlProvider=) and hook handlers.
+
+#+begin_src c
+#include <librelaunch.h>
+
+extern const guint launch_plugin_abi_version;
+gboolean launch_plugin_register(LaunchPlugin *plugin, GError **error);
+
+const guint launch_plugin_abi_version = LAUNCH_PLUGIN_ABI_VERSION;
+
+static gboolean
+before_launch(
+	LaunchPlugin  *plugin,
+	const gchar   *hook,
+	GVariant      *payload,
+	GVariant     **result,
+	gpointer       user_data,
+	GError       **error
+){
+	*result = g_variant_new_parsed("{'env': <{'MANGOHUD': <'1'>}>}");
+	return TRUE;
+}
+
+gboolean
+launch_plugin_register(
+	LaunchPlugin  *plugin,
+	GError       **error
+){
+	LaunchService *service = launch_app_get_service(launch_plugin_get_app(plugin));
+
+	launch_plugin_connect_hook(plugin, LAUNCH_HOOK_BEFORE_LAUNCH, before_launch, NULL, NULL);
+	(void)service;   /* register providers or metadata sources here */
+	return TRUE;
+}
+#+end_src
+
+* The contract
+- =launch_plugin_abi_version= must equal =LAUNCH_PLUGIN_ABI_VERSION= (1); another value is refused with a message saying so.
+- =launch_plugin_register()= runs once; =launch_plugin_register_command()= works only during it.
+- Hook handlers have the =LaunchPluginHookFunc= signature; answers are =a{sv}= dictionaries as described in [[file:hooks.org][hooks]].
+- The module stays resident (its code may be referenced by what it registered): disabling takes effect at the next start.
+
+Compiler errors appear in =librelaunch plugin info ID=. The include flags come from the installed headers (or the source tree of a development build); =$LAUNCH_CRISPY_CFLAGS= replaces them.
