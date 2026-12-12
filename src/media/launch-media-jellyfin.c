@@ -615,11 +615,9 @@ jellyfin_login_finish(
 			g_free(server->user_name);
 			server->user_name = g_strdup(launch_media_json_string(json_node_get_object(me), "Name"));
 		}
-		else if (local != NULL && g_error_matches(local, LAUNCH_ERROR, LAUNCH_ERROR_NETWORK))
-		{
-			g_propagate_error(error, g_steal_pointer(&local));
-			return LAUNCH_MEDIA_LOGIN_FAILED;
-		}
+		/* /Users/Me refuses an API key (servers answer 400 or 401): the
+		 * user list says who it may act for; an unreachable server fails
+		 * there too, with its own error */
 		else if (!key_user(session, server, login->secret, login->user, cancellable, error))
 			return LAUNCH_MEDIA_LOGIN_FAILED;
 		*token = g_strdup(login->secret);

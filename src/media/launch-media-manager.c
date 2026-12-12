@@ -1233,7 +1233,7 @@ sync_merge_job(
 			if (launch_library_remove_item(self->library, launch_item_get_id(item), &local))
 				removed++;
 			else
-				g_warning("media: cannot remove %s: %s", launch_item_get_title(item), local->message);
+				g_message("media: cannot remove %s: %s", launch_item_get_title(item), local->message);
 		}
 		sync->removed += removed;
 		g_signal_emit(self, signals[SIGNAL_SYNCED], 0, job->server->id, added, updated, removed);
@@ -1286,7 +1286,7 @@ sync_merge(
 		return FALSE;
 	}
 	if (failed > 0)
-		g_warning("media sync: %s", failures->str);
+		g_message("media sync: %s", failures->str);
 	g_clear_error(&first);
 	return TRUE;
 }

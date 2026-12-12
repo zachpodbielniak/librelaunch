@@ -403,6 +403,12 @@ $(OUTDIR)/tests/test-cli: $(BIN_TARGET)
 $(OUTDIR)/tests/test-tui: $(BIN_TARGET)
 $(OUTDIR)/tests/test-ctl: $(BIN_TARGET) $(CTL_TARGET)
 $(OUTDIR)/tests/test-control: $(BIN_TARGET)
+$(OUTDIR)/tests/test-media: $(OUTDIR)/tests/fake-mpv
+
+# A stand-in for mpv speaking its JSON IPC (tests/helpers/fake-mpv.c).
+$(OUTDIR)/tests/fake-mpv: tests/helpers/fake-mpv.c $(BUILD_FLAGS_STAMP) | $(OBJ_DIRS_STAMP)
+	$(CC) $(CFLAGS_BASE) $(CFLAGS_OPT) $(CFLAGS_SAN) $(LIB_PKG_CFLAGS) $< -o $@ \
+		$(shell pkg-config --libs gio-2.0 gio-unix-2.0) $(LDFLAGS_SAN)
 
 # -- checks -----------------------------------------------------------------
 .PHONY: layering-check  ## Fail if clients/ reaches past <librelaunch.h> or src/ uses a toolkit

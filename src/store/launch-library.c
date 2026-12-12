@@ -1580,7 +1580,10 @@ launch_library_merge_scan(
 				                           provider, NULL);
 			continue;
 		}
-		if (item == NULL && self->merge_duplicates &&
+		/* media-server items are never folded: the same film on two servers
+		 * is two items, each pruned with its own server */
+		if (item == NULL && self->merge_duplicates && result->kind != LAUNCH_ITEM_KIND_MOVIE &&
+		    result->kind != LAUNCH_ITEM_KIND_SHOW && result->kind != LAUNCH_ITEM_KIND_ALBUM &&
 		    (item = duplicate_of(self, provider, result->title, result->kind)) != NULL)
 		{
 			if (!fold_duplicate(self, item, provider, result->provider_ref, &local))
