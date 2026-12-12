@@ -63,6 +63,14 @@ launch_service_find_session(
 	const gchar   *item_id
 );
 
+LaunchSession *
+launch_service_launch_profile(
+	LaunchService  *self,
+	LaunchItem     *item,
+	LaunchProfile  *chosen,
+	GError        **error
+);
+
 LaunchCommand *
 launch_service_build_command(
 	LaunchService  *self,

@@ -53,7 +53,47 @@ launch_scan_result_copy(
 	copy->description = g_strdup(result->description);
 	copy->cover = g_strdup(result->cover);
 	copy->hero = g_strdup(result->hero);
+	copy->logo = g_strdup(result->logo);
+	if (result->fields != NULL)
+	{
+		GHashTableIter iter;
+		gpointer key;
+		gpointer value;
+
+		g_hash_table_iter_init(&iter, result->fields);
+		while (g_hash_table_iter_next(&iter, &key, &value))
+			launch_scan_result_set_field(copy, key, value);
+	}
 	return copy;
+}
+
+/**
+ * launch_scan_result_set_field:
+ * @result: a #LaunchScanResult
+ * @key: a metadata field name ("year", "genres", "media_position")
+ * @value: (nullable): its value; %NULL or empty removes it from the result
+ *   (the library keeps what it stored before)
+ *
+ * Adds a metadata field the merge stores with the provider as its source.
+ */
+void
+launch_scan_result_set_field(
+	LaunchScanResult *result,
+	const gchar      *key,
+	const gchar      *value
+){
+	g_return_if_fail(result != NULL);
+	g_return_if_fail(key != NULL);
+
+	if (value == NULL || *value == '\0')
+	{
+		if (result->fields != NULL)
+			g_hash_table_remove(result->fields, key);
+		return;
+	}
+	if (result->fields == NULL)
+		result->fields = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+	g_hash_table_replace(result->fields, g_strdup(key), g_strdup(value));
 }
 
 /**
@@ -72,6 +112,8 @@ launch_scan_result_free(
 	g_free(result->description);
 	g_free(result->cover);
 	g_free(result->hero);
+	g_free(result->logo);
+	g_clear_pointer(&result->fields, g_hash_table_unref);
 	g_free(result);
 }
 

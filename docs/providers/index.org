@@ -18,8 +18,12 @@ A provider knows one way programs are installed and started. Every item stores i
 | =heroic= | Epic, GOG and Amazon games installed through Heroic | =RUNNER:APP= (=legendary:Quail=) | yes | [[file:heroic.org][heroic]] |
 | =itch= | games installed by the itch.io app | the itch cave id | yes | [[file:itch.org][itch]] |
 | =bottles= | programs added to Bottles | =BOTTLE-DIRECTORY:PROGRAM-ID= | yes | [[file:bottles.org][bottles]] |
+| =jellyfin= | movies, shows and albums of your Jellyfin servers (any number) | =SERVER-ID:ITEM-ID= | synced | [[file:jellyfin.org][jellyfin]] |
+| =plex= | movies, shows and albums of your Plex servers (any number) | =SERVER-ID:RATING-KEY= | synced | [[file:plex.org][plex]] |
 
 Each has =providers.NAME.enabled= in the configuration. A disabled provider still launches the items it already has; it is only skipped by scans.
+
+The media-server providers (=jellyfin=, =plex=, and any a plugin adds) are different: one generic provider class serves every media backend, its items come from the media manager's sync rather than a scan, and =media.disabled= (not =providers.*=) turns a backend off. See [[file:../library/media.org][Media servers]] and [[file:writing-a-media-backend.org][writing a media backend]].
 
 * The contracts
 =LaunchProvider= (=launch-provider.h=) is an abstract class:

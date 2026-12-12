@@ -1,0 +1,72 @@
+#+title: Plex
+#+description: The plex media-server backend: plex.tv sign-in and discovery, the endpoints it uses, version notes and limits
+
+* Overview
+The =plex= backend (=src/media/launch-media-plex.c=) speaks to Plex Media Server in JSON. It is both a media backend and the provider of its items (provider id =plex=). How servers are added, synced and played is in [[file:../library/media.org][Media servers]]; this page is the backend's own detail.
+
+Capabilities: video, music, continue watching, token, plex.tv PIN, discovery.
+
+* Requests
+Every request names the client and asks for JSON:
+
+#+begin_example
+Accept: application/json
+X-Plex-Client-Identifier: ID          (the server record's device id)
+X-Plex-Product: librelaunch
+X-Plex-Version: 0.15.0
+X-Plex-Platform: Linux
+X-Plex-Device-Name: HOST
+X-Plex-Pms-Api-Version: 1.2.5
+X-Plex-Token: TOKEN
+#+end_example
+
+Without =X-Plex-Pms-Api-Version= the server assumes the oldest API. While a server starts or migrates, any request may answer =503= with =Retry-After=. librelaunch waits as told (up to 30 s) and tries again, up to three times.
+
+* Signing in and discovery
+| Step | Request |
+|------+---------|
+| A PIN | =POST https://plex.tv/api/v2/pins?strong=true= → =id=, =code=, =expiresIn= |
+| The link you open | =https://app.plex.tv/auth#?clientID=ID&code=CODE&context[device][product]=librelaunch= |
+| Polling | =GET https://plex.tv/api/v2/pins/ID= every 2 s until =authToken= is set (the account's token) |
+| The account's servers | =GET https://plex.tv/api/v2/resources?includeHttps=1&includeRelay=1&includeIPv6=1=: resources that provide =server=, each with its own =accessToken= and =connections= |
+| Choosing an address | The connections in order (local, then direct remote, then relayed), each asked =GET /= with the server's token; the first that answers is kept. Relayed connections are slow and capped by Plex, so they come last. |
+| A token for a server | =GET /= on that server proves it (=friendlyName=, =machineIdentifier=, =version=) |
+
+The token kept for a server is the =accessToken= discovery returned for it, not the account's token. A server shared with you therefore works with your account.
+
+Not done yet: Plex's JWT sign-in (an Ed25519 device key, tokens renewed every 7 days, =clients.plex.tv=). Classic tokens still work. Adding it later is a change to this backend alone: the stored server and its secret stay the same.
+
+* Endpoints
+| Use | Request |
+|-----+---------|
+| Libraries | =GET /library/sections=: =movie= sections give movies (type 1), =show= sections shows (type 2), =artist= sections albums (type 9); photo sections are skipped |
+| Listing | =GET /library/sections/KEY/all?type=N= with =X-Plex-Container-Start= and =X-Plex-Container-Size: 200= headers, paged until =X-Plex-Container-Total-Size= (or =totalSize=). A short page ends it, since servers may ignore paging. |
+| Changes | the same with =updatedAt>>=EPOCH= (metadata), then =lastViewedAt>>=EPOCH= (watched state); =>>= means "after" |
+| Children | =GET /library/metadata/KEY/children= (a show's seasons, a season's episodes, an album's tracks) |
+| Next episode | =GET /library/metadata/KEY/allLeaves=: the episode in progress, else the first unwatched after the last watched |
+| Continue | =GET /hubs/continueWatching?count=24= (its hubs' =Metadata=); =/library/onDeck= on servers without it |
+| An item to play | =GET /library/metadata/KEY=: =Media[0].Part[0].key= is the file |
+| Stream | =BASE/library/parts/ID/STAMP/file.ext= with =X-Plex-Token= in a header |
+| Reports | =POST /:/timeline?ratingKey=K&key=/library/metadata/K&state=STATE&time=MS&duration=MS= (=STATE= is =playing=, =paused= or =stopped=) with =X-Plex-Session-Identifier= |
+| Watched | =PUT /:/scrobble?identifier=com.plexapp.plugins.library&key=K=; unwatched: =/:/unscrobble= |
+| Images | =/photo/:/transcode?url=THUMB&width=600&height=900&minSize=1&upscale=1&format=jpg= (posters), the same for =art= at 1920×1080. The token goes in a header, so the cached URL holds none and a new token does not download everything again. |
+
+* Item mapping
+| Plex =type= | Item kind | Entry kind |
+|-------------+-----------+------------|
+| =movie= | =movie= | =movie= |
+| =show= | =show= | =show= |
+| =season= | (not an item) | =season= |
+| =episode= | (not an item) | =episode= (=grandparentTitle=, =parentRatingKey=, =index=, =parentIndex=) |
+| =album= | =album= | =album= (=parentTitle= is the artist) |
+| =track= | (not an item) | =track= |
+
+=ratingKey= is an opaque string, used as it is. The fields map as follows:
+- =viewOffset= (ms) becomes the resume point;
+- =viewCount= > 0 means watched; for shows and albums, =viewedLeafCount= reaching =leafCount= does;
+- =lastViewedAt= is when it was last played.
+
+* Limits
+- *Remote playback.* Since April 2025 Plex requires a Plex Pass or a Remote Watch Pass (yours, or the server owner's) to play personal media away from the server's network. Plex has said this extends to third-party clients in 2026. librelaunch prefers local addresses and shows the server's own error when it refuses.
+- *No transcoding.* Playback is the original file, as for Jellyfin.
+- *Not imported*: photos, playlists and collections.

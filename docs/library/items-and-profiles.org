@@ -8,7 +8,7 @@ A =LaunchItem= (=launch-item.h=) is one thing you can launch. Its fields:
 |-------+---------|
 | =id= | a UUID assigned when the item is added; stable forever |
 | =title=, =sort-title= | display name and ordering name; the sort title is derived ("The Witcher 3" sorts as "witcher 3") unless you set one |
-| =kind= | =app=, =game=, =rom=, =tool= or =link= (=LaunchItemKind=) |
+| =kind= | =app=, =game=, =rom=, =tool=, =link=, or for media servers =movie=, =show= or =album= (=LaunchItemKind=) |
 | =provider=, =provider-ref= | who launches it and their reference: =steam= + app id, =flatpak= + app id, =path= + a file, ... |
 | =icon=, =description= | an icon name or image path; a description |
 | =favorite=, =hidden=, =rating= (0-10), =status= | your organisation: backlog, playing, completed, abandoned, wishlist |
@@ -42,7 +42,7 @@ A =LaunchProfile= (=launch-profile.h=) is one way of launching an item. Every it
 | =gpu= | =dgpu= to prefer the discrete GPU |
 | =pre-launch=, =post-exit= | shell commands run before launching and after the session ends |
 | =via-item= | the id of another item to launch this one through: an emulator for a ROM |
-| =provider-data= | opaque text the provider keeps (a source build's options, an emulator core) |
+| =provider-data= | opaque text the provider keeps (a source build's options, an emulator core; for a media item =entry=REF;start=MS=, what one launch plays) |
 
 =launch_library_save_profile()= inserts a new profile or updates one read from the library, with the same version check as items. It refuses a command that does not parse, an environment entry without ===, and a =via-item= that is missing or is the item itself. =launch_library_set_default_profile()= switches the default; removing the default promotes the next profile; an item's last profile cannot be removed.
 
@@ -52,6 +52,7 @@ Lookups for people: =launch_library_lookup()= resolves an id, an id prefix of 8+
 With =library.merge_duplicates= on (the default), a title that a second provider finds again becomes part of the item already in the library instead of a second card: "DOOM" in Steam and "Doom" in Lutris is one item.
 
 - Titles match after =launch_library_normalize_title()=: case-folded, letters and digits only ("Half-Life 2: Episode One™" = "half life 2 episode one"). The kinds must match too (a game never merges with a tool).
+- Media items (=movie=, =show=, =album=) are never merged: the same film on two servers is two items, each kept and pruned with its own server ([[file:media.org][media servers]]).
 - The first provider to find it owns the item; its scans update the fields. The later provider gets an /alias/ (the =item_aliases= table, schema migration 2: =provider=, =provider_ref= → item) and a profile named after it ("Lutris") whose =provider-data= is =provider=lutris ref=7=.
 - Launching that profile builds the command through that provider, with its reference; external tracking (Steam's reaper, Lutris's child) follows the same provider.
 - =launch_library_find_item()= resolves aliases, so the merged provider's rescans find the item and add nothing. They contribute only artwork the item lacks.

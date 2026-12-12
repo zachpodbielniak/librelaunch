@@ -1580,7 +1580,10 @@ launch_library_merge_scan(
 				                           provider, NULL);
 			continue;
 		}
-		if (item == NULL && self->merge_duplicates &&
+		/* media-server items are never folded: the same film on two servers
+		 * is two items, each pruned with its own server */
+		if (item == NULL && self->merge_duplicates && result->kind != LAUNCH_ITEM_KIND_MOVIE &&
+		    result->kind != LAUNCH_ITEM_KIND_SHOW && result->kind != LAUNCH_ITEM_KIND_ALBUM &&
 		    (item = duplicate_of(self, provider, result->title, result->kind)) != NULL)
 		{
 			if (!fold_duplicate(self, item, provider, result->provider_ref, &local))
@@ -1627,6 +1630,32 @@ launch_library_merge_scan(
 		if (result->hero != NULL)
 			launch_library_set_artwork(self, launch_item_get_id(item), LAUNCH_ARTWORK_HERO, result->hero, NULL,
 			                           provider, NULL);
+		if (result->logo != NULL)
+			launch_library_set_artwork(self, launch_item_get_id(item), LAUNCH_ARTWORK_LOGO, result->logo, NULL,
+			                           provider, NULL);
+
+		/* fields the provider knows: stored as its metadata (a value the
+		 * user set is kept by launch_library_set_metadata()) */
+		if (result->fields != NULL)
+		{
+			GHashTableIter iter;
+			gpointer key;
+			gpointer value;
+
+			g_hash_table_iter_init(&iter, result->fields);
+			while (g_hash_table_iter_next(&iter, &key, &value))
+			{
+				g_autoptr(GError) field_error = NULL;
+				g_autofree gchar *current = launch_library_get_metadata(self, launch_item_get_id(item), key);
+
+				/* unchanged values are not rewritten (no records-changed storm) */
+				if (g_strcmp0(current, value) == 0)
+					continue;
+				if (!launch_library_set_metadata(self, launch_item_get_id(item), key, value, provider, &field_error))
+					g_warning("scan %s: cannot store %s of %s: %s", provider, (const gchar *)key, result->provider_ref,
+					          field_error->message);
+			}
+		}
 	}
 
 	if (!launch_store_exec(self->store, error,

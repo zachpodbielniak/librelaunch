@@ -296,6 +296,27 @@ static const LaunchConfigOption options[] = {
 	BOOL("gowl.float_picker", gowl.float_picker, "true", F_NONE,
 	     "Float and centre the quick-launch picker (`librelaunch --picker`) instead of tiling it."),
 
+	SECTION("media", "Media servers (Jellyfin, Plex): their movies, shows and albums, played with mpv.\n"
+	                 "Servers are added with `librelaunch media server add`, not here."),
+	BOOL("media.enabled", media.enabled, "true", F_NONE,
+	     "Sync your media servers' libraries and play their items."),
+	STR("media.player", media.player, "mpv --force-window=yes", F_SECURITY,
+	    "The player command.  mpv reports progress back to the server (resume points,\n"
+	    "watched state); any other player still plays, without reporting."),
+	LIST("media.player_args", media.player_args, "", F_SECURITY,
+	     "Extra arguments added to the player command (\"--fullscreen\", \"--volume=60\")."),
+	INT("media.report_seconds", media.report_seconds, "10", 2, 300, F_NONE,
+	    "How often playback progress is reported to the server, in seconds (also on pause and seek)."),
+	INT("media.watched_percent", media.watched_percent, "90", 50, 100, F_NONE,
+	    "How far into a movie, episode or track (percent) counts as watched."),
+	INT("media.sync_minutes", media.sync_minutes, "60", 0, 10080, F_NONE,
+	    "The primary instance syncs changes from every server this often (0: only when asked).\n"
+	    "A full sync, which also drops what a server no longer has, runs once a day."),
+	INT("media.continue_minutes", media.continue_minutes, "5", 0, 1440, F_NONE,
+	    "How long the \"continue watching\" list is kept before it is read again."),
+	LIST("media.disabled", media.disabled, "", F_NONE,
+	     "Backends whose servers are not synced (\"jellyfin\", \"plex\"); their items stay playable."),
+
 	SECTION("logging", "Diagnostics."),
 	ENUM("logging.level", logging.level, "warning", "error|warning|message|info|debug", F_NONE,
 	     "Least severe message printed."),

@@ -23,6 +23,10 @@ G_BEGIN_DECLS
  * @LAUNCH_ITEM_KIND_ROM: a ROM or disc image run through an emulator
  * @LAUNCH_ITEM_KIND_TOOL: a utility (an emulator, a runner, a script)
  * @LAUNCH_ITEM_KIND_LINK: a URI opened with its handler
+ * @LAUNCH_ITEM_KIND_MOVIE: a film on a media server
+ * @LAUNCH_ITEM_KIND_SHOW: a television series on a media server (its
+ *   seasons and episodes are read live, not stored as items)
+ * @LAUNCH_ITEM_KIND_ALBUM: a music album on a media server
  *
  * What an item is.  Append-only; the nicks are stored in the database.
  */
@@ -32,7 +36,10 @@ typedef enum
 	LAUNCH_ITEM_KIND_GAME,
 	LAUNCH_ITEM_KIND_ROM,
 	LAUNCH_ITEM_KIND_TOOL,
-	LAUNCH_ITEM_KIND_LINK
+	LAUNCH_ITEM_KIND_LINK,
+	LAUNCH_ITEM_KIND_MOVIE,
+	LAUNCH_ITEM_KIND_SHOW,
+	LAUNCH_ITEM_KIND_ALBUM
 } LaunchItemKind;
 
 /**

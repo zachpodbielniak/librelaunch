@@ -255,7 +255,9 @@ test_daemon_and_ctl(
 			"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n"
 			"{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}\n"
 			"{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"get_item\","
-			"\"arguments\":{\"item\":\"Truthy\"}}}\n";
+			"\"arguments\":{\"item\":\"Truthy\"}}}\n"
+			"{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"list_media_servers\","
+			"\"arguments\":{}}}\n";
 		gint lines;
 
 		launcher = g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_STDIN_PIPE | G_SUBPROCESS_FLAGS_STDOUT_PIPE |
@@ -267,7 +269,7 @@ test_daemon_and_ctl(
 		                                        NULL, NULL, &error));
 		g_assert_true(g_output_stream_flush(g_subprocess_get_stdin_pipe(server), NULL, &error));
 		in = g_data_input_stream_new(g_subprocess_get_stdout_pipe(server));
-		for (lines = 0; lines < 3; lines++)
+		for (lines = 0; lines < 4; lines++)
 		{
 			g_autofree gchar *line = g_data_input_stream_read_line(in, NULL, NULL, &error);
 
@@ -280,6 +282,10 @@ test_daemon_and_ctl(
 		g_assert_nonnull(strstr(seen->str, "\"serverInfo\""));
 		g_assert_nonnull(strstr(seen->str, "\"launch_item\""));
 		g_assert_nonnull(strstr(seen->str, "Truthy"));
+		/* the media tools are listed and answer (no servers here) */
+		g_assert_nonnull(strstr(seen->str, "\"play_media\""));
+		g_assert_nonnull(strstr(seen->str, "\"media_continue\""));
+		g_assert_nonnull(strstr(seen->str, "\"id\":4"));
 		g_assert_null(strstr(seen->str, "\"isError\":true"));
 	}
 

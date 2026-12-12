@@ -29,10 +29,11 @@ librelaunch is a library-first app and game launcher written in gnu89 C on GLib/
 - [[file:library/lql.org][LQL]]: query sources and smart collections.
 - [[file:library/metadata.org][Metadata sources]]: SteamGridDB, Steam, IGDB, ScreenScraper, libretro-thumbnails, AppStream, Wikipedia; ProtonDB and Steam's Deck / SteamOS / Machine / Frame verdicts; secrets.
 - [[file:library/saves.org][Save-game backups]]: the Ludusavi manifest, backing up and restoring many games, formats, automatic backups and the routine.
+- [[file:library/media.org][Media servers]]: Jellyfin and Plex (any number of each): signing in, syncing, shows and episodes, playback with mpv and progress reporting, continue watching.
 - [[file:library/artwork.org][Artwork]]: kinds, where they come from, the art cache.
 
 * Providers
-- [[file:providers/index.org][Providers]]: [[file:providers/path.org][path]], [[file:providers/system.org][system]], [[file:providers/flatpak.org][flatpak]], [[file:providers/appimage.org][appimage]], [[file:providers/steam.org][steam]], [[file:providers/lutris.org][lutris]], [[file:providers/emulator.org][emulator]], [[file:providers/wine.org][wine]], [[file:providers/source.org][source]], and [[file:providers/writing-a-provider.org][writing your own]].
+- [[file:providers/index.org][Providers]]: [[file:providers/path.org][path]], [[file:providers/system.org][system]], [[file:providers/flatpak.org][flatpak]], [[file:providers/appimage.org][appimage]], [[file:providers/steam.org][steam]], [[file:providers/lutris.org][lutris]], [[file:providers/emulator.org][emulator]], [[file:providers/wine.org][wine]], [[file:providers/source.org][source]], the media servers [[file:providers/jellyfin.org][jellyfin]] and [[file:providers/plex.org][plex]], and writing your own [[file:providers/writing-a-provider.org][provider]] or [[file:providers/writing-a-media-backend.org][media backend]].
 
 * Launching
 - [[file:launching/profiles.org][Profiles]], [[file:launching/wrappers.org][wrappers and sandboxes]], [[file:launching/sessions-and-tracking.org][sessions and tracking]] (including games Steam and Lutris start), [[file:launching/runners.org][runners]] (wine, proton, umu).

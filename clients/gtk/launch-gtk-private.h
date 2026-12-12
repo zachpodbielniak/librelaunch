@@ -160,6 +160,61 @@ launch_gtk_detail_new(
 	LaunchItem      *item
 );
 
+/* -- media servers (launch-gtk-media.c) -- */
+
+/* the Playback / Episodes / Tracks section of a media item's page, or NULL */
+GtkWidget *
+launch_gtk_media_section(
+	LaunchGtkWindow *window,
+	LaunchItem      *item
+);
+
+/* the Media servers dialog: list, add (with every sign-in), sync, remove */
+void
+launch_gtk_media_servers_present(
+	LaunchGtkWindow *window
+);
+
+/* plays @item (or one of its episodes) through the manager; toasts */
+gboolean
+launch_gtk_media_play(
+	LaunchGtkWindow  *window,
+	LaunchItem       *item,
+	const gchar      *entry_ref,
+	gint64            start,
+	GError          **error
+);
+
+/* marks @item watched, or unwatched when it is, in the background */
+void
+launch_gtk_media_toggle_watched(
+	LaunchGtkWindow *window,
+	LaunchItem      *item
+);
+
+/* reads @item's episodes or tracks, then offers them in the minibuffer */
+void
+launch_gtk_media_choose_episode(
+	LaunchGtkWindow *window,
+	LaunchItem      *item
+);
+
+/* what continue watching would play for @item, if it was read */
+LaunchMediaEntry *
+launch_gtk_window_get_continue_entry(
+	LaunchGtkWindow *self,
+	LaunchItem      *item
+);
+
+/* opens the minibuffer on @candidates (taken) for @purpose */
+void
+launch_gtk_window_read_minibuffer(
+	LaunchGtkWindow *self,
+	const gchar     *purpose,
+	const gchar     *prompt,
+	GPtrArray       *candidates
+);
+
 /* -- preferences (launch-gtk-prefs.c) -- */
 
 void

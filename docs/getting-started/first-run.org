@@ -55,7 +55,18 @@ librelaunch pick                     # fzf over the library
 
 In the window: double-click a card, press =RET=, or =SPC l= (doom keys). Each launch runs in its own systemd user scope, so playtime, the exit status and the output log are recorded, and =stop= ends the whole process tree.
 
-* 5. Next steps
+* 5. Your media servers (optional)
+Movies, shows and albums of your Jellyfin and Plex servers can live in the same library, played with =mpv= (install it), with their resume points kept in step with the server:
+
+#+begin_src bash
+librelaunch media server add jellyfin https://jf.home.arpa:8920 --user you --password-stdin
+librelaunch media server add plex --pin          # prints a plex.tv link to approve
+librelaunch media continue                       # what to resume, every server
+#+end_src
+
+Or in the window: /Preferences → Media servers/. Add as many servers of each kind as you like. See [[file:../library/media.org][media servers]].
+
+* 6. Next steps
 - Metadata and cover art: =librelaunch fetch ITEM= ([[file:../library/metadata.org][metadata]]); SteamGridDB and IGDB need keys stored with =librelaunch secret=.
 - Profiles with gamescope, mangohud, Proton runners: [[file:../launching/profiles.org][profiles]].
 - Tags, collections, saved LQL queries: [[file:../library/organization.org][organization]].

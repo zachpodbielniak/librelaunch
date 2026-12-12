@@ -89,7 +89,7 @@ verb_list(
 	guint i;
 	GOptionEntry entries[] = {
 		{ "format", 'f', 0, G_OPTION_ARG_STRING, &format_text, "table, tsv, csv, json, yaml or fzf", "FORMAT" },
-		{ "kind", 'k', 0, G_OPTION_ARG_STRING, &kind, "Only this kind (app, game, rom, tool, link)", "KIND" },
+		{ "kind", 'k', 0, G_OPTION_ARG_STRING, &kind, "Only this kind (app, game, rom, tool, link, movie, show, album)", "KIND" },
 		{ "provider", 'P', 0, G_OPTION_ARG_STRING, &provider, "Only this provider", "ID" },
 		{ "tag", 't', 0, G_OPTION_ARG_STRING, &tag, "Only items with this tag", "TAG" },
 		{ "collection", 'c', 0, G_OPTION_ARG_STRING, &collection, "Only this collection's items", "NAME" },
@@ -785,7 +785,7 @@ verb_add(
 	gint kind_value = LAUNCH_ITEM_KIND_GAME;
 	GOptionEntry entries[] = {
 		{ "title", 't', 0, G_OPTION_ARG_STRING, &title, "The title (default: the file name)", "TITLE" },
-		{ "kind", 'k', 0, G_OPTION_ARG_STRING, &kind, "app, game, rom, tool or link (default game)", "KIND" },
+		{ "kind", 'k', 0, G_OPTION_ARG_STRING, &kind, "app, game, rom, tool, link, movie, show or album (default game)", "KIND" },
 		{ "provider", 'P', 0, G_OPTION_ARG_STRING, &provider, "Provider id (default path)", "ID" },
 		{ NULL }
 	};
@@ -841,7 +841,7 @@ verb_edit(
 	GOptionEntry entries[] = {
 		{ "title", 't', 0, G_OPTION_ARG_STRING, &title, "Rename", "TITLE" },
 		{ "sort-title", 0, 0, G_OPTION_ARG_STRING, &sort_title, "Sort as (\"\" derives it again)", "TEXT" },
-		{ "kind", 'k', 0, G_OPTION_ARG_STRING, &kind, "app, game, rom, tool or link", "KIND" },
+		{ "kind", 'k', 0, G_OPTION_ARG_STRING, &kind, "app, game, rom, tool, link, movie, show or album", "KIND" },
 		{ "icon", 'i', 0, G_OPTION_ARG_STRING, &icon, "Icon name or image path", "ICON" },
 		{ "description", 'D', 0, G_OPTION_ARG_STRING, &description, "Description", "TEXT" },
 		{ "favorite", 0, 0, G_OPTION_ARG_NONE, &favorite, "Mark as favourite", NULL },
@@ -2790,5 +2790,6 @@ const CliVerb launch_cli_verbs[] = {
 	{ "desktop", "ITEM", "Export (or --remove) a .desktop entry for an item", verb_desktop },
 	{ "saves", "ACTION [ITEM...]", "Back up, restore and locate save games", verb_saves },
 	{ "gowl", "ACTION [ITEM]", "Where launched windows go under the gowl compositor", verb_gowl },
+	{ "media", "ACTION [ARGS...]", "Media servers (Jellyfin, Plex): add, sync, continue, play", cli_verb_media },
 	{ NULL, NULL, NULL, NULL }
 };

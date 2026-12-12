@@ -1,0 +1,275 @@
+#+title: Media servers
+#+description: Jellyfin and Plex servers (any number of each): adding and signing in, syncing, shows and episodes, playback with mpv and progress reporting, continue watching
+
+* Overview
+librelaunch puts the movies, shows and albums of your media servers in the library next to your games and apps. You can add any number of Jellyfin servers and any number of Plex servers (your own, a family member's, one shared with you). Their items are ordinary library items: you can tag them, put them in collections, search for them and query them with LQL, and open them in couch mode.
+
+A launch plays the item in mpv:
+- A movie resumes where you left it, on any client.
+- A show plays its next episode and the rest of that season.
+- An album plays all its tracks.
+
+While mpv plays, librelaunch reports progress back to the server: what started, the position every few seconds, pauses, seeks and the stop. It marks an episode watched once it passes 90 %. The server's own apps then show the same resume point and watched state.
+
+*Continue watching* gathers what to resume and what to watch next from every server, newest first. It appears as a sidebar view, a couch-mode button, a TUI view, a CLI verb, a control method and an Emacs command.
+
+Three pieces make this work:
+
+| Piece | What it is | Where |
+|-------+------------+-------|
+| Backend | A kind of server: how to sign in, list, stream and report. Built in: =jellyfin=, =plex=. | =LaunchMediaBackend= (=launch-media-backend.h=); [[file:../providers/jellyfin.org][Jellyfin]], [[file:../providers/plex.org][Plex]] |
+| Server | One server you added: its address, user, TLS choice. The token is kept in the secret store. | =LaunchMediaServer= (=launch-media-types.h=); the =media_servers= table |
+| Manager | Owns the backends, gives each one a provider, syncs, browses and plays, and follows mpv. | =LaunchMediaManager= (=launch-media-manager.h=); =launch_app_get_media()= |
+
+Each backend is also a provider with the same id (=jellyfin=, =plex=). An item's reference is =SERVER-ID:ENTRY-ID= (for example =1a2b3c4d:f0e9...=). Two Jellyfin servers that both have the same film therefore give two items, each kept and pruned with its own server. A new kind of server is one new backend, with no other code to change; see [[file:../providers/writing-a-media-backend.org][Writing a media backend]].
+
+* Adding a server
+Every client adds servers the same way: choose the backend, give the address (Plex can find it for you), and sign in. A server can be added from any of these places:
+- GTK: /Preferences → Media servers/, or /Media servers…/ in the sidebar.
+- CLI: =librelaunch media server add=.
+- Control socket: =media.server_add= or =media.login_begin=.
+
+After a successful sign-in the server is stored and synced in full.
+
+** Jellyfin
+Jellyfin offers three ways to sign in:
+
+| Method | CLI | What happens |
+|--------+-----+--------------|
+| Password | =--user NAME --password-stdin= | =POST /Users/AuthenticateByName=; the session token is kept, the password is not. |
+| Quick Connect | =--quick-connect= | A six-digit code is shown. Approve it in a Jellyfin client where you are already signed in (in the web client: the user menu, /Quick Connect/). librelaunch polls until you do. |
+| API key | =--token-stdin [--user NAME]= | A key an administrator made (/Dashboard → API keys/). A key belongs to no user, so name one, unless the server has only one user. A user's own access token works the same way. |
+
+#+begin_src bash
+librelaunch media server add jellyfin https://jf.home.arpa:8920 --user zach --password-stdin --name 'Living room'
+librelaunch media server add jellyfin https://jf.parents.example --quick-connect --name Parents
+pass show jellyfin-key | librelaunch media server add jellyfin http://10.0.0.4:8096 --token-stdin --user zach
+#+end_src
+
+Quick Connect must be turned on by the server's administrator (/Dashboard → General → Quick Connect/). If it is off, the sign-in fails and says so.
+
+** Plex
+Plex offers two ways to sign in:
+
+| Method | CLI | What happens |
+|--------+-----+--------------|
+| plex.tv | =--pin [--server NAME]= | librelaunch asks plex.tv for a PIN and prints a link to =app.plex.tv=. Open it, sign in and approve. librelaunch then lists the servers your account can reach, each with its own token. It tries each server's addresses in order (local, then direct remote, then relayed) and keeps the first that answers. |
+| Token | =--token-stdin= | A token you already have. With an address, it is checked against that server. Without an address, it is treated as an account token and discovery runs as above. |
+
+#+begin_src bash
+librelaunch media server add plex --pin                 # one server: added; several: say which
+librelaunch media server add plex --pin --server 'Den'
+pass show plex-token | librelaunch media server add plex http://10.0.0.5:32400 --token-stdin
+#+end_src
+
+Plex's newer sign-in (a device key with JWT tokens that are renewed every 7 days) is not used yet. Classic tokens still work, and the backend is shaped so the new method can be added later without changing stored servers.
+
+** Self-signed certificates
+Certificates are verified by default. For a server you trust that uses a self-signed certificate:
+- turn off /Verify its TLS certificate/ when you add it in GTK, or pass =--insecure= to the CLI;
+- an existing server can be changed with =librelaunch media server edit SERVER --insecure=.
+
+A server without verification shows a warning sign in the servers dialog, and =librelaunch media servers= says "TLS not verified".
+
+** Managing servers
+#+begin_src bash
+librelaunch media servers                       # id, backend, name, address, user, last sync
+librelaunch media server test 'Living room'     # "Jellyfin 12.4.0 on nas, signed in as zach"
+librelaunch media server login 'Living room' --quick-connect   # a new token (signed out, password changed)
+librelaunch media server edit Parents https://new.address.example --name 'Mum and Dad'
+librelaunch media server disable Parents        # keep it and its items; stop syncing it
+librelaunch media server remove Parents --yes   # the server, its items and its token
+#+end_src
+
+Removing a server removes its items, with their notes, tags and history, and forgets its token. The server itself is not touched.
+
+* What is imported
+| Server has | Library item kind | Notes |
+|------------+-------------------+-------|
+| Movie | =movie= | One item. |
+| Series / show | =show= | One item. Seasons and episodes are read live, on its page and in continue watching. |
+| Album | =album= | One item. Tracks are read live. |
+
+Episodes and tracks are not library items, so a big server does not flood the grid. They are listed on the show's or album's page, in the TUI's expanded page, by =librelaunch media episodes=, and by the =media.children= method.
+
+Each item gets:
+- its title and description;
+- a cover (the poster), a hero image (the backdrop) and a logo where the server has one. These are downloaded into the art cache (see [[file:artwork.org][Artwork]]). Plex images need the token, which is sent as a header, never put in the cached URL;
+- metadata fields, stored with the backend as their source. A value you set yourself is never replaced.
+
+| Field | Meaning |
+|-------+---------|
+| =server= | the server's name |
+| =year=, =genres=, =runtime= (minutes), =community_rating=, =artist= (albums) | what the server knows |
+| =media_position=, =media_duration= | where it was left and how long it is, milliseconds |
+| =media_played=, =media_play_count=, =media_last_played= | watched state, from the server |
+| =media_unplayed= | unwatched episodes of a show (Jellyfin, Plex) |
+
+A watched movie or show becomes =completed= and one in progress becomes =playing=, but only from no status (or =backlog=, or =playing= for =completed=). =abandoned= and =wishlist= are never changed. Playtime stays the time librelaunch measured.
+
+* Syncing
+A sync lists each enabled server on a worker thread and merges the result into the library on the main context.
+
+| Kind | What it asks | When |
+|------+--------------+------|
+| Incremental | Only what changed since the last sync, with two minutes of overlap. Changes to the metadata and changes to watched state are both asked for (Jellyfin =minDateLastSaved= and =minDateLastSavedForUser=; Plex =updatedAt>>=​= and =lastViewedAt>>=​=). | Every =media.sync_minutes= (60) in the primary instance; after each playback, for that server; =librelaunch media sync=. |
+| Full | Everything. Items the server no longer has are removed, only from that server. | Once a day in the primary instance, when a server is added, and with =librelaunch media sync --full= or /Sync now/ in the servers dialog. |
+
+One server failing (unreachable, signed out) does not stop the others. Its items stay, and the failure is logged. A sync fails only when every server fails. A refused token is =LAUNCH_ERROR_AUTH= ("sign in again").
+
+=media.disabled= turns a backend off (for example =media.disabled: [plex]=), and a server's own switch turns one server off. Their items stay playable. Naming a server (=librelaunch media sync Parents=) syncs it even when it is off.
+
+* Shows, seasons and episodes
+A show's page lists its seasons. The first season with unwatched episodes is open, and the others load their episodes when you open them. Each episode shows its number, title and state:
+- ✓ watched;
+- ◐ in progress, with how far;
+- its length.
+
+Each episode has a Play button and a watched toggle.
+
+| What you do | What plays |
+|-------------+------------|
+| Launch a movie | It, from where it was left |
+| Launch a show | Its next episode (the one in progress, else the first unwatched after the last watched, else the first unwatched), then the rest of that season, up to 10 episodes |
+| Launch an album | Its tracks, in order |
+| Play one episode or track | That one (=--episode S01E02=, a track number, or an entry id) |
+| Continue watching | The entry shown: the episode, or the movie from its resume point |
+
+=--episode= accepts =S01E02= (season, episode), a track number for albums, or an entry id (the first column of =librelaunch media episodes=).
+
+* Playback
+** The player
+=media.player= is the command, =mpv --force-window=yes= by default, and =media.player_args= adds arguments (=--fullscreen=, =--volume=60=). mpv is the player that reports progress. Any other player still plays, but nothing is reported.
+
+A media item's command, as shown on its page and by =librelaunch launch ITEM --dry-run=, is the player and a placeholder:
+
+#+begin_example
+mpv --force-window=yes librelaunch-media:1a2b3c4d:f00dbeef
+#+end_example
+
+Showing the command never asks the server anything. When the item really launches, a launch hook asks the server for the streams and replaces the placeholder with mpv's arguments. Wrappers, the scope and the environment of the profile stay as they are. For mpv the arguments are:
+- =--input-ipc-server=$XDG_RUNTIME_DIR/librelaunch/mpv-NONCE.sock=: where librelaunch follows mpv;
+- =--include=$XDG_RUNTIME_DIR/librelaunch/media-NONCE.conf=: a file readable only by you (0600) with the request headers, =http-header-fields-append=Authorization: MediaBrowser …, Token="…"= (Jellyfin) or =X-Plex-Token: …= (Plex). The token is never on mpv's command line, so it never appears in =/proc/PID/cmdline=, =ps= or the log. The file is deleted when playback ends;
+- =--start=SECONDS= and =--force-media-title=TITLE= for a single entry. A playlist is sought to its resume point over IPC instead, because =--start= would apply to every entry;
+- the stream URLs: the original file, not transcoded (Jellyfin =/Videos/ID/stream?static=true= or =/Audio/ID/stream?static=true=; Plex the item's first part, =/library/parts/…=).
+
+A player that is not mpv gets the URLs with the token in them (Jellyfin =ApiKey=, Plex =X-Plex-Token=), because it cannot send headers. Its command line then shows the token to other processes of yours. Prefer mpv.
+
+A playlist offers the next episodes. Quitting mpv (=q=) ends the session; =Q= (quit-watch-later) does too.
+
+** Progress reports
+The bridge connects to mpv's socket while mpv starts and observes =playlist-pos=, =duration=, =pause= and =time-pos=. Reports go to the server one at a time, in order, on a worker thread:
+
+| Event | Jellyfin | Plex |
+|-------+----------+------|
+| An entry starts | =POST /Sessions/Playing= | =/:/timeline= =state=playing= |
+| Every =media.report_seconds= (10), and at once on pause, resume and seek | =POST /Sessions/Playing/Progress= (=PositionTicks=, =IsPaused=) | =/:/timeline= =state=playing= or =paused=, =time= |
+| The playlist moves on, or mpv exits | =POST /Sessions/Playing/Stopped= | =/:/timeline= =state=stopped= |
+| Past =media.watched_percent= (90 %) | =POST /UserPlayedItems/ID= | =/:/scrobble= |
+
+Jellyfin counts in ticks (100 ns), Plex in milliseconds. After the stop report the item's state is synced again from the server, and continue watching is read again.
+
+Reports come from the process that launched the item:
+- the GTK window, or =librelaunch --daemon=;
+- a CLI =launch= / =media play= that waits for the player.
+
+When a primary instance is running, the CLI, the TUI and Emacs hand the launch to it, and it reports. =librelaunch media play ITEM --detach= without a running instance plays but reports nothing, and says so.
+
+* Continue watching
+Continue watching merges, from every enabled server:
+- what is in progress: Jellyfin =/UserItems/Resume=, Plex =/hubs/continueWatching= (=/library/onDeck= on older servers);
+- the next episode of the shows you are watching: Jellyfin =/Shows/NextUp=.
+
+The list is newest first, one row per library item. It is kept for =media.continue_minutes= (5) and read again after playback, a sync or a change of watched state.
+
+| Client | How |
+|--------+-----|
+| GTK | /Continue watching/ in the sidebar (=show-continue=, =g w=). Each card says what plays ("S01E02 · The Long Haul", "1h 05m left"), and launching plays exactly that. |
+| Couch mode | The left stick click (=thumbl=) |
+| TUI | =show-continue= (=g w=); the detail line says "next: …" |
+| CLI | =librelaunch media continue [--format json]= |
+| Emacs | =M-x librelaunch-media-continue= |
+| Control / MCP | =media.continue=, the =media_continue= tool |
+
+LQL can ask the same of the library without a server: =items | filter not watched and position > 0 | sort title= (see [[file:lql.org][LQL]]).
+
+* Watched state
+| Client | How |
+|--------+-----|
+| GTK | the check button on the item's page (the whole item) or on an episode row; =toggle-watched= |
+| TUI | =toggle-watched= (=W=) |
+| CLI | =librelaunch media watched ITEM [--episode E] [--unwatched]= |
+| Control / MCP | =media.set_played= {item, entry, played}; =mark_watched= |
+
+Marking a whole show or album marks every episode or track on the server.
+
+* Options
+All in the =media= section ([[file:../configuration/options.org][options reference]]):
+
+| Option | Default | Meaning |
+|--------+---------+---------|
+| =media.enabled= | =true= | media servers at all |
+| =media.player= | =mpv --force-window=yes= | the player command (security-sensitive: a frontend asks before changing it) |
+| =media.player_args= | (none) | extra arguments for the player |
+| =media.report_seconds= | =10= | how often progress is reported |
+| =media.watched_percent= | =90= | how far in counts as watched |
+| =media.sync_minutes= | =60= | the primary instance's incremental sync (0: only when asked) |
+| =media.continue_minutes= | =5= | how long continue watching is kept |
+| =media.disabled= | (none) | backends whose servers are not synced (=jellyfin=, =plex=) |
+
+Servers are not options. They live in the library database (migration 4, [[file:storage.org][Storage]]), so a configuration file you share holds no addresses or accounts.
+
+* Security
+- *Tokens* are kept by =launch_secret_store()= as =media-SERVER-ID=: in your keyring when one is reachable, otherwise in =~/.config/librelaunch/secrets.yaml= (0600). They are never in the configuration, the database, logs, command lines or control-socket answers. =librelaunch media servers --format json= and =media.servers= leave them out. Passwords are sent once and not kept.
+- *Secrets on the command line*: there are none. The CLI reads them from stdin (=--password-stdin=, =--token-stdin=), so they stay out of the shell history and =/proc=.
+- *mpv* receives the token in a 0600 option file under =$XDG_RUNTIME_DIR/librelaunch=, deleted when playback ends. A player that is not mpv gets it in the URL; see [[*The player][The player]].
+- *TLS* is verified unless you turn it off for one server.
+- *Removing* a server deletes its token.
+
+* The API
+#+begin_src c
+LaunchMediaManager *media = launch_app_get_media(app);
+g_autoptr(LaunchMediaServer) server = launch_media_manager_new_server(media, "jellyfin", "Living room",
+                                                                      "https://jf.home.arpa:8920", &error);
+g_autoptr(LaunchMediaLogin) login = launch_media_login_new(LAUNCH_MEDIA_LOGIN_PASSWORD, "zach", password);
+g_autofree gchar *token = NULL;
+
+/* blocking calls: from a worker thread, or a command-line tool */
+if (launch_media_manager_login_finish(media, server, login, &token, NULL, &error) == LAUNCH_MEDIA_LOGIN_DONE &&
+    launch_media_manager_add_server(media, server, token, &error))
+	launch_media_manager_sync_async(media, server->id, TRUE, NULL, on_synced, NULL);
+
+/* what to resume, then play it */
+launch_media_manager_list_continue_async(media, FALSE, NULL, on_continue, NULL);
+launch_media_manager_play(media, item, entry->ref, -1, &error);
+#+end_src
+
+| Call | Blocks? | Notes |
+|------+---------+-------|
+| =login_begin=, =login_finish=, =discover=, =choose_address= | yes | thread-safe: they never touch the library |
+| =add_server=, =update_server=, =remove_server=, =set_token= | no | main context |
+| =sync=, =list_continue=, =list_children=, =find_entry=, =set_played=, =test_server= | yes | for command-line tools |
+| =sync_async=, =list_continue_async=, =list_children_async=, =set_played_async= | no | clients use these |
+| =play= | briefly | asks the server for the streams, then launches |
+
+The manager emits these signals:
+- =servers-changed=;
+- =synced= (server, added, updated, removed);
+- =progress= (item, entry, position, duration, paused);
+- =played= (item, entry, played);
+- =continue-changed=.
+
+The control socket forwards them as the =media= event topic.
+
+* Troubleshooting
+| Symptom | Cause and fix |
+|---------+---------------|
+| "refused the credentials … sign in again" | The token was revoked, or (Plex) it expired. =librelaunch media server login SERVER …= |
+| "no token for … sign in again" | The keyring is locked or empty (a different session?). Sign in again, or unlock the keyring. |
+| "Could not connect" for one server | It is off or unreachable; the others still sync and its items stay. =librelaunch media server test SERVER= |
+| A Plex server outside your home does not play | Plex requires a Plex Pass or Remote Watch Pass for remote playback of personal media, and has said this extends to third-party clients in 2026. Use a local address, or the server's owner's pass. The server's own error message is shown. |
+| "Quick Connect is turned off" | /Dashboard → General → Quick Connect/ on the Jellyfin server |
+| It plays but the position never reaches the server | Another player than mpv (no IPC), or a detached CLI launch without a running instance. Use mpv, or start =librelaunch --daemon= or the GTK window. |
+| "media.player is not a command" | Fix =media.player= (it is parsed like a shell command line) |
+| mpv says "Failed to open" | The server could not serve the original file (missing file, permissions). Check the item in the server's own client. |
+| A certificate error | A self-signed server: =librelaunch media server edit SERVER --insecure= |

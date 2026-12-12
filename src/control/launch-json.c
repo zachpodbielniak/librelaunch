@@ -294,3 +294,75 @@ launch_collection_to_json(
 	json_builder_end_object(b);
 	return json_builder_get_root(b);
 }
+
+/**
+ * launch_media_server_to_json:
+ * @server: a media server
+ *
+ * The server without its token (which never leaves the secret store).
+ *
+ * Returns: (transfer full): the server as a JSON object
+ */
+JsonNode *
+launch_media_server_to_json(
+	const LaunchMediaServer *server
+){
+	g_autoptr(JsonBuilder) b = NULL;
+
+	g_return_val_if_fail(server != NULL, NULL);
+	b = json_builder_new();
+	json_builder_begin_object(b);
+	add_str(b, "id", server->id);
+	add_str(b, "backend", server->backend);
+	add_str(b, "name", server->name);
+	add_str(b, "url", server->url);
+	add_str(b, "user", server->user_name);
+	add_str(b, "user_id", server->user_id);
+	add_str(b, "machine_id", server->machine_id);
+	add_bool(b, "verify_tls", server->verify_tls);
+	add_bool(b, "enabled", server->enabled);
+	add_int(b, "last_sync", server->last_sync);
+	add_int(b, "added", server->added);
+	json_builder_end_object(b);
+	return json_builder_get_root(b);
+}
+
+/**
+ * launch_media_entry_to_json:
+ * @entry: a movie, show, season, episode, album or track
+ *
+ * Returns: (transfer full): the entry as a JSON object (times in
+ *   milliseconds, dates in Unix seconds)
+ */
+JsonNode *
+launch_media_entry_to_json(
+	const LaunchMediaEntry *entry
+){
+	g_autoptr(JsonBuilder) b = NULL;
+	g_autofree gchar *label = NULL;
+
+	g_return_val_if_fail(entry != NULL, NULL);
+	label = launch_media_entry_get_label(entry);
+	b = json_builder_new();
+	json_builder_begin_object(b);
+	add_str(b, "server", entry->server_id);
+	add_str(b, "ref", entry->ref);
+	add_str(b, "kind", launch_enum_to_nick(LAUNCH_TYPE_MEDIA_ENTRY_KIND, entry->kind));
+	add_str(b, "title", entry->title);
+	add_str(b, "label", label);
+	add_str(b, "series", entry->series_title);
+	add_str(b, "series_ref", entry->series_ref);
+	add_str(b, "parent_ref", entry->parent_ref);
+	add_int(b, "index", entry->index);
+	add_int(b, "parent_index", entry->parent_index);
+	add_int(b, "year", entry->year);
+	add_int(b, "duration", entry->duration);
+	add_int(b, "position", entry->position);
+	add_bool(b, "played", entry->played);
+	add_int(b, "play_count", entry->play_count);
+	add_int(b, "last_played", entry->last_played);
+	add_int(b, "unplayed", entry->unplayed);
+	add_str(b, "image", entry->image);
+	json_builder_end_object(b);
+	return json_builder_get_root(b);
+}

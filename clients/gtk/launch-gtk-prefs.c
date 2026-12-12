@@ -311,6 +311,8 @@ page_of(
 		return "saves";
 	if (g_str_has_prefix(key, "gowl"))
 		return "desktop";
+	if (g_str_has_prefix(key, "media"))
+		return "media";
 	if (g_str_has_prefix(key, "library") || g_str_has_prefix(key, "providers"))
 		return "library";
 	if (g_str_has_prefix(key, "launch"))
@@ -318,6 +320,20 @@ page_of(
 	if (g_str_has_prefix(key, "plugins"))
 		return "plugins";
 	return "advanced";
+}
+
+/* the Media page's button: the servers dialog, over the window */
+static void
+on_manage_servers(
+	AdwButtonRow *row,
+	gpointer      user_data
+){
+	Prefs *prefs = user_data;
+	LaunchGtkWindow *window = prefs->window;
+
+	(void)row;
+	adw_dialog_close(prefs->dialog);
+	launch_gtk_media_servers_present(window);
 }
 
 void
@@ -331,6 +347,7 @@ launch_gtk_prefs_present(
 		{ "launching", "Launching", "media-playback-start-symbolic" },
 		{ "saves", "Save games", "document-save-symbolic" },
 		{ "desktop", "Desktop", "video-display-symbolic" },
+		{ "media", "Media servers", "video-x-generic-symbolic" },
 		{ "plugins", "Plugins", "application-x-addon-symbolic" },
 		{ "advanced", "Advanced", "preferences-other-symbolic" },
 	};
@@ -383,6 +400,19 @@ launch_gtk_prefs_present(
 		}
 		if (group != NULL)
 			adw_preferences_group_add(group, option_row(prefs, opt));
+	}
+
+	/* the servers themselves live in the library, not the configuration */
+	{
+		GtkWidget *servers = adw_preferences_group_new();
+		GtkWidget *row = adw_button_row_new();
+
+		adw_preferences_group_set_title(ADW_PREFERENCES_GROUP(servers), "Servers");
+		adw_preferences_row_set_title(ADW_PREFERENCES_ROW(row), "Add, sync and remove servers…");
+		adw_button_row_set_end_icon_name(ADW_BUTTON_ROW(row), "go-next-symbolic");
+		g_signal_connect(row, "activated", G_CALLBACK(on_manage_servers), prefs);
+		adw_preferences_group_add(ADW_PREFERENCES_GROUP(servers), row);
+		adw_preferences_page_add(g_hash_table_lookup(page_widgets, "media"), ADW_PREFERENCES_GROUP(servers));
 	}
 	g_hash_table_unref(page_widgets);
 	adw_dialog_present(prefs->dialog, GTK_WIDGET(window));

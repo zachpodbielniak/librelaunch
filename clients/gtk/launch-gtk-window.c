@@ -22,7 +22,9 @@ typedef enum
 	VIEW_COLLECTION,
 	VIEW_TAG,
 	VIEW_QUERY,
-	VIEW_PROVIDER
+	VIEW_PROVIDER,
+	VIEW_CONTINUE,
+	VIEW_SERVER
 } ViewKind;
 
 struct _LaunchGtkWindow
@@ -58,6 +60,9 @@ struct _LaunchGtkWindow
 	GHashTable           *view_ids;      /* ids of a collection or query */
 	GHashTable           *search_ids;    /* ids an LQL search ("| ...") returned */
 	gchar                *search_error;  /* why the LQL search did not run */
+	GHashTable           *continue_order;   /* item id -> position + 1 in continue watching */
+	GHashTable           *continue_entries; /* item id -> LaunchMediaEntry to resume */
+	GCancellable         *media_cancellable;
 	gint                  card_size;
 
 	GtkRevealer          *sessions_revealer;
@@ -140,6 +145,20 @@ filter_item(
 		if (self->view_ids == NULL || !g_hash_table_contains(self->view_ids, launch_item_get_id(item)))
 			return FALSE;
 		break;
+	case VIEW_CONTINUE:
+		if (self->continue_order == NULL || !g_hash_table_contains(self->continue_order, launch_item_get_id(item)))
+			return FALSE;
+		break;
+	case VIEW_SERVER:
+	{
+		/* a server's items: their reference starts with its id */
+		g_autofree gchar *prefix = g_strdup_printf("%s:", self->view_arg);
+
+		if (!launch_media_manager_owns_item(launch_app_get_media(self->app), item) ||
+		    !g_str_has_prefix(launch_item_get_provider_ref(item), prefix))
+			return FALSE;
+		break;
+	}
 	case VIEW_LIBRARY:
 	default:
 		break;
@@ -185,6 +204,15 @@ sort_items(
 	{
 		guint px = GPOINTER_TO_UINT(g_hash_table_lookup(self->search_ids, launch_item_get_id(x)));
 		guint py = GPOINTER_TO_UINT(g_hash_table_lookup(self->search_ids, launch_item_get_id(y)));
+
+		if (px != py)
+			return px < py ? -1 : 1;
+	}
+	/* continue watching keeps the servers' order: most recent first */
+	if (self->view == VIEW_CONTINUE && self->continue_order != NULL)
+	{
+		guint px = GPOINTER_TO_UINT(g_hash_table_lookup(self->continue_order, launch_item_get_id(x)));
+		guint py = GPOINTER_TO_UINT(g_hash_table_lookup(self->continue_order, launch_item_get_id(y)));
 
 		if (px != py)
 			return px < py ? -1 : 1;
@@ -538,6 +566,20 @@ launch_gtk_window_open_minibuffer(
 		g_ptr_array_add(candidates, launch_candidate_new("view:favorites", "Favorites", "view"));
 		g_ptr_array_add(candidates, launch_candidate_new("view:recent", "Recently played", "view"));
 		g_ptr_array_add(candidates, launch_candidate_new("view:running", "Running", "view"));
+		{
+			g_autoptr(GPtrArray) servers = launch_media_manager_list_servers(launch_app_get_media(self->app), NULL);
+			guint s_index;
+
+			if (servers->len > 0)
+				g_ptr_array_add(candidates, launch_candidate_new("view:continue", "Continue watching", "media"));
+			for (s_index = 0; s_index < servers->len; s_index++)
+			{
+				LaunchMediaServer *server = g_ptr_array_index(servers, s_index);
+				g_autofree gchar *id = g_strdup_printf("server:%s", server->id);
+
+				g_ptr_array_add(candidates, launch_candidate_new(id, server->name, server->backend));
+			}
+		}
 		for (i = 0; i < g_list_model_get_n_items(collections); i++)
 		{
 			g_autoptr(LaunchCollection) c = g_list_model_get_item(collections, i);
@@ -607,6 +649,30 @@ launch_gtk_window_open_minibuffer(
 		echo(self, "Nothing selected");
 }
 
+static void load_continue(LaunchGtkWindow *self);
+
+/**
+ * launch_gtk_window_read_minibuffer:
+ * @self: the window
+ * @purpose: what the answer is for (see on_minibuffer_accepted())
+ * @prompt: the prompt
+ * @candidates: (transfer full): #LaunchCandidate choices
+ *
+ * Opens the minibuffer on choices built elsewhere (an item's episodes).
+ */
+void
+launch_gtk_window_read_minibuffer(
+	LaunchGtkWindow *self,
+	const gchar     *purpose,
+	const gchar     *prompt,
+	GPtrArray       *candidates
+){
+	g_return_if_fail(LAUNCH_IS_GTK_WINDOW(self));
+	launch_keymap_reset(self->keymap);
+	hide_whichkey(self);
+	launch_minibuffer_read(self->minibuffer, purpose, prompt, candidates, TRUE);
+}
+
 /* switches the main view */
 static void
 set_view(
@@ -640,6 +706,8 @@ set_view(
 		if (error != NULL)
 			launch_gtk_window_toast(self, error->message);
 	}
+	if (view == VIEW_CONTINUE)
+		load_continue(self);
 	adw_navigation_view_pop_to_tag(self->nav, "library");
 	refilter(self);
 	if (n_visible(self) > 0)
@@ -697,6 +765,17 @@ on_minibuffer_accepted(
 			set_view(self, VIEW_RECENT, NULL, "Recently played");
 		else if (g_strcmp0(value, "view:running") == 0)
 			set_view(self, VIEW_RUNNING, NULL, "Running");
+		else if (g_strcmp0(value, "view:continue") == 0)
+			set_view(self, VIEW_CONTINUE, NULL, "Continue watching");
+		else if (g_strcmp0(value, "action:media-servers") == 0)
+			launch_gtk_media_servers_present(self);
+		else if (g_str_has_prefix(value, "server:"))
+		{
+			g_autoptr(LaunchMediaServer) server = launch_media_manager_get_server(launch_app_get_media(self->app),
+			                                                                      value + 7);
+
+			set_view(self, VIEW_SERVER, value + 7, server != NULL ? server->name : "Media server");
+		}
 		else if (g_str_has_prefix(value, "tag:"))
 		{
 			g_autofree gchar *title = g_strdup_printf("#%s", value + 4);
@@ -729,6 +808,11 @@ on_minibuffer_accepted(
 	else if (g_strcmp0(purpose, "launch-with-profile") == 0 && item != NULL)
 	{
 		if (launch_service_launch(self->service, item, value, &error) == NULL)
+			launch_gtk_window_toast(self, error->message);
+	}
+	else if (g_strcmp0(purpose, "play-episode") == 0 && item != NULL)
+	{
+		if (!launch_gtk_media_play(self, item, value, -1, &error))
 			launch_gtk_window_toast(self, error->message);
 	}
 	else if (g_strcmp0(purpose, "add-note") == 0 && item != NULL && *value != '\0')
@@ -859,6 +943,14 @@ COMMAND(cmd_launch_item)
 		g_set_error(error, LAUNCH_ERROR, LAUNCH_ERROR_INVALID, "nothing selected");
 		return FALSE;
 	}
+	/* continue watching plays the entry shown (the next episode) */
+	if (self->view == VIEW_CONTINUE && self->continue_entries != NULL &&
+	    g_hash_table_contains(self->continue_entries, launch_item_get_id(item)))
+	{
+		LaunchMediaEntry *next = g_hash_table_lookup(self->continue_entries, launch_item_get_id(item));
+
+		return launch_gtk_media_play(self, item, next->kind == LAUNCH_MEDIA_ENTRY_MOVIE ? NULL : next->ref, -1, error);
+	}
 	session = launch_service_launch(self->service, item, NULL, error);
 	if (session == NULL)
 		return FALSE;
@@ -960,6 +1052,75 @@ VIEW_COMMAND(cmd_show_library, VIEW_LIBRARY, "Library")
 VIEW_COMMAND(cmd_show_favorites, VIEW_FAVORITES, "Favorites")
 VIEW_COMMAND(cmd_show_recent, VIEW_RECENT, "Recently played")
 VIEW_COMMAND(cmd_show_running, VIEW_RUNNING, "Running")
+VIEW_COMMAND(cmd_show_continue, VIEW_CONTINUE, "Continue watching")
+
+COMMAND(cmd_media_servers)
+{
+	(void)argument; (void)error;
+	launch_gtk_media_servers_present(WINDOW(user_data));
+	return TRUE;
+}
+
+static void
+on_media_synced(
+	GObject      *source,
+	GAsyncResult *result,
+	gpointer      user_data
+){
+	g_autoptr(LaunchGtkWindow) self = user_data;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *text = NULL;
+	guint added;
+	guint updated;
+	guint removed;
+
+	if (!launch_media_manager_sync_finish(LAUNCH_MEDIA_MANAGER(source), result, &added, &updated, &removed, &error))
+		text = g_strdup_printf("Media sync: %s", error->message);
+	else
+		text = g_strdup_printf("Media synced: %u new, %u changed, %u removed", added, updated, removed);
+	launch_gtk_window_toast(self, text);
+}
+
+COMMAND(cmd_sync_media)
+{
+	LaunchGtkWindow *self = WINDOW(user_data);
+
+	(void)argument; (void)error;
+	launch_gtk_window_toast(self, "Syncing media servers…");
+	launch_media_manager_sync_async(launch_app_get_media(self->app), NULL, FALSE, NULL, on_media_synced,
+	                                g_object_ref(self));
+	return TRUE;
+}
+
+COMMAND(cmd_toggle_watched)
+{
+	LaunchGtkWindow *self = WINDOW(user_data);
+	LaunchItem *item = launch_gtk_window_get_selected(self);
+
+	(void)argument;
+	if (item == NULL || !launch_media_manager_owns_item(launch_app_get_media(self->app), item))
+	{
+		g_set_error(error, LAUNCH_ERROR, LAUNCH_ERROR_INVALID, "not on a media server");
+		return FALSE;
+	}
+	launch_gtk_media_toggle_watched(self, item);
+	return TRUE;
+}
+
+COMMAND(cmd_play_episode)
+{
+	LaunchGtkWindow *self = WINDOW(user_data);
+	LaunchItem *item = launch_gtk_window_get_selected(self);
+
+	(void)argument;
+	if (item == NULL || !launch_media_manager_owns_item(launch_app_get_media(self->app), item))
+	{
+		g_set_error(error, LAUNCH_ERROR, LAUNCH_ERROR_INVALID, "not a show or album on a media server");
+		return FALSE;
+	}
+	launch_gtk_media_choose_episode(self, item);
+	return TRUE;
+}
 
 COMMAND(cmd_toggle_view)
 {
@@ -1130,6 +1291,8 @@ button_glyph(
 		return "LB";
 	if (g_strcmp0(button, "r1") == 0)
 		return "RB";
+	if (g_strcmp0(button, "thumbl") == 0)
+		return "L3";
 	return button;
 }
 
@@ -1138,7 +1301,7 @@ static void
 refresh_legend(
 	LaunchGtkWindow *self
 ){
-	static const gchar * const shown[] = { "south", "east", "north", "west", "l1", "r1", "start", NULL };
+	static const gchar * const shown[] = { "south", "east", "north", "west", "l1", "r1", "start", "thumbl", NULL };
 	GtkWidget *child;
 	guint i;
 
@@ -1154,6 +1317,14 @@ refresh_legend(
 
 		if (command == NULL)
 			continue;
+		/* "continue watching" only means something with media servers */
+		if (g_strcmp0(command, "show-continue") == 0)
+		{
+			g_autoptr(GPtrArray) servers = launch_media_manager_list_servers(launch_app_get_media(self->app), NULL);
+
+			if (servers->len == 0)
+				continue;
+		}
 		description = launch_commands_get_description(self->commands, command);
 		chip = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
 		gtk_widget_add_css_class(chip, "launch-legend-chip");
@@ -1411,6 +1582,11 @@ register_commands(
 		{ "show-favorites", "Show favourites", cmd_show_favorites },
 		{ "show-recent", "Show recently played", cmd_show_recent },
 		{ "show-running", "Show running items", cmd_show_running },
+		{ "show-continue", "Show what to continue watching (media servers)", cmd_show_continue },
+		{ "play-episode", "Play an episode or track of the selected show or album", cmd_play_episode },
+		{ "toggle-watched", "Mark the selected media item watched or unwatched", cmd_toggle_watched },
+		{ "media-servers", "Add, sync and remove media servers (Jellyfin, Plex)", cmd_media_servers },
+		{ "sync-media", "Sync the media servers now", cmd_sync_media },
 		{ "toggle-favorite", "Mark or unmark the selected item as a favourite", cmd_toggle_favorite },
 		{ "toggle-hidden", "Hide or show the selected item", cmd_toggle_hidden },
 		{ "tag-item", "Add or remove a tag", cmd_tag_item },
@@ -1633,13 +1809,28 @@ card_setup(
 	gtk_list_item_set_child(list_item, card);
 }
 
-/* "game · 12h 30m" / "app · never played" */
+/* "game · 12h 30m" / "app · never played"; in continue watching what
+ * plays ("S01E02 · The Long Haul", "1:00:00 left") */
 static gchar *
 item_subtitle(
-	LaunchItem *item
+	LaunchGtkWindow *self,
+	LaunchItem      *item
 ){
 	gint64 playtime;
 	const gchar *kind;
+	LaunchMediaEntry *next;
+
+	next = self->view == VIEW_CONTINUE && self->continue_entries != NULL
+	       ? g_hash_table_lookup(self->continue_entries, launch_item_get_id(item)) : NULL;
+	if (next != NULL && next->kind == LAUNCH_MEDIA_ENTRY_EPISODE)
+		return g_strdup_printf("S%02dE%02d · %s", next->parent_index, next->index, next->title);
+	if (next != NULL && next->duration > next->position && next->position > 0)
+	{
+		gint64 left = (next->duration - next->position) / 60000;
+
+		return left >= 60 ? g_strdup_printf("%" G_GINT64_FORMAT "h %02" G_GINT64_FORMAT "m left", left / 60, left % 60)
+		                  : g_strdup_printf("%" G_GINT64_FORMAT " min left", MAX(left, 1));
+	}
 
 	kind = launch_enum_to_nick(LAUNCH_TYPE_ITEM_KIND, launch_item_get_kind(item));
 	playtime = launch_item_get_playtime(item);
@@ -1674,7 +1865,7 @@ card_bind(
 	/* generated covers already paint the title: only real art needs the label */
 	gtk_widget_set_visible(g_object_get_data(G_OBJECT(card), "title"),
 	                       launch_gtk_cover_has_artwork(g_object_get_data(G_OBJECT(card), "cover")));
-	subtitle = item_subtitle(item);
+	subtitle = item_subtitle(self, item);
 	gtk_label_set_text(g_object_get_data(G_OBJECT(card), "subtitle"), subtitle);
 	gtk_widget_set_visible(g_object_get_data(G_OBJECT(card), "favorite"), launch_item_get_favorite(item));
 	gtk_widget_set_visible(g_object_get_data(G_OBJECT(card), "running"), item_is_running(self, item));
@@ -1737,12 +1928,11 @@ row_bind(
 	g_autofree gchar *tags = NULL;
 
 	(void)factory;
-	(void)user_data;
 	row = gtk_list_item_get_child(list_item);
 	item = gtk_list_item_get_item(list_item);
 	launch_gtk_cover_set_item(g_object_get_data(G_OBJECT(row), "cover"), item);
 	gtk_label_set_text(g_object_get_data(G_OBJECT(row), "title"), launch_item_get_title(item));
-	subtitle = item_subtitle(item);
+	subtitle = item_subtitle(LAUNCH_GTK_WINDOW(user_data), item);
 	gtk_label_set_text(g_object_get_data(G_OBJECT(row), "subtitle"), subtitle);
 	tags = g_strjoinv("  #", (gchar **)launch_item_get_tags(item));
 	if (*tags != '\0')
@@ -1790,6 +1980,91 @@ on_selection_changed(
 
 		launch_gtk_style_set_accent(accent);
 	}
+}
+
+/* -- continue watching ------------------------------------------------------------------------- */
+
+static void
+on_continue_loaded(
+	GObject      *source,
+	GAsyncResult *result,
+	gpointer      user_data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GPtrArray) entries = NULL;
+	LaunchGtkWindow *self;
+	guint i;
+
+	entries = launch_media_manager_list_continue_finish(LAUNCH_MEDIA_MANAGER(source), result, &error);
+	if (g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
+		return;
+	self = user_data;
+	if (entries == NULL)
+	{
+		launch_gtk_window_toast(self, error->message);
+		return;
+	}
+	/* one card per item: a show's newest entry stands for it */
+	g_clear_pointer(&self->continue_order, g_hash_table_unref);
+	g_clear_pointer(&self->continue_entries, g_hash_table_unref);
+	self->continue_order = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	self->continue_entries = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
+	                                               (GDestroyNotify)launch_media_entry_free);
+	for (i = 0; i < entries->len; i++)
+	{
+		LaunchMediaEntry *entry = g_ptr_array_index(entries, i);
+		LaunchItem *item = launch_media_manager_get_entry_item(launch_app_get_media(self->app), entry);
+
+		if (item == NULL || g_hash_table_contains(self->continue_order, launch_item_get_id(item)))
+			continue;
+		g_hash_table_insert(self->continue_order, g_strdup(launch_item_get_id(item)),
+		                    GUINT_TO_POINTER(g_hash_table_size(self->continue_order) + 1));
+		g_hash_table_insert(self->continue_entries, g_strdup(launch_item_get_id(item)), launch_media_entry_copy(entry));
+	}
+	if (self->view == VIEW_CONTINUE)
+	{
+		refilter(self);
+		if (n_visible(self) > 0)
+			select_position(self, 0);
+	}
+}
+
+/* reads continue watching (the manager caches it for media.continue_minutes) */
+static void
+load_continue(
+	LaunchGtkWindow *self
+){
+	launch_media_manager_list_continue_async(launch_app_get_media(self->app), FALSE, self->media_cancellable,
+	                                         on_continue_loaded, self);
+}
+
+static void
+on_continue_changed(
+	LaunchMediaManager *media,
+	gpointer            user_data
+){
+	LaunchGtkWindow *self = user_data;
+
+	(void)media;
+	if (self->view == VIEW_CONTINUE)
+		load_continue(self);
+}
+
+/**
+ * launch_gtk_window_get_continue_entry:
+ * @self: the window
+ * @item: an item
+ *
+ * Returns: (transfer none) (nullable): what continue watching would play
+ *   for @item, if it was read
+ */
+LaunchMediaEntry *
+launch_gtk_window_get_continue_entry(
+	LaunchGtkWindow *self,
+	LaunchItem      *item
+){
+	g_return_val_if_fail(LAUNCH_IS_GTK_WINDOW(self), NULL);
+	return self->continue_entries != NULL ? g_hash_table_lookup(self->continue_entries, launch_item_get_id(item)) : NULL;
 }
 
 /* -- sidebar ------------------------------------------------------------------------------- */
@@ -1858,6 +2133,8 @@ provider_icon(
 		return "application-x-executable-symbolic";
 	if (g_strcmp0(id, LAUNCH_PROVIDER_SOURCE) == 0)
 		return "text-x-script-symbolic";
+	if (g_strcmp0(id, "jellyfin") == 0 || g_strcmp0(id, "plex") == 0)
+		return "video-x-generic-symbolic";
 	return "application-x-executable-symbolic";
 }
 
@@ -1893,6 +2170,43 @@ refresh_sidebar(
 	gtk_list_box_append(self->sidebar, sidebar_row("document-open-recent-symbolic", "Recently played", NULL,
 	                                               "view:recent"));
 	gtk_list_box_append(self->sidebar, sidebar_row("media-playback-start-symbolic", "Running", NULL, "view:running"));
+
+	/* media servers: continue watching, then each server with its items */
+	{
+		g_autoptr(GPtrArray) servers = launch_media_manager_list_servers(launch_app_get_media(self->app), NULL);
+		guint s_index;
+
+		if (servers->len > 0)
+		{
+			gtk_list_box_append(self->sidebar, sidebar_section("MEDIA"));
+			gtk_list_box_append(self->sidebar, sidebar_row("media-playlist-repeat-symbolic", "Continue watching", NULL,
+			                                               "view:continue"));
+		}
+		for (s_index = 0; s_index < servers->len; s_index++)
+		{
+			LaunchMediaServer *server = g_ptr_array_index(servers, s_index);
+			g_autofree gchar *prefix = g_strdup_printf("%s:", server->id);
+			g_autofree gchar *target = g_strdup_printf("server:%s", server->id);
+			g_autofree gchar *count = NULL;
+			guint n = 0;
+
+			for (i = 0; i < n_items; i++)
+			{
+				g_autoptr(LaunchItem) item = g_list_model_get_item(G_LIST_MODEL(self->library), i);
+
+				if (g_strcmp0(launch_item_get_provider(item), server->backend) == 0 &&
+				    g_str_has_prefix(launch_item_get_provider_ref(item), prefix))
+					n++;
+			}
+			count = g_strdup_printf("%u", n);
+			gtk_list_box_append(self->sidebar, sidebar_row(server->enabled ? "network-server-symbolic"
+			                                                               : "network-offline-symbolic",
+			                                               server->name, count, target));
+		}
+		if (servers->len > 0)
+			gtk_list_box_append(self->sidebar, sidebar_row("emblem-system-symbolic", "Media servers…", NULL,
+			                                               "action:media-servers"));
+	}
 
 	/* collections, then smart collections (saved LQL queries) */
 	collections = launch_library_get_collections(self->library);
@@ -2527,9 +2841,16 @@ launch_gtk_window_dispose(
 	g_clear_object(&self->commands);
 	g_clear_object(&self->keymap);
 	g_clear_object(&self->minibuffer);
+	if (self->app != NULL && launch_app_get_media(self->app) != NULL)
+		g_signal_handlers_disconnect_by_data(launch_app_get_media(self->app), self);
 	g_clear_object(&self->app);
 	g_clear_pointer(&self->view_ids, g_hash_table_unref);
 	g_clear_pointer(&self->search_ids, g_hash_table_unref);
+	if (self->media_cancellable != NULL)
+		g_cancellable_cancel(self->media_cancellable);
+	g_clear_object(&self->media_cancellable);
+	g_clear_pointer(&self->continue_order, g_hash_table_unref);
+	g_clear_pointer(&self->continue_entries, g_hash_table_unref);
 	if (self->gamepad != NULL)
 	{
 		g_signal_handlers_disconnect_by_data(self->gamepad, self);
@@ -2661,6 +2982,9 @@ launch_gtk_window_new(
 	g_signal_connect(self->service, "session-started", G_CALLBACK(on_session_event), self);
 	g_signal_connect(self->service, "session-ended", G_CALLBACK(on_session_event), self);
 	g_signal_connect(self->config, "changed", G_CALLBACK(on_config_changed), self);
+	self->media_cancellable = g_cancellable_new();
+	g_signal_connect_swapped(launch_app_get_media(self->app), "servers-changed", G_CALLBACK(refresh_sidebar), self);
+	g_signal_connect(launch_app_get_media(self->app), "continue-changed", G_CALLBACK(on_continue_changed), self);
 	self->session_timer = g_timeout_add_seconds(1, on_session_tick, self);
 
 	refresh_sidebar(self);

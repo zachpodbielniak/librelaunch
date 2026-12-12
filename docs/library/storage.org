@@ -32,13 +32,17 @@ Enum values are stored as their nicks (=game=, =playing=, =cover=), which are pa
 ** Migration 3: save backups
 =save_backups (id, item_id, path, created_at, size, files, format, reason, fingerprint)=, indexed by item and time; deleting an item removes its rows, never its archive files. The index of the backups =LaunchSaves= writes; see [[file:saves.org][save-game backups]].
 
+** Migration 4: media servers
+=media_servers (id, backend, name, url, user_id, user_name, device_id, machine_id, verify_tls, enabled, last_sync, added_at)=, indexed by backend. One row per Jellyfin or Plex server you added; =id= is eight hex digits and starts the reference of every item the server brought (=1a2b3c4d:ITEM=). Tokens are never stored here: they are in the secret store as =media-ID=. Read and written through =launch_library_{add,update,list,get,remove}_media_server()= (=launch-library.h=); see [[file:media.org][media servers]].
+
 * Export and import
 =launch_library_export()= renders the whole library (items, tags, profiles, notes, links, metadata, collections and manual memberships; not session history or artwork files) as one YAML document with =format: librelaunch-library=. =launch_library_import()= merges such a document by (provider, reference): fields you had edited become user fields again, profiles match by name, notes and links are added when not present, "via" items are remapped to the new ids, collections match by name. It never deletes, and importing the same document twice changes nothing the second time. The CLI's =export= and =import= verbs wrap them.
 
 * Public headers
 | Header | Contents |
 |--------+----------|
-| =launch-item.h= | =LaunchItem=, =LaunchItemKind=, =LaunchItemStatus= |
+| =launch-item.h= | =LaunchItem=, =LaunchItemKind= (=movie=, =show= and =album= for media servers), =LaunchItemStatus= |
+| =launch-media-types.h= | =LaunchMediaServer= (a row of =media_servers=) and the other media records |
 | =launch-profile.h= | =LaunchProfile= |
 | =launch-records.h= | =LaunchNote=, =LaunchLink=, =LaunchArtwork=, =LaunchMetadataEntry= (boxed), =LaunchArtworkKind=, =LaunchCollection= |
 | =launch-library.h= | =LaunchLibrary= |

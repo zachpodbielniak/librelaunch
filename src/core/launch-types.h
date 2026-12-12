@@ -34,6 +34,7 @@ typedef struct _LaunchControlServer    LaunchControlServer;
 typedef struct _LaunchPluginManager    LaunchPluginManager;
 typedef struct _LaunchSaves            LaunchSaves;
 typedef struct _LaunchGowl             LaunchGowl;
+typedef struct _LaunchMediaManager     LaunchMediaManager;
 
 G_END_DECLS
 

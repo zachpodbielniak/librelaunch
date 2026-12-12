@@ -302,29 +302,61 @@ launch_control_forward_launch(
 	gint         *exit_status,
 	GError      **error
 ){
-	g_autoptr(LaunchControlClient) client = NULL;
 	g_autoptr(JsonObject) params = NULL;
+
+	g_return_val_if_fail(item_id != NULL, FALSE);
+	params = json_object_new();
+	json_object_set_string_member(params, "item", item_id);
+	if (profile != NULL)
+		json_object_set_string_member(params, "profile", profile);
+	return launch_control_forward_session(NULL, "launch", params, wait, session, exit_status, error);
+}
+
+/**
+ * launch_control_forward_session:
+ * @path: (nullable): the socket, or %NULL for the default
+ * @method: a method that starts a session and returns it ("launch",
+ *   "media.play")
+ * @params: its parameters
+ * @wait: stay until the session exits
+ * @session: (out) (optional) (transfer full): the session the instance
+ *   started
+ * @exit_status: (out) (optional): its exit status, when waiting
+ * @error: return location for a #GError
+ *
+ * Like launch_control_forward_launch() for any method answering with a
+ * session.  Fails with %LAUNCH_ERROR_NO_INSTANCE when nothing runs.
+ *
+ * Returns: %TRUE when the instance started it (and, waiting, it ended)
+ */
+gboolean
+launch_control_forward_session(
+	const gchar  *path,
+	const gchar  *method,
+	JsonObject   *params,
+	gboolean      wait,
+	JsonObject  **session,
+	gint         *exit_status,
+	GError      **error
+){
+	g_autoptr(LaunchControlClient) client = NULL;
 	g_autoptr(JsonNode) result = NULL;
 	static const gchar * const topics[] = { "session", NULL };
 	gint64 session_id;
 
-	g_return_val_if_fail(item_id != NULL, FALSE);
-	client = launch_control_client_connect(NULL, error);
+	g_return_val_if_fail(method != NULL, FALSE);
+	client = launch_control_client_connect(path, error);
 	if (client == NULL)
 		return FALSE;
 	/* subscribe before launching so a quick exit cannot be missed */
 	if (wait && !launch_control_client_subscribe(client, topics, error))
 		return FALSE;
-	params = json_object_new();
-	json_object_set_string_member(params, "item", item_id);
-	if (profile != NULL)
-		json_object_set_string_member(params, "profile", profile);
-	result = launch_control_client_call(client, "launch", params, error);
+	result = launch_control_client_call(client, method, params, error);
 	if (result == NULL)
 		return FALSE;
 	if (!JSON_NODE_HOLDS_OBJECT(result))
 	{
-		g_set_error_literal(error, LAUNCH_ERROR, LAUNCH_ERROR_CONTROL, "launch answered something other than a session");
+		g_set_error(error, LAUNCH_ERROR, LAUNCH_ERROR_CONTROL, "%s answered something other than a session", method);
 		return FALSE;
 	}
 	session_id = json_object_get_int_member_with_default(json_node_get_object(result), "id", -1);

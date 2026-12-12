@@ -37,13 +37,15 @@ Buttons are named by position, so the same binding fits Xbox, PlayStation and Ni
 | =select= | =toggle-sidebar= | View / Share |
 | =start= | =execute-command= | Menu / Options |
 | =mode= | =toggle-couch-mode= | Guide / PS |
-| =thumbl= | =find-item= | left stick click |
+| =thumbl= | =show-continue= (continue watching; shown in the legend as L3 once a media server is added) | left stick click |
 | =thumbr= | =stop-session= | right stick click |
 | =dpad-up= … =dpad-right= | =item-up= … =item-right= | d-pad, hat, left stick |
 
 The d-pad, the hat switch and the left stick all produce the =dpad-*= buttons. A held direction repeats like a key (after 380 ms, then every 120 ms). The stick counts past =gamepad.deadzone= and releases only when back under half of it, so a stick resting near the edge does not chatter.
 
-While the minibuffer is open (=start= runs =M-x=, =thumbl= finds an item) the d-pad moves through the candidates, =south= accepts and =east= cancels.
+With media servers, L3 opens Continue watching and Ⓐ plays the card's episode or resumes its movie; see [[file:../library/media.org][media servers]]. =find-item= is in =M-x= (=start=), or bind it back with =gamepad.bindings: ["thumbl = find-item"]=.
+
+While the minibuffer is open (=start= runs =M-x=) the d-pad moves through the candidates, =south= accepts and =east= cancels.
 
 * Bindings
 #+begin_src yaml

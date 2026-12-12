@@ -71,6 +71,11 @@ launch_app_get_saves(
 	LaunchApp *self
 );
 
+LaunchMediaManager *
+launch_app_get_media(
+	LaunchApp *self
+);
+
 LaunchGowl *
 launch_app_get_gowl(
 	LaunchApp *self

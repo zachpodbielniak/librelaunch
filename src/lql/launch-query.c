@@ -90,6 +90,11 @@ items_table(
 	GHashTable *compat[G_N_ELEMENTS(compat_columns)];
 	GHashTable *backup_counts;
 	GHashTable *backup_latest;
+	g_autoptr(GHashTable) media_server = NULL;
+	g_autoptr(GHashTable) media_played = NULL;
+	g_autoptr(GHashTable) media_position = NULL;
+	g_autoptr(GHashTable) media_duration = NULL;
+	g_autoptr(GHashTable) years = NULL;
 	LqlTable *table;
 	guint n;
 	guint i;
@@ -122,6 +127,17 @@ items_table(
 	}
 	lql_table_add_column(table, "backups", LQL_VALUE_TYPE_INT);
 	lql_table_add_column(table, "last_backup", LQL_VALUE_TYPE_TIMESTAMP);
+	/* media servers: which one, watched, where it was left, how long */
+	lql_table_add_column(table, "server", LQL_VALUE_TYPE_STRING);
+	lql_table_add_column(table, "watched", LQL_VALUE_TYPE_BOOLEAN);
+	lql_table_add_column(table, "position", LQL_VALUE_TYPE_INT);
+	lql_table_add_column(table, "duration", LQL_VALUE_TYPE_INT);
+	lql_table_add_column(table, "year", LQL_VALUE_TYPE_INT);
+	media_server = launch_library_get_metadata_column(library, "server");
+	media_played = launch_library_get_metadata_column(library, "media_played");
+	media_position = launch_library_get_metadata_column(library, "media_position");
+	media_duration = launch_library_get_metadata_column(library, "media_duration");
+	years = launch_library_get_metadata_column(library, "year");
 	backups = launch_library_list_save_backups(library, NULL);
 	backup_counts = g_hash_table_new(g_str_hash, g_str_equal);
 	backup_latest = g_hash_table_new(g_str_hash, g_str_equal);
@@ -176,12 +192,88 @@ items_table(
 			                lql_value_new_int(GPOINTER_TO_UINT(g_hash_table_lookup(backup_counts, launch_item_get_id(item)))));
 			lql_record_take(row, "last_backup", latest != NULL ? timestamp_or_null(latest->created) : lql_value_new_null());
 		}
+		{
+			const gchar *id = launch_item_get_id(item);
+			const gchar *server = g_hash_table_lookup(media_server, id);
+			const gchar *played = g_hash_table_lookup(media_played, id);
+			const gchar *position = g_hash_table_lookup(media_position, id);
+			const gchar *duration = g_hash_table_lookup(media_duration, id);
+			const gchar *year = g_hash_table_lookup(years, id);
+
+			/* positions are stored in milliseconds; columns are seconds */
+			lql_record_take(row, "server", server != NULL ? lql_value_new_string(server) : lql_value_new_null());
+			lql_record_take(row, "watched", played != NULL ? lql_value_new_boolean(g_strcmp0(played, "true") == 0)
+			                                               : lql_value_new_null());
+			lql_record_take(row, "position", position != NULL
+			                                 ? lql_value_new_int(g_ascii_strtoll(position, NULL, 10) / 1000)
+			                                 : lql_value_new_null());
+			lql_record_take(row, "duration", duration != NULL
+			                                 ? lql_value_new_int(g_ascii_strtoll(duration, NULL, 10) / 1000)
+			                                 : lql_value_new_null());
+			lql_record_take(row, "year", year != NULL && g_ascii_strtoll(year, NULL, 10) > 0
+			                             ? lql_value_new_int(g_ascii_strtoll(year, NULL, 10)) : lql_value_new_null());
+		}
 		lql_table_take_row(table, row);
 	}
 	for (c = 0; c < G_N_ELEMENTS(compat_columns); c++)
 		g_hash_table_unref(compat[c]);
 	g_hash_table_unref(backup_counts);
 	g_hash_table_unref(backup_latest);
+	return table;
+}
+
+/* one row per media server (never its token) */
+static LqlTable *
+media_servers_table(
+	LaunchLibrary *library
+){
+	g_autoptr(GPtrArray) servers = launch_library_list_media_servers(library, NULL);
+	g_autoptr(GHashTable) counts = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	LqlTable *table = lql_table_new();
+	guint n;
+	guint i;
+
+	lql_table_add_column(table, "id", LQL_VALUE_TYPE_STRING);
+	lql_table_add_column(table, "backend", LQL_VALUE_TYPE_STRING);
+	lql_table_add_column(table, "name", LQL_VALUE_TYPE_STRING);
+	lql_table_add_column(table, "url", LQL_VALUE_TYPE_STRING);
+	lql_table_add_column(table, "user", LQL_VALUE_TYPE_STRING);
+	lql_table_add_column(table, "enabled", LQL_VALUE_TYPE_BOOLEAN);
+	lql_table_add_column(table, "verify_tls", LQL_VALUE_TYPE_BOOLEAN);
+	lql_table_add_column(table, "last_sync", LQL_VALUE_TYPE_TIMESTAMP);
+	lql_table_add_column(table, "items", LQL_VALUE_TYPE_INT);
+
+	/* items per server, by the server id that starts their reference */
+	n = g_list_model_get_n_items(G_LIST_MODEL(library));
+	for (i = 0; i < n; i++)
+	{
+		g_autoptr(LaunchItem) item = g_list_model_get_item(G_LIST_MODEL(library), i);
+		g_autofree gchar *server_id = NULL;
+
+		guint count;
+
+		if (!launch_media_parse_ref(launch_item_get_provider_ref(item), &server_id, NULL))
+			continue;
+		count = GPOINTER_TO_UINT(g_hash_table_lookup(counts, server_id)) + 1;
+		g_hash_table_replace(counts, g_steal_pointer(&server_id), GUINT_TO_POINTER(count));
+	}
+	for (i = 0; i < servers->len; i++)
+	{
+		LaunchMediaServer *server = g_ptr_array_index(servers, i);
+		LqlRecord *row = lql_record_new();
+
+		lql_record_take(row, "id", lql_value_new_string(server->id));
+		lql_record_take(row, "backend", lql_value_new_string(server->backend));
+		lql_record_take(row, "name", lql_value_new_string(server->name));
+		lql_record_take(row, "url", lql_value_new_string(server->url));
+		lql_record_take(row, "user", server->user_name != NULL && *server->user_name != '\0'
+		                             ? lql_value_new_string(server->user_name) : lql_value_new_null());
+		lql_record_take(row, "enabled", lql_value_new_boolean(server->enabled));
+		lql_record_take(row, "verify_tls", lql_value_new_boolean(server->verify_tls));
+		lql_record_take(row, "last_sync", timestamp_or_null(server->last_sync));
+		lql_record_take(row, "items", lql_value_new_int(GPOINTER_TO_UINT(g_hash_table_lookup(counts, server->id))));
+		lql_table_take_row(table, row);
+	}
 	return table;
 }
 
@@ -356,13 +448,14 @@ register_table(
  * launch_query_list_sources:
  *
  * Returns: (transfer full) (array zero-terminated=1): the source commands
- *   queries can start with: "items", "sessions", "tags", "collections", "backups"
+ *   queries can start with: "items", "sessions", "tags", "collections", "backups",
+ *   "media_servers"
  */
 gchar **
 launch_query_list_sources(
 	void
 ){
-	const gchar *names[] = { "items", "sessions", "tags", "collections", "backups", NULL };
+	const gchar *names[] = { "items", "sessions", "tags", "collections", "backups", "media_servers", NULL };
 
 	return g_strdupv((gchar **)names);
 }
@@ -374,7 +467,7 @@ launch_query_list_sources(
  * @error: return location for a #GError
  *
  * Runs @text against snapshots of the library.  The sources are `items`,
- * `sessions`, `tags`, `collections` and `backups` (see
+ * `sessions`, `tags`, `collections`, `backups` and `media_servers` (see
  * docs/library/lql.org for their columns); everything else is standard LQL.
  *
  * Returns: (transfer full) (nullable): the result
@@ -402,7 +495,8 @@ launch_query_run(
 	    !register_table(env, "sessions", sessions_table(library), &local) ||
 	    !register_table(env, "tags", tags_table(library), &local) ||
 	    !register_table(env, "collections", collections_table(library), &local) ||
-	    !register_table(env, "backups", backups_table(library), &local))
+	    !register_table(env, "backups", backups_table(library), &local) ||
+	    !register_table(env, "media_servers", media_servers_table(library), &local))
 	{
 		g_set_error(error, LAUNCH_ERROR, LAUNCH_ERROR_FAILED, "cannot set up the query sources: %s", local->message);
 		return NULL;

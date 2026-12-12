@@ -26,6 +26,13 @@ LIB_SOURCES = \
 	src/saves/launch-save-archive.c \
 	src/saves/launch-saves.c \
 	src/gowl/launch-gowl.c \
+	src/media/launch-media-types.c \
+	src/media/launch-media-backend.c \
+	src/media/launch-media-http.c \
+	src/media/launch-media-jellyfin.c \
+	src/media/launch-media-plex.c \
+	src/media/launch-media-player.c \
+	src/media/launch-media-manager.c \
 	src/config/launch-config-schema.c \
 	src/config/launch-config.c \
 	src/config/launch-config-c.c \
@@ -37,6 +44,7 @@ LIB_SOURCES = \
 	src/store/launch-library.c \
 	src/store/launch-library-records.c \
 	src/store/launch-library-saves.c \
+	src/store/launch-library-media.c \
 	src/store/launch-library-transfer.c \
 	src/launch/launch-command.c \
 	src/launch/launch-session.c \
@@ -54,6 +62,7 @@ LIB_SOURCES = \
 	src/provider/launch-provider-heroic.c \
 	src/provider/launch-provider-itch.c \
 	src/provider/launch-provider-bottles.c \
+	src/provider/launch-provider-media.c \
 	src/launch/launch-process.c \
 	src/launch/launch-runner.c \
 	src/core/launch-service.c \
@@ -98,6 +107,9 @@ PUBLIC_HEADERS = \
 	src/core/launch-enums.h \
 	src/gowl/launch-gowl.h \
 	src/saves/launch-saves.h \
+	src/media/launch-media-types.h \
+	src/media/launch-media-backend.h \
+	src/media/launch-media-manager.h \
 	src/input/launch-gamepad.h \
 	src/core/launch-desktop-entry.h \
 	src/core/launch-log.h \
@@ -391,6 +403,19 @@ $(OUTDIR)/tests/test-cli: $(BIN_TARGET)
 $(OUTDIR)/tests/test-tui: $(BIN_TARGET)
 $(OUTDIR)/tests/test-ctl: $(BIN_TARGET) $(CTL_TARGET)
 $(OUTDIR)/tests/test-control: $(BIN_TARGET)
+$(OUTDIR)/tests/test-media: $(OUTDIR)/tests/fake-mpv
+$(OUTDIR)/tests/test-media-clients: $(BIN_TARGET)
+
+# The test media servers around a command, for the screenshot demo.
+$(OUTDIR)/tests/fake-media-server: tests/helpers/fake-media-server.c tests/media-fakes.h tests/launch-test-util.h \
+		$(LIB_SHARED) $(BUILD_FLAGS_STAMP) $(GENERATED_HEADERS) | $(OBJ_DIRS_STAMP)
+	$(CC) $(CLIENT_ALL_CFLAGS) -Itests $< -o $@ -Wl,-rpath,'$$ORIGIN/..' -Wl,-rpath-link,$(OUTDIR) -L$(OUTDIR) \
+		-l:$(LIB_SONAME) $(LIB_PKG_LIBS) $(LDFLAGS_SAN)
+
+# A stand-in for mpv speaking its JSON IPC (tests/helpers/fake-mpv.c).
+$(OUTDIR)/tests/fake-mpv: tests/helpers/fake-mpv.c $(BUILD_FLAGS_STAMP) | $(OBJ_DIRS_STAMP)
+	$(CC) $(CFLAGS_BASE) $(CFLAGS_OPT) $(CFLAGS_SAN) $(LIB_PKG_CFLAGS) $< -o $@ \
+		$(shell pkg-config --libs gio-2.0 gio-unix-2.0) $(LDFLAGS_SAN)
 
 # -- checks -----------------------------------------------------------------
 .PHONY: layering-check  ## Fail if clients/ reaches past <librelaunch.h> or src/ uses a toolkit
@@ -463,8 +488,37 @@ define shoot
 		$(abspath $(BIN_TARGET)) --no-c-config --config $(SHOT_HOME)/shot.yaml $(4) --frontend gtk
 endef
 
+# The media pages: the demo library plus the test suite's fake servers
+# (tests/helpers/fake-media-server, loopback only, invented titles), in a
+# home inside the demo home (demo-library starts it afresh).
+MEDIA_SHOT_PORT ?= 47826
+SHOT_MEDIA_HOME  = $(SHOT_HOME)/media
+# (no session bus and a private runtime dir: the demo tokens go to a 0600
+# file in the scratch home, never to your keyring)
+SHOT_MEDIA_ENV   = env -u DBUS_SESSION_BUS_ADDRESS HOME=$(SHOT_MEDIA_HOME) XDG_CONFIG_HOME=$(SHOT_MEDIA_HOME)/.config \
+                   XDG_DATA_HOME=$(SHOT_MEDIA_HOME)/.local/share XDG_CACHE_HOME=$(SHOT_MEDIA_HOME)/.cache \
+                   XDG_STATE_HOME=$(SHOT_MEDIA_HOME)/.local/state XDG_RUNTIME_DIR=$(SHOT_MEDIA_HOME)/run \
+                   LAUNCH_CONFIG= LAUNCH_C_CONFIG= GOWL_SOCKET=$(SHOT_HOME)/no-gowl.sock \
+                   FAKE_MEDIA_PORT=$(MEDIA_SHOT_PORT) FAKE_MEDIA_NO_IMAGES=1 GIO_USE_PROXY_RESOLVER=dummy
+FAKE_MEDIA       = $(abspath $(OUTDIR)/tests/fake-media-server)
+
+.PHONY: demo-media  ## Add the fake media servers to a copy of the demo library (used by screenshots)
+demo-media: demo-library $(OUTDIR)/tests/fake-media-server
+	@mkdir -p $(SHOT_MEDIA_HOME)/.local/share $(SHOT_MEDIA_HOME)/.config $(SHOT_MEDIA_HOME)/run
+	@chmod 700 $(SHOT_MEDIA_HOME)/run
+	cp -a $(SHOT_HOME)/.local/share/librelaunch $(SHOT_MEDIA_HOME)/.local/share/
+	$(SHOT_MEDIA_ENV) $(FAKE_MEDIA) tools/launch-demo-media.sh $(abspath $(BIN_TARGET)) $(SHOT_MEDIA_HOME)
+
+# shoot_media NAME PAGE: a page of the media demo, with the fakes running
+define shoot_media
+	cp $(SHOT_HOME)/themes/catppuccin-mocha.yaml $(SHOT_MEDIA_HOME)/shot.yaml
+	$(SHOT_MEDIA_ENV) $(FAKE_MEDIA) $(XVFB_RUN) -a --size $(SHOT_SIZE) env LAUNCH_SCREENSHOT=$(abspath $(SHOT_DIR))/$(1).png \
+		LAUNCH_SCREENSHOT_PAGE=$(2) LAUNCH_SCREENSHOT_SIZE=$(SHOT_SIZE) \
+		$(abspath $(BIN_TARGET)) --no-c-config --config $(SHOT_MEDIA_HOME)/shot.yaml --frontend gtk
+endef
+
 .PHONY: screenshots  ## Render docs/images/*.png from a demo library on a headless display (xvfb-run)
-screenshots: demo-library
+screenshots: demo-library demo-media
 	@mkdir -p $(SHOT_DIR)
 	$(call shoot,grid,grid,catppuccin-mocha)
 	$(call shoot,detail,detail,catppuccin-mocha)
@@ -476,6 +530,9 @@ screenshots: demo-library
 	$(call shoot,lql,lql,catppuccin-mocha)
 	$(call shoot,couch,couch,catppuccin-mocha)
 	$(call shoot,saves,saves,catppuccin-mocha)
+	$(call shoot_media,media,media)
+	$(call shoot_media,media-servers,media-servers)
+	$(call shoot_media,continue,continue)
 	$(call shoot,theme-nord,grid,nord)
 	$(call shoot,theme-gruvbox,grid,gruvbox-dark)
 	$(call shoot,theme-latte,grid,catppuccin-latte)
@@ -485,10 +542,10 @@ screenshots: demo-library
 		--config $(SHOT_HOME)/themes/catppuccin-mocha.yaml --picker
 
 .PHONY: gui-smoke  ## Render the main pages headless (xvfb-run) and check the PNGs are real images
-gui-smoke: demo-library
+gui-smoke: demo-library demo-media
 	@mkdir -p $(OUTDIR)/gui-smoke
 	@$(MAKE) --no-print-directory SHOT_DIR=$(OUTDIR)/gui-smoke screenshots-only
-	@for f in grid detail list whichkey minibuffer prefs profile-editor lql couch saves; do \
+	@for f in grid detail list whichkey minibuffer prefs profile-editor lql couch saves media media-servers continue; do \
 		p="$(OUTDIR)/gui-smoke/$$f.png"; \
 		test -s "$$p" || { echo "gui-smoke: $$p was not written" >&2; exit 1; }; \
 		head -c 8 "$$p" | od -An -tx1 | grep -q '89 50 4e 47' || { echo "gui-smoke: $$p is not a PNG" >&2; exit 1; }; \
@@ -507,6 +564,9 @@ screenshots-only:
 	$(call shoot,lql,lql,catppuccin-mocha)
 	$(call shoot,couch,couch,catppuccin-mocha)
 	$(call shoot,saves,saves,catppuccin-mocha)
+	$(call shoot_media,media,media)
+	$(call shoot_media,media-servers,media-servers)
+	$(call shoot_media,continue,continue)
 
 .PHONY: version  ## Print the version from config.mk
 version:

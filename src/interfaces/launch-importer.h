@@ -26,9 +26,14 @@ G_BEGIN_DECLS
  * @description: (nullable): a description
  * @cover: (nullable): a local cover image the provider already has
  * @hero: (nullable): a local hero image the provider already has
+ * @logo: (nullable): a local logo image the provider already has
+ * @fields: (nullable) (element-type utf8 utf8): metadata fields the
+ *   provider knows ("year", "genres", "media_position"), stored with the
+ *   provider as their source (a value you set yourself is never replaced);
+ *   create it with launch_scan_result_set_field()
  *
  * One item found by a scan.  Plain data: an importer fills it on a worker
- * thread and the library merges it on the main context.
+ * thread and the library merges it on the main context.  Append-only.
  */
 typedef struct
 {
@@ -39,6 +44,8 @@ typedef struct
 	gchar          *description;
 	gchar          *cover;
 	gchar          *hero;
+	gchar          *logo;
+	GHashTable     *fields;
 } LaunchScanResult;
 
 #define LAUNCH_TYPE_SCAN_RESULT (launch_scan_result_get_type ())
@@ -57,6 +64,13 @@ launch_scan_result_new(
 LaunchScanResult *
 launch_scan_result_copy(
 	const LaunchScanResult *result
+);
+
+void
+launch_scan_result_set_field(
+	LaunchScanResult *result,
+	const gchar      *key,
+	const gchar      *value
 );
 
 void

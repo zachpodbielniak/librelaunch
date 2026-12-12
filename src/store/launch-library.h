@@ -17,6 +17,7 @@
 #include "model/launch-profile.h"
 #include "model/launch-records.h"
 #include "interfaces/launch-importer.h"
+#include "media/launch-media-types.h"
 
 G_BEGIN_DECLS
 
@@ -437,6 +438,41 @@ gboolean
 launch_library_remove_save_backup(
 	LaunchLibrary  *self,
 	gint64          id,
+	GError        **error
+);
+
+/* -- media servers -- */
+
+gboolean
+launch_library_add_media_server(
+	LaunchLibrary      *self,
+	LaunchMediaServer  *server,
+	GError            **error
+);
+
+gboolean
+launch_library_update_media_server(
+	LaunchLibrary            *self,
+	const LaunchMediaServer  *server,
+	GError                  **error
+);
+
+GPtrArray *
+launch_library_list_media_servers(
+	LaunchLibrary *self,
+	const gchar   *backend
+);
+
+LaunchMediaServer *
+launch_library_get_media_server(
+	LaunchLibrary *self,
+	const gchar   *id
+);
+
+gboolean
+launch_library_remove_media_server(
+	LaunchLibrary  *self,
+	const gchar    *id,
 	GError        **error
 );
 

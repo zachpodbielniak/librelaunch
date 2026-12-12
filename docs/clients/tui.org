@@ -43,6 +43,21 @@ Launches go to a running instance (the GTK window or =librelaunch --daemon=) whe
 
 =open-item= (=o=, =RET= in emacs =C-c o=) turns the detail into the whole page: every profile with its command, notes, and the recent sessions with their exit statuses. =describe-bindings= (=?=, =SPC h b=) lists every command with its keys. =ESC=, =C-g= or =go-back= return.
 
+* Media servers
+Items from Jellyfin and Plex servers ([[file:../library/media.org][media servers]]) show their server and state in the detail ("Living room · 1:00 / 2:00:00 · in progress"). A show's or album's expanded page (=o=) lists its seasons and episodes, or its tracks:
+- =✓= watched;
+- =◐= in progress, with the position.
+
+They are read from the server in the background.
+
+| Command | Key (doom, vim / emacs) | Does |
+|---------+-------------------------+------|
+| =show-continue= | =g w= / =C-c v= | the Continue watching view: what to resume, newest first; the detail says what =RET= plays ("next: Lantern Run · S01E02 · The Long Haul at 0:30") |
+| =play-episode= | =E= / =C-c e= | choose an episode or track of the selection in the minibuffer and play it |
+| =toggle-watched= | =W= / =C-c w= | mark the selection watched, or unwatched |
+
+Playing goes to the running instance when there is one, which follows mpv and reports progress. Otherwise the TUI plays and reports itself.
+
 * Keys
 The keymap is the GTK window's ([[file:../configuration/keybindings.org][keybindings]]), including =keys.bindings=. The terminal adds:
 
@@ -78,7 +93,7 @@ With standard input not a terminal and =$LAUNCH_TUI_SNAPSHOT= set to a file, the
 printf 'jj' | LAUNCH_TUI_SNAPSHOT=frame.txt LAUNCH_TUI_SIZE=96x22 librelaunch --frontend tui
 #+end_src
 
-Without a terminal and without a snapshot file it refuses to start.
+Without a terminal and without a snapshot file it refuses to start. Before writing the frame, a scripted run waits (up to 15 s) for the media-server requests it started, such as continue watching or a show's episodes, so the frame shows their answers.
 
 * Source
 =clients/tui/launch-tui.c=: the =LaunchFrontend= subclass, the input decoder (UTF-8, =ESC= prefixes as Meta, CSI keys with xterm modifiers, SGR mouse), the renderer, and the commands.

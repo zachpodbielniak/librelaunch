@@ -19,7 +19,7 @@ The library and both binaries need these =-devel= packages. On Immutablue / Hyac
 | =libffi-devel= | Tallow plugins on the suet VM (=SUET=0= builds without) |
 | =libsecret-devel= | optional: API keys for metadata sources in the keyring |
 
-Runtime tools used when present: =fzf= (=librelaunch pick=), =systemd-run= (session tracking), =gamescope=, =mangohud=, =gamemode=, =bwrap=, =firejail=, =unsquashfs= (=squashfs-tools=, AppImage icons), =wrestool= (=icoutils=, Windows exe icons), =bottles-cli=, =heroic=, =java= and =love= (itch.io jar and LÖVE games), =emacs= (=make emacs-check=), =xvfb-run= (=xorg-x11-server-Xvfb=, headless GUI tests).
+Runtime tools used when present: =mpv= (plays media-server items and reports progress back; any other =media.player= plays without reporting), =fzf= (=librelaunch pick=), =systemd-run= (session tracking), =gamescope=, =mangohud=, =gamemode=, =bwrap=, =firejail=, =unsquashfs= (=squashfs-tools=, AppImage icons), =wrestool= (=icoutils=, Windows exe icons), =bottles-cli=, =heroic=, =java= and =love= (itch.io jar and LÖVE games), =emacs= (=make emacs-check=), =xvfb-run= (=xorg-x11-server-Xvfb=, headless GUI tests).
 
 * Submodules
 Dependencies are git submodules under =deps/=, each pinned to a tag: =yaml-glib=, =orm-glib=, =libre-query-language= (liblql), =crispy=, =tallow=, =mcp-glib=. After cloning:

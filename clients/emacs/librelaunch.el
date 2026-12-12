@@ -3,7 +3,7 @@
 ;; Copyright (C) 2026 Zach Podbielniak
 
 ;; Author: Zach Podbielniak
-;; Version: 0.12.0
+;; Version: 0.15.0
 ;; Package-Requires: ((emacs "28.1"))
 ;; Keywords: games, tools, processes
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
@@ -38,6 +38,9 @@
 ;;   `librelaunch-sessions'  the launch history
 ;;   `librelaunch-stop'      stop a running item
 ;;   `librelaunch-scan'      scan the providers for new items
+;;   `librelaunch-media-continue'  resume a movie or the next episode, any server
+;;   `librelaunch-media-episodes'  play one episode of a show (or track of an album)
+;;   `librelaunch-media-sync'      sync the media servers (Jellyfin, Plex)
 ;;
 ;; Completion candidates carry the category `librelaunch-item' and an
 ;; annotation (kind, provider, playtime, tags), so marginalia, vertico,
@@ -476,6 +479,114 @@ QUERY continues \"items |\": \"filter playtime_h > 10 | sort rating DESC\"."
       (tabulated-list-init-header)
       (tabulated-list-print))
     (pop-to-buffer buffer)))
+
+;;;; Media servers
+
+(defun librelaunch--clock (ms)
+  "MS milliseconds as \"1:02:03\" or \"2:03\"."
+  (let ((seconds (/ (or ms 0) 1000)))
+    (if (>= seconds 3600)
+        (format "%d:%02d:%02d" (/ seconds 3600) (% (/ seconds 60) 60) (% seconds 60))
+      (format "%d:%02d" (/ seconds 60) (% seconds 60)))))
+
+(defun librelaunch--media-state (entry)
+  "\"watched\", \"0:30/43:20\" or the length of ENTRY (an alist)."
+  (cond ((librelaunch--get entry 'played) "watched")
+        ((> (or (librelaunch--get entry 'position) 0) 0)
+         (format "%s/%s" (librelaunch--clock (librelaunch--get entry 'position))
+                 (librelaunch--clock (librelaunch--get entry 'duration))))
+        (t (librelaunch--clock (librelaunch--get entry 'duration)))))
+
+(defun librelaunch--media-candidates (entries)
+  "A hash table of completion strings for media ENTRIES (alists).
+Each string is the entry's label; a repeated label gets its ref."
+  (let ((table (make-hash-table :test #'equal)))
+    (dolist (entry entries)
+      (unless (equal (librelaunch--get entry 'kind) "season")
+        (let ((name (librelaunch--get entry 'label)))
+          (when (gethash name table)
+            (setq name (format "%s [%s]" name (librelaunch--get entry 'ref))))
+          (puthash name entry table))))
+    table))
+
+(defun librelaunch--read-entry (prompt entries)
+  "Read one of ENTRIES with completion, PROMPT first; return its alist."
+  (let* ((table (librelaunch--media-candidates entries))
+         (choice (completing-read
+                  prompt
+                  (lambda (string predicate action)
+                    (if (eq action 'metadata)
+                        `(metadata (category . librelaunch-media)
+                                   (annotation-function
+                                    . ,(lambda (c)
+                                         (when-let* ((e (gethash c table)))
+                                           (concat (propertize " " 'display '(space :align-to 60))
+                                                   (propertize (librelaunch--media-state e)
+                                                               'face 'completions-annotations)))))
+                                   (display-sort-function . identity))
+                      (complete-with-action action table string predicate)))
+                  nil t)))
+    (or (gethash choice table) (user-error "Nothing called \"%s\"" choice))))
+
+(defun librelaunch--media-play (item-id &optional ref title)
+  "Play ITEM-ID (the episode or track REF when given) asynchronously.
+TITLE names it in messages."
+  (let* ((title (or title item-id))
+         (buffer (generate-new-buffer-name (format " *librelaunch %s*" title)))
+         (process (apply #'start-file-process (format "librelaunch %s" title) buffer
+                         librelaunch-program
+                         (append librelaunch-extra-arguments
+                                 (list "media" "play" item-id "--quiet")
+                                 (when ref (list "--episode" ref))))))
+    (set-process-query-on-exit-flag process nil)
+    (set-process-sentinel
+     process
+     (lambda (proc _event)
+       (when (memq (process-status proc) '(exit signal))
+         (let ((output (with-current-buffer (process-buffer proc) (string-trim (buffer-string)))))
+           (unless (zerop (process-exit-status proc))
+             (message "librelaunch: %s: %s" title
+                      (if (string-empty-p output) (process-exit-status proc) output))))
+         (kill-buffer (process-buffer proc)))))
+    (message "librelaunch: playing %s" title)
+    process))
+
+;;;###autoload
+(defun librelaunch-media-continue ()
+  "Resume a movie or play the next episode, from every media server."
+  (interactive)
+  (let* ((entries (librelaunch--json "media" "continue"))
+         (entry (if entries
+                    (librelaunch--read-entry "Continue: " entries)
+                  (user-error "Nothing to continue")))
+         (kind (librelaunch--get entry 'kind)))
+    (librelaunch--media-play (librelaunch--get entry 'item_id)
+                             (unless (equal kind "movie") (librelaunch--get entry 'ref))
+                             (librelaunch--get entry 'label))))
+
+;;;###autoload
+(defun librelaunch-media-episodes (item)
+  "Play one episode of the show ITEM (or one track of an album)."
+  (interactive
+   (list (librelaunch-read-item
+          "Show or album: "
+          (append (librelaunch--json "list" "--kind" "show")
+                  (librelaunch--json "list" "--kind" "album")))))
+  (let* ((id (librelaunch--get item 'id))
+         (entry (librelaunch--read-entry (format "%s: " (librelaunch--get item 'title))
+                                         (librelaunch--json "media" "episodes" id))))
+    (librelaunch--media-play id (librelaunch--get entry 'ref) (librelaunch--get entry 'label))))
+
+;;;###autoload
+(defun librelaunch-media-sync (&optional full)
+  "Sync the media servers into the library; with a prefix argument, FULL."
+  (interactive "P")
+  (let ((process (apply #'start-file-process "librelaunch media sync" nil librelaunch-program
+                        (append librelaunch-extra-arguments (list "media" "sync")
+                                (when full (list "--full"))))))
+    (set-process-filter process (lambda (_proc output) (message "librelaunch: %s" (string-trim output))))
+    (message "librelaunch: syncing media servers")
+    process))
 
 ;;;; Org links
 

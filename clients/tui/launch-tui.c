@@ -54,7 +54,8 @@ typedef enum
 	VIEW_COLLECTION,
 	VIEW_TAG,
 	VIEW_QUERY,
-	VIEW_PROVIDER
+	VIEW_PROVIDER,
+	VIEW_CONTINUE
 } ViewKind;
 
 /* 24-bit colours from the theme; has_* FALSE falls back to plain ANSI */
@@ -125,6 +126,13 @@ typedef struct
 	GHashTable       *marks;         /* item ids marked for many-at-once commands */
 	gchar            *saves_for;     /* the item whose save paths are below */
 	GPtrArray        *save_paths;    /* found in the background, or NULL */
+	GHashTable       *continue_order; /* item id -> position + 1 in continue watching */
+	GHashTable       *continue_entries; /* item id -> LaunchMediaEntry to resume */
+	gchar            *media_for;     /* the item whose seasons, episodes or tracks are below */
+	GPtrArray        *media_children; /* LaunchMediaEntry, seasons each followed by its episodes */
+	GHashTable       *media_seasons; /* season ref -> GPtrArray of episodes, while loading */
+	gchar            *media_error;
+	guint             media_pending; /* media requests in flight */
 	GCancellable     *cancellable;   /* background work that touches this struct */
 
 	gchar            *snapshot;
@@ -386,6 +394,10 @@ item_visible(
 		if (tui->view_ids == NULL || !g_hash_table_contains(tui->view_ids, launch_item_get_id(item)))
 			return FALSE;
 		break;
+	case VIEW_CONTINUE:
+		if (tui->continue_order == NULL || !g_hash_table_contains(tui->continue_order, launch_item_get_id(item)))
+			return FALSE;
+		break;
 	case VIEW_LIBRARY:
 	default:
 		break;
@@ -415,6 +427,15 @@ compare_rows(
 	{
 		guint px = GPOINTER_TO_UINT(g_hash_table_lookup(tui->search_ids, launch_item_get_id(x)));
 		guint py = GPOINTER_TO_UINT(g_hash_table_lookup(tui->search_ids, launch_item_get_id(y)));
+
+		if (px != py)
+			return px < py ? -1 : 1;
+	}
+	/* continue watching keeps the servers' order: most recent first */
+	if (tui->view == VIEW_CONTINUE && tui->continue_order != NULL)
+	{
+		guint px = GPOINTER_TO_UINT(g_hash_table_lookup(tui->continue_order, launch_item_get_id(x)));
+		guint py = GPOINTER_TO_UINT(g_hash_table_lookup(tui->continue_order, launch_item_get_id(y)));
 
 		if (px != py)
 			return px < py ? -1 : 1;
@@ -476,6 +497,8 @@ echo(
 	const gchar *text
 );
 
+static void load_continue(Tui *tui);
+
 static void
 set_view(
 	Tui         *tui,
@@ -508,6 +531,8 @@ set_view(
 		if (error != NULL)
 			echo(tui, error->message);
 	}
+	if (view == VIEW_CONTINUE)
+		load_continue(tui);
 	tui->expanded = FALSE;
 	tui->selected = 0;
 	tui->top = 0;
@@ -736,6 +761,349 @@ saves_lines(
 	}
 }
 
+/* -- media servers ------------------------------------------------------------- */
+
+/* "1:02:03" or "2:03" for milliseconds */
+static gchar *
+clock_text(
+	gint64 ms
+){
+	gint64 sec = ms / 1000;
+
+	if (sec >= 3600)
+		return g_strdup_printf("%" G_GINT64_FORMAT ":%02" G_GINT64_FORMAT ":%02" G_GINT64_FORMAT, sec / 3600,
+		                       (sec / 60) % 60, sec % 60);
+	return g_strdup_printf("%" G_GINT64_FORMAT ":%02" G_GINT64_FORMAT, sec / 60, sec % 60);
+}
+
+static void
+on_continue_loaded(
+	GObject      *source,
+	GAsyncResult *result,
+	gpointer      user_data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GPtrArray) entries = NULL;
+	Tui *tui = user_data;
+	guint i;
+
+	entries = launch_media_manager_list_continue_finish(LAUNCH_MEDIA_MANAGER(source), result, &error);
+	if (g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
+		return;
+	tui->media_pending--;
+	if (entries == NULL)
+	{
+		echo(tui, error->message);
+		return;
+	}
+	/* one row per item: a show's newest entry stands for it */
+	g_clear_pointer(&tui->continue_order, g_hash_table_unref);
+	g_clear_pointer(&tui->continue_entries, g_hash_table_unref);
+	tui->continue_order = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	tui->continue_entries = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
+	                                              (GDestroyNotify)launch_media_entry_free);
+	for (i = 0; i < entries->len; i++)
+	{
+		LaunchMediaEntry *entry = g_ptr_array_index(entries, i);
+		LaunchItem *item = launch_media_manager_get_entry_item(launch_app_get_media(tui->app), entry);
+
+		if (item == NULL || g_hash_table_contains(tui->continue_order, launch_item_get_id(item)))
+			continue;
+		g_hash_table_insert(tui->continue_order, g_strdup(launch_item_get_id(item)),
+		                    GUINT_TO_POINTER(g_hash_table_size(tui->continue_order) + 1));
+		g_hash_table_insert(tui->continue_entries, g_strdup(launch_item_get_id(item)), launch_media_entry_copy(entry));
+	}
+	if (tui->view == VIEW_CONTINUE)
+		tui_refilter(tui);
+	if (g_hash_table_size(tui->continue_order) == 0)
+		echo(tui, "Nothing to continue");
+}
+
+/* reads continue watching (cached by the manager for media.continue_minutes) */
+static void
+load_continue(
+	Tui *tui
+){
+	tui->media_pending++;
+	launch_media_manager_list_continue_async(launch_app_get_media(tui->app), FALSE, tui->cancellable,
+	                                         on_continue_loaded, tui);
+}
+
+/* one season's request: which season (the TUI only while not cancelled) */
+typedef struct
+{
+	Tui   *tui;
+	gchar *season;
+} SeasonRequest;
+
+static void
+season_request_free(
+	SeasonRequest *request
+){
+	g_free(request->season);
+	g_free(request);
+}
+
+G_DEFINE_AUTOPTR_CLEANUP_FUNC(SeasonRequest, season_request_free)
+
+/* a season's episodes arrived: when every season's are in, list them */
+static void
+on_season_loaded(
+	GObject      *source,
+	GAsyncResult *result,
+	gpointer      user_data
+){
+	g_autoptr(SeasonRequest) request = user_data;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GPtrArray) episodes = NULL;
+	Tui *tui;
+	const gchar *season;
+	guint i;
+
+	episodes = launch_media_manager_list_children_finish(LAUNCH_MEDIA_MANAGER(source), result, &error);
+	if (g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
+		return;
+	tui = request->tui;
+	season = request->season;
+	tui->media_pending--;
+	if (tui->media_seasons == NULL || tui->media_children == NULL)
+		return;
+	if (episodes == NULL)
+	{
+		g_free(tui->media_error);
+		tui->media_error = g_strdup(error->message);
+		episodes = g_ptr_array_new_with_free_func((GDestroyNotify)launch_media_entry_free);
+	}
+	g_hash_table_replace(tui->media_seasons, g_strdup(season), g_steal_pointer(&episodes));
+	/* all in: seasons in order, each followed by its episodes */
+	for (i = 0; i < tui->media_children->len; i++)
+	{
+		LaunchMediaEntry *entry = g_ptr_array_index(tui->media_children, i);
+
+		if (entry->kind == LAUNCH_MEDIA_ENTRY_SEASON && !g_hash_table_contains(tui->media_seasons, entry->ref))
+			return;
+	}
+	{
+		g_autoptr(GPtrArray) all = g_ptr_array_new_with_free_func((GDestroyNotify)launch_media_entry_free);
+
+		for (i = 0; i < tui->media_children->len; i++)
+		{
+			LaunchMediaEntry *entry = g_ptr_array_index(tui->media_children, i);
+			GPtrArray *list = entry->kind == LAUNCH_MEDIA_ENTRY_SEASON
+			                  ? g_hash_table_lookup(tui->media_seasons, entry->ref) : NULL;
+			guint e;
+
+			g_ptr_array_add(all, launch_media_entry_copy(entry));
+			for (e = 0; list != NULL && e < list->len; e++)
+				g_ptr_array_add(all, launch_media_entry_copy(g_ptr_array_index(list, e)));
+		}
+		g_ptr_array_unref(tui->media_children);
+		tui->media_children = g_steal_pointer(&all);
+		g_clear_pointer(&tui->media_seasons, g_hash_table_unref);
+	}
+	tui_queue_redraw(tui);
+}
+
+/* the item's own children arrived: tracks, or seasons whose episodes follow */
+static void
+on_children_loaded(
+	GObject      *source,
+	GAsyncResult *result,
+	gpointer      user_data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GPtrArray) children = NULL;
+	Tui *tui = user_data;
+	LaunchItem *item;
+	guint i;
+
+	children = launch_media_manager_list_children_finish(LAUNCH_MEDIA_MANAGER(source), result, &error);
+	if (g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
+		return;
+	tui->media_pending--;
+	if (children == NULL)
+	{
+		g_free(tui->media_error);
+		tui->media_error = g_strdup(error->message);
+		tui_queue_redraw(tui);
+		return;
+	}
+	item = launch_library_get_item_by_id(tui->library, tui->media_for);
+	g_clear_pointer(&tui->media_seasons, g_hash_table_unref);
+	tui->media_seasons = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, (GDestroyNotify)g_ptr_array_unref);
+	for (i = 0; item != NULL && i < children->len; i++)
+	{
+		LaunchMediaEntry *entry = g_ptr_array_index(children, i);
+		SeasonRequest *request;
+
+		if (entry->kind != LAUNCH_MEDIA_ENTRY_SEASON)
+			continue;
+		tui->media_pending++;
+		request = g_new0(SeasonRequest, 1);
+		request->tui = tui;
+		request->season = g_strdup(entry->ref);
+		launch_media_manager_list_children_async(launch_app_get_media(tui->app), item, entry->ref, tui->cancellable,
+		                                         on_season_loaded, request);
+	}
+	tui->media_children = g_steal_pointer(&children);
+	/* tracks (or a show without seasons): nothing more to wait for */
+	if (g_hash_table_size(tui->media_seasons) == 0 && tui->media_pending == 0)
+		g_clear_pointer(&tui->media_seasons, g_hash_table_unref);
+	else
+	{
+		gboolean seasons = FALSE;
+
+		for (i = 0; i < tui->media_children->len; i++)
+			seasons |= ((LaunchMediaEntry *)g_ptr_array_index(tui->media_children, i))->kind == LAUNCH_MEDIA_ENTRY_SEASON;
+		if (!seasons)
+			g_clear_pointer(&tui->media_seasons, g_hash_table_unref);
+	}
+	tui_queue_redraw(tui);
+}
+
+/* starts reading @item's seasons and episodes (or tracks) unless it is shown already */
+static void
+load_media(
+	Tui        *tui,
+	LaunchItem *item
+){
+	if (g_strcmp0(tui->media_for, launch_item_get_id(item)) == 0)
+		return;
+	g_free(tui->media_for);
+	tui->media_for = g_strdup(launch_item_get_id(item));
+	g_clear_pointer(&tui->media_children, g_ptr_array_unref);
+	g_clear_pointer(&tui->media_seasons, g_hash_table_unref);
+	g_clear_pointer(&tui->media_error, g_free);
+	tui->media_pending++;
+	launch_media_manager_list_children_async(launch_app_get_media(tui->app), item, NULL, tui->cancellable,
+	                                         on_children_loaded, tui);
+}
+
+/* "Living room · 1:00 / 2:00:00 · in progress", or NULL for other items */
+static gchar *
+media_summary(
+	Tui        *tui,
+	LaunchItem *item
+){
+	const gchar *id = launch_item_get_id(item);
+	g_autofree gchar *server = NULL;
+	g_autofree gchar *played = NULL;
+	g_autofree gchar *position = NULL;
+	g_autofree gchar *duration = NULL;
+	g_autofree gchar *unplayed = NULL;
+	g_autofree gchar *where = NULL;
+	g_autofree gchar *length = NULL;
+	gint64 pos;
+	gint64 len;
+	LaunchMediaEntry *next;
+	GString *out;
+
+	if (!launch_media_manager_owns_item(launch_app_get_media(tui->app), item))
+		return NULL;
+	server = launch_library_get_metadata(tui->library, id, "server");
+	played = launch_library_get_metadata(tui->library, id, "media_played");
+	position = launch_library_get_metadata(tui->library, id, "media_position");
+	duration = launch_library_get_metadata(tui->library, id, "media_duration");
+	unplayed = launch_library_get_metadata(tui->library, id, "media_unplayed");
+	pos = position != NULL ? g_ascii_strtoll(position, NULL, 10) : 0;
+	len = duration != NULL ? g_ascii_strtoll(duration, NULL, 10) : 0;
+	out = g_string_new(server != NULL ? server : launch_item_get_provider(item));
+	if (len > 0 && launch_item_get_kind(item) == LAUNCH_ITEM_KIND_MOVIE)
+	{
+		where = clock_text(pos);
+		length = clock_text(len);
+		g_string_append_printf(out, " · %s%s%s", pos > 0 ? where : "", pos > 0 ? " / " : "", length);
+	}
+	if (g_strcmp0(played, "true") == 0)
+		g_string_append(out, " · watched");
+	else if (pos > 0)
+		g_string_append(out, " · in progress");
+	else if (unplayed != NULL && g_ascii_strtoll(unplayed, NULL, 10) > 0)
+		g_string_append_printf(out, " · %s unwatched", unplayed);
+	/* in continue watching: what launching plays */
+	next = tui->continue_entries != NULL ? g_hash_table_lookup(tui->continue_entries, id) : NULL;
+	if (next != NULL && tui->view == VIEW_CONTINUE)
+	{
+		g_autofree gchar *label = launch_media_entry_get_label(next);
+		g_autofree gchar *at = clock_text(next->position);
+
+		g_string_append_printf(out, " · next: %s%s%s", label, next->position > 0 ? " at " : "",
+		                       next->position > 0 ? at : "");
+	}
+	return g_string_free(out, FALSE);
+}
+
+/* the expanded page's Episodes (or Tracks) lines */
+static void
+media_lines(
+	Tui        *tui,
+	LaunchItem *item,
+	GPtrArray  *text
+){
+	guint i;
+
+	load_media(tui, item);
+	g_ptr_array_add(text, g_strdup(""));
+	g_ptr_array_add(text, g_strdup(launch_item_get_kind(item) == LAUNCH_ITEM_KIND_ALBUM ? "Tracks" : "Episodes"));
+	if (tui->media_error != NULL)
+		g_ptr_array_add(text, g_strdup_printf("  %s", tui->media_error));
+	if (tui->media_children == NULL || tui->media_seasons != NULL)
+	{
+		g_ptr_array_add(text, g_strdup("  loading…"));
+		return;
+	}
+	if (tui->media_children->len == 0)
+		g_ptr_array_add(text, g_strdup("  none"));
+	for (i = 0; i < tui->media_children->len; i++)
+	{
+		LaunchMediaEntry *e = g_ptr_array_index(tui->media_children, i);
+		g_autofree gchar *length = clock_text(e->duration);
+		g_autofree gchar *where = clock_text(e->position);
+
+		if (e->kind == LAUNCH_MEDIA_ENTRY_SEASON)
+			g_ptr_array_add(text, g_strdup_printf("  %s%s", e->title, e->unplayed == 0 ? "  ✓" : ""));
+		else if (e->kind == LAUNCH_MEDIA_ENTRY_EPISODE)
+			g_ptr_array_add(text, g_strdup_printf("    %s %2d. %s  %s%s%s", e->played ? "✓" : (e->position > 0 ? "◐" : " "),
+			                                      e->index, e->title, e->position > 0 ? where : "",
+			                                      e->position > 0 ? " / " : "", length));
+		else
+			g_ptr_array_add(text, g_strdup_printf("  %s %2d. %s  %s", e->played ? "✓" : " ", e->index, e->title, length));
+	}
+}
+
+/* plays an item (an episode or track of it) through the running instance, or here */
+static gboolean
+play_media(
+	Tui          *tui,
+	LaunchItem   *item,
+	const gchar  *entry_ref,
+	GError      **error
+){
+	g_autoptr(GError) local = NULL;
+	g_autoptr(JsonObject) params = json_object_new();
+	g_autofree gchar *text = NULL;
+
+	json_object_set_string_member(params, "item", launch_item_get_id(item));
+	if (entry_ref != NULL)
+		json_object_set_string_member(params, "entry", entry_ref);
+	if (launch_control_forward_session(NULL, "media.play", params, FALSE, NULL, NULL, &local))
+	{
+		text = g_strdup_printf("Playing %s (the running instance reports progress)", launch_item_get_title(item));
+		echo(tui, text);
+		return TRUE;
+	}
+	if (!g_error_matches(local, LAUNCH_ERROR, LAUNCH_ERROR_NO_INSTANCE))
+	{
+		g_propagate_error(error, g_steal_pointer(&local));
+		return FALSE;
+	}
+	if (launch_media_manager_play(launch_app_get_media(tui->app), item, entry_ref, -1, error) == NULL)
+		return FALSE;
+	text = g_strdup_printf("Playing %s", launch_item_get_title(item));
+	echo(tui, text);
+	return TRUE;
+}
+
 /* the selected item's summary, @lines lines */
 static void
 detail_lines(
@@ -769,9 +1137,12 @@ detail_lines(
 		                                      launch_item_get_launch_count(item), launch_item_get_rating(item)));
 		{
 			g_autofree gchar *compat = compat_summary(tui, item);
+			g_autofree gchar *media = media_summary(tui, item);
 
 			if (compat != NULL)
 				g_ptr_array_add(text, g_steal_pointer(&compat));
+			if (media != NULL)
+				g_ptr_array_add(text, g_steal_pointer(&media));
 		}
 		/* the expanded page: profiles, notes, save games and recent sessions too */
 		if (tui->expanded)
@@ -800,9 +1171,19 @@ detail_lines(
 				for (j = 0; j < notes->len; j++)
 					g_ptr_array_add(text, g_strdup_printf("  • %s", ((LaunchNote *)g_ptr_array_index(notes, j))->text));
 			}
-			g_ptr_array_add(text, g_strdup(""));
-			g_ptr_array_add(text, g_strdup("Save games"));
-			saves_lines(tui, item, text);
+			/* a show or album: its episodes or tracks; a game: its saves */
+			if (launch_media_manager_owns_item(launch_app_get_media(tui->app), item))
+			{
+				if (launch_item_get_kind(item) == LAUNCH_ITEM_KIND_SHOW ||
+				    launch_item_get_kind(item) == LAUNCH_ITEM_KIND_ALBUM)
+					media_lines(tui, item, text);
+			}
+			else
+			{
+				g_ptr_array_add(text, g_strdup(""));
+				g_ptr_array_add(text, g_strdup("Save games"));
+				saves_lines(tui, item, text);
+			}
 			g_ptr_array_add(text, g_strdup(""));
 			g_ptr_array_add(text, g_strdup("Recent sessions"));
 			for (j = 0; j < sessions->len; j++)
@@ -827,7 +1208,8 @@ detail_lines(
 		g_autofree gchar *padded = g_strdup_printf(" %s", t);
 
 		if (tui->expanded && (g_strcmp0(t, "Profiles") == 0 || g_strcmp0(t, "Notes") == 0 ||
-		                      g_strcmp0(t, "Save games") == 0 || g_strcmp0(t, "Recent sessions") == 0))
+		                      g_strcmp0(t, "Save games") == 0 || g_strcmp0(t, "Recent sessions") == 0 ||
+		                      g_strcmp0(t, "Episodes") == 0 || g_strcmp0(t, "Tracks") == 0))
 			s = STYLE_TITLE;
 		line(tui, out, s, padded, ansi);
 	}
@@ -1653,10 +2035,19 @@ launch_item(
 
 COMMAND(cmd_launch)
 {
-	LaunchItem *item = selected_item(TUI(user_data));
+	Tui *tui = TUI(user_data);
+	LaunchItem *item = selected_item(tui);
+	LaunchMediaEntry *next;
 
 	(void)argument;
-	return item == NULL || launch_item(TUI(user_data), item, NULL, error);
+	if (item == NULL)
+		return TRUE;
+	/* continue watching plays the entry shown, not the item's default */
+	next = tui->view == VIEW_CONTINUE && tui->continue_entries != NULL
+	       ? g_hash_table_lookup(tui->continue_entries, launch_item_get_id(item)) : NULL;
+	if (next != NULL)
+		return play_media(tui, item, next->kind == LAUNCH_MEDIA_ENTRY_MOVIE ? NULL : next->ref, error);
+	return launch_item(tui, item, NULL, error);
 }
 
 /* the minibuffer: offer @candidates (taken) for @purpose */
@@ -1725,6 +2116,9 @@ COMMAND(cmd_open)
 
 	(void)argument; (void)error;
 	tui->expanded = !tui->expanded && selected_item(tui) != NULL;
+	/* a show's or album's page lists its episodes or tracks: start now */
+	if (tui->expanded && launch_media_manager_owns_item(launch_app_get_media(tui->app), selected_item(tui)))
+		load_media(tui, selected_item(tui));
 	return TRUE;
 }
 
@@ -1850,6 +2244,8 @@ switch_to(
 		set_view(tui, VIEW_RECENT, NULL, "Recently played");
 	else if (g_strcmp0(target, "view:running") == 0)
 		set_view(tui, VIEW_RUNNING, NULL, "Running");
+	else if (g_strcmp0(target, "view:continue") == 0)
+		set_view(tui, VIEW_CONTINUE, NULL, "Continue watching");
 	else if (g_str_has_prefix(target, "tag:"))
 	{
 		g_autofree gchar *title = g_strdup_printf("#%s", target + 4);
@@ -1889,6 +2285,12 @@ cycle_view(
 	g_ptr_array_add(targets, g_strdup("view:favorites"));
 	g_ptr_array_add(targets, g_strdup("view:recent"));
 	g_ptr_array_add(targets, g_strdup("view:running"));
+	{
+		g_autoptr(GPtrArray) servers = launch_media_manager_list_servers(launch_app_get_media(tui->app), NULL);
+
+		if (servers->len > 0)
+			g_ptr_array_add(targets, g_strdup("view:continue"));
+	}
 	for (i = 0; i < g_list_model_get_n_items(collections); i++)
 	{
 		g_autoptr(LaunchCollection) c = g_list_model_get_item(collections, i);
@@ -1902,6 +2304,7 @@ cycle_view(
 	case VIEW_FAVORITES: current = g_strdup("view:favorites"); break;
 	case VIEW_RECENT: current = g_strdup("view:recent"); break;
 	case VIEW_RUNNING: current = g_strdup("view:running"); break;
+	case VIEW_CONTINUE: current = g_strdup("view:continue"); break;
 	case VIEW_COLLECTION: current = g_strdup_printf("collection:%s", tui->view_arg); break;
 	case VIEW_TAG: current = g_strdup_printf("tag:%s", tui->view_arg); break;
 	default: current = g_strdup("view:library"); break;
@@ -1918,6 +2321,81 @@ cycle_view(
 COMMAND(cmd_library) { (void)argument; (void)error; switch_to(TUI(user_data), "view:library"); return TRUE; }
 COMMAND(cmd_favorites) { (void)argument; (void)error; switch_to(TUI(user_data), "view:favorites"); return TRUE; }
 COMMAND(cmd_recent) { (void)argument; (void)error; switch_to(TUI(user_data), "view:recent"); return TRUE; }
+COMMAND(cmd_continue) { (void)argument; (void)error; switch_to(TUI(user_data), "view:continue"); return TRUE; }
+
+/* play-episode: the selected show's episodes (or album's tracks) to choose from */
+COMMAND(cmd_play_episode)
+{
+	Tui *tui = TUI(user_data);
+	LaunchItem *item = selected_item(tui);
+	g_autoptr(GPtrArray) candidates = NULL;
+	guint i;
+
+	(void)argument; (void)error;
+	if (item == NULL || !launch_media_manager_owns_item(launch_app_get_media(tui->app), item))
+	{
+		echo(tui, "Not a show or album on a media server");
+		return TRUE;
+	}
+	load_media(tui, item);
+	if (tui->media_children == NULL || tui->media_seasons != NULL)
+	{
+		echo(tui, "Loading episodes… (try again)");
+		return TRUE;
+	}
+	candidates = g_ptr_array_new_with_free_func((GDestroyNotify)launch_candidate_free);
+	for (i = 0; i < tui->media_children->len; i++)
+	{
+		LaunchMediaEntry *e = g_ptr_array_index(tui->media_children, i);
+		g_autofree gchar *label = launch_media_entry_get_label(e);
+
+		if (e->kind == LAUNCH_MEDIA_ENTRY_SEASON)
+			continue;
+		g_ptr_array_add(candidates, launch_candidate_new(e->ref, label,
+		                                                 e->played ? "watched" : (e->position > 0 ? "in progress" : NULL)));
+	}
+	read_minibuffer(tui, "play-episode", "Play: ", g_steal_pointer(&candidates), TRUE);
+	return TRUE;
+}
+
+static void
+on_watched_set(
+	GObject      *source,
+	GAsyncResult *result,
+	gpointer      user_data
+){
+	g_autoptr(GError) error = NULL;
+	Tui *tui = user_data;
+	gboolean ok;
+
+	ok = launch_media_manager_set_played_finish(LAUNCH_MEDIA_MANAGER(source), result, &error);
+	if (g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
+		return;
+	tui->media_pending--;
+	echo(tui, ok ? "Updated on the server" : error->message);
+	g_clear_pointer(&tui->media_for, g_free);
+	tui_refilter(tui);
+}
+
+/* toggle-watched: marks the selected media item watched, or unwatched */
+COMMAND(cmd_toggle_watched)
+{
+	Tui *tui = TUI(user_data);
+	LaunchItem *item = selected_item(tui);
+	g_autofree gchar *played = NULL;
+
+	(void)argument; (void)error;
+	if (item == NULL || !launch_media_manager_owns_item(launch_app_get_media(tui->app), item))
+	{
+		echo(tui, "Not on a media server");
+		return TRUE;
+	}
+	played = launch_library_get_metadata(tui->library, launch_item_get_id(item), "media_played");
+	tui->media_pending++;
+	launch_media_manager_set_played_async(launch_app_get_media(tui->app), item, NULL, g_strcmp0(played, "true") != 0,
+	                                      tui->cancellable, on_watched_set, tui);
+	return TRUE;
+}
 COMMAND(cmd_running) { (void)argument; (void)error; switch_to(TUI(user_data), "view:running"); return TRUE; }
 COMMAND(cmd_next_view) { (void)argument; (void)error; cycle_view(TUI(user_data), 1); return TRUE; }
 COMMAND(cmd_previous_view) { (void)argument; (void)error; cycle_view(TUI(user_data), -1); return TRUE; }
@@ -2260,6 +2738,9 @@ register_commands(
 		{ "show-favorites", "Show favourites", cmd_favorites },
 		{ "show-recent", "Show recently played", cmd_recent },
 		{ "show-running", "Show running items", cmd_running },
+		{ "show-continue", "Show what to continue watching (media servers)", cmd_continue },
+		{ "play-episode", "Play an episode or track of the selected show or album", cmd_play_episode },
+		{ "toggle-watched", "Mark the selected media item watched or unwatched", cmd_toggle_watched },
 		{ "next-view", "Show the next view, collection or tag", cmd_next_view },
 		{ "previous-view", "Show the previous view, collection or tag", cmd_previous_view },
 		{ "toggle-favorite", "Mark or unmark the selected item as a favourite", cmd_toggle_favorite },
@@ -2413,6 +2894,8 @@ on_accepted(
 		g_hash_table_remove_all(tui->marks);
 		g_clear_pointer(&tui->saves_for, g_free);
 	}
+	else if (g_strcmp0(purpose, "play-episode") == 0 && item != NULL)
+		ok = play_media(tui, item, value, &error);
 	else if (g_strcmp0(purpose, "add-to-collection") == 0 && item != NULL)
 		ok = launch_library_add_to_collection(tui->library, value, launch_item_get_id(item), &error);
 	if (!ok)
@@ -2618,6 +3101,12 @@ tui_free(
 	g_object_unref(tui->cancellable);
 	g_free(tui->saves_for);
 	g_clear_pointer(&tui->save_paths, g_ptr_array_unref);
+	g_clear_pointer(&tui->continue_order, g_hash_table_unref);
+	g_clear_pointer(&tui->continue_entries, g_hash_table_unref);
+	g_free(tui->media_for);
+	g_clear_pointer(&tui->media_children, g_ptr_array_unref);
+	g_clear_pointer(&tui->media_seasons, g_hash_table_unref);
+	g_free(tui->media_error);
 	g_free(tui);
 }
 
@@ -2720,6 +3209,17 @@ tui_run(
 	tui_redraw(tui);
 
 	g_main_loop_run(tui->loop);
+	/* a scripted run waits for media requests it started (the frame shows them) */
+	if (tui->snapshot != NULL)
+	{
+		gint64 until = g_get_monotonic_time() + 15 * G_USEC_PER_SEC;
+
+		/* a frame first: what it shows starts its requests */
+		g_string_free(render(tui, FALSE), TRUE);
+
+		while (tui->media_pending > 0 && g_get_monotonic_time() < until)
+			g_main_context_iteration(NULL, TRUE);
+	}
 
 	for (i = 0; i < G_N_ELEMENTS(sources); i++)
 		g_source_remove(sources[i]);

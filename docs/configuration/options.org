@@ -257,6 +257,25 @@ The gowl compositor (standalone or cmacs --gowl): where game windows go.
 
 - =gowl.float_picker= (boolean; default =true=) :: Float and centre the quick-launch picker (`librelaunch --picker`) instead of tiling it.
 
+* =media=
+Media servers (Jellyfin, Plex): their movies, shows and albums, played with mpv. Servers are added with `librelaunch media server add`, not here.
+
+- =media.enabled= (boolean; default =true=) :: Sync your media servers' libraries and play their items.
+
+- =media.player= (string; default =mpv --force-window=yes=) :: The player command.  mpv reports progress back to the server (resume points, watched state); any other player still plays, without reporting. Security-relevant: the GTK client asks before changing it.
+
+- =media.player_args= (string-list; default empty list) :: Extra arguments added to the player command ("--fullscreen", "--volume=60"). Security-relevant: the GTK client asks before changing it.
+
+- =media.report_seconds= (integer, 2 to 300; default =10=) :: How often playback progress is reported to the server, in seconds (also on pause and seek).
+
+- =media.watched_percent= (integer, 50 to 100; default =90=) :: How far into a movie, episode or track (percent) counts as watched.
+
+- =media.sync_minutes= (integer, 0 to 10080; default =60=) :: The primary instance syncs changes from every server this often (0: only when asked). A full sync, which also drops what a server no longer has, runs once a day.
+
+- =media.continue_minutes= (integer, 0 to 1440; default =5=) :: How long the "continue watching" list is kept before it is read again.
+
+- =media.disabled= (string-list; default empty list) :: Backends whose servers are not synced ("jellyfin", "plex"); their items stay playable.
+
 * =logging=
 Diagnostics.
 

@@ -579,6 +579,15 @@ build_body(
 	gtk_box_append(GTK_BOX(page->body), media);
 	gtk_box_append(GTK_BOX(page->body), columns);
 
+	/* a movie, show or album: playback, its seasons and episodes or tracks */
+	if (page->window != NULL)
+	{
+		GtkWidget *playback = launch_gtk_media_section(page->window, page->item);
+
+		if (playback != NULL)
+			gtk_box_append(GTK_BOX(left), playback);
+	}
+
 	/* profiles, with the exact command each runs */
 	gtk_box_append(GTK_BOX(left), section("Launch profiles"));
 	list = boxed_list();
@@ -727,8 +736,9 @@ build_body(
 		gtk_box_append(GTK_BOX(right), list);
 	}
 
-	/* save games: where they are and their backups */
-	if (page->window != NULL)
+	/* save games: where they are and their backups (not for media) */
+	if (page->window != NULL &&
+	    !launch_media_manager_owns_item(launch_app_get_media(launch_gtk_window_get_app(page->window)), page->item))
 		gtk_box_append(GTK_BOX(right), launch_gtk_saves_section(page->window, page->item));
 
 	/* where its windows go, when gowl is running */
@@ -751,7 +761,8 @@ build_body(
 		GtkWidget *label;
 
 		if (g_str_has_prefix(entry->key, "protondb_") || g_str_has_suffix(entry->key, "_compat") ||
-		    g_str_has_suffix(entry->key, "_compat_notes") || g_strcmp0(entry->key, "save_paths") == 0)
+		    g_str_has_suffix(entry->key, "_compat_notes") || g_strcmp0(entry->key, "save_paths") == 0 ||
+		    g_str_has_prefix(entry->key, "media_"))
 			continue;
 		if (list == NULL)
 		{

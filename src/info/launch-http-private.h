@@ -21,6 +21,10 @@ G_BEGIN_DECLS
 /* the largest response read: an image or a JSON document */
 #define LAUNCH_HTTP_MAX_BYTES (25 * 1024 * 1024)
 
+/* object data on a SoupSession: accept any TLS certificate (set only for
+ * a media server whose `verify_tls` you turned off) */
+#define LAUNCH_HTTP_INSECURE "launch-http-insecure"
+
 SoupSession *
 launch_http_session_new(
 	void

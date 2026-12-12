@@ -29,6 +29,9 @@ In a crispy =init.c= the same is an =(require 'librelaunch)= evaluated at start;
 | =librelaunch-sessions= | the launch history |
 | =librelaunch-stop= | stop an item's running session (needs a running instance) |
 | =librelaunch-scan= | scan every provider; with =C-u=, one |
+| =librelaunch-media-continue= | continue watching on every media server: complete over "Show · S01E02 · Title" (annotated with how far in), then play it |
+| =librelaunch-media-episodes= | choose a show or album, then one of its episodes or tracks, and play it |
+| =librelaunch-media-sync= | sync the media servers; with =C-u=, a full sync |
 
 ** The library table
 | Key | Does |

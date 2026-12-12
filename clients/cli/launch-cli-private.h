@@ -122,6 +122,14 @@ cli_find_verb(
 	const gchar *name
 );
 
+/* -- the media verb (launch-cli-media.c) -- */
+gint
+cli_verb_media(
+	CliContext  *cli,
+	gint         argc,
+	gchar      **argv
+);
+
 G_END_DECLS
 
 #endif /* LAUNCH_CLI_PRIVATE_H */

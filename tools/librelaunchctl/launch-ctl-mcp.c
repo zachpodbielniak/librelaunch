@@ -27,7 +27,7 @@ static const CtlTool tools[] = {
 	{ "list_items", "items.list",
 	  "List library items, optionally filtered.",
 	  "{\"type\":\"object\",\"properties\":{"
-	  "\"kind\":{\"type\":\"string\",\"enum\":[\"app\",\"game\",\"rom\",\"tool\",\"link\"]},"
+	  "\"kind\":{\"type\":\"string\",\"enum\":[\"app\",\"game\",\"rom\",\"tool\",\"link\",\"movie\",\"show\",\"album\"]},"
 	  "\"provider\":{\"type\":\"string\"},\"tag\":{\"type\":\"string\"},"
 	  "\"favorites\":{\"type\":\"boolean\"},\"hidden\":{\"type\":\"boolean\"},"
 	  "\"limit\":{\"type\":\"integer\"}}}" },
@@ -62,7 +62,7 @@ static const CtlTool tools[] = {
 	  "\"kind\":{\"type\":\"string\"}},\"required\":[\"item\",\"url\"]}" },
 	{ "query_library", "query",
 	  "Run an LQL query over the library, e.g. items | filter \"rpg\" in tags | sort playtime DESC | limit 5. "
-	  "Sources: items, sessions, tags, collections.",
+	  "Sources: items, sessions, tags, collections, backups, media_servers.",
 	  "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"}},\"required\":[\"query\"]}" },
 	{ "scan_library", "scan", "Scan providers for new or changed items.",
 	  "{\"type\":\"object\",\"properties\":{\"provider\":{\"type\":\"string\"}}}" },
@@ -90,6 +90,28 @@ static const CtlTool tools[] = {
 	  "Restore items' newest save backup (or a given backup id for one item); the current saves are backed up first.",
 	  "{\"type\":\"object\",\"properties\":{\"items\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},"
 	  "\"backup\":{\"type\":\"integer\"}},\"required\":[\"items\"]}" },
+	{ "list_media_servers", "media.servers",
+	  "The media servers added (Jellyfin, Plex; any number of each), with when each was last synced. Never tokens.",
+	  "{\"type\":\"object\",\"properties\":{\"backend\":{\"type\":\"string\"}}}" },
+	{ "sync_media", "media.sync",
+	  "Sync media servers into the library (one by name or id, or all); full=true also removes what a server no "
+	  "longer has.",
+	  "{\"type\":\"object\",\"properties\":{\"server\":{\"type\":\"string\"},\"full\":{\"type\":\"boolean\"}}}" },
+	{ "media_continue", "media.continue",
+	  "What to resume and the next episodes, across every media server, newest first.",
+	  "{\"type\":\"object\",\"properties\":{\"refresh\":{\"type\":\"boolean\"}}}" },
+	{ "media_episodes", "media.children",
+	  "A show's seasons, a season's episodes (ref = the season's ref), or an album's tracks.",
+	  "{\"type\":\"object\",\"properties\":{" ITEM_PROP ",\"ref\":{\"type\":\"string\"}},\"required\":[\"item\"]}" },
+	{ "play_media", "media.play",
+	  "Play a movie, show (its next episode) or album with mpv; entry plays one episode or track by its ref; start "
+	  "is in milliseconds (-1 resumes).",
+	  "{\"type\":\"object\",\"properties\":{" ITEM_PROP ",\"entry\":{\"type\":\"string\"},"
+	  "\"start\":{\"type\":\"integer\"}},\"required\":[\"item\"]}" },
+	{ "mark_watched", "media.set_played",
+	  "Mark a media item, or one episode or track (entry = its ref), watched or (played=false) unwatched.",
+	  "{\"type\":\"object\",\"properties\":{" ITEM_PROP ",\"entry\":{\"type\":\"string\"},"
+	  "\"played\":{\"type\":\"boolean\"}},\"required\":[\"item\"]}" },
 };
 
 typedef struct
