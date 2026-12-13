@@ -35,6 +35,7 @@ struct _LaunchGtkWindow
 	LaunchApp            *app;
 	LaunchConfig         *config;
 	LaunchLibrary        *library;
+	GtkWidget            *item_menu;     /* weak: the open item menu */
 	LaunchService        *service;
 	LaunchKeymap         *keymap;
 	LaunchCommands       *commands;
@@ -1715,6 +1716,51 @@ COMMAND(cmd_edit_profile)
 	return TRUE;
 }
 
+static void popup_item_menu(LaunchGtkWindow *self, LaunchItem *item, GtkWidget *anchor, gdouble x, gdouble y);
+
+/* the card or row now showing @position, if it is on screen */
+static GtkWidget *
+cell_at(
+	GtkWidget *widget,
+	guint      position
+){
+	GtkWidget *child;
+
+	for (child = gtk_widget_get_first_child(widget); child != NULL; child = gtk_widget_get_next_sibling(child))
+	{
+		GtkListItem *list_item = g_object_get_data(G_OBJECT(child), "list-item");
+		GtkWidget *found;
+
+		if (list_item != NULL && gtk_list_item_get_position(list_item) == position)
+			return child;
+		/* cells sit one level down, inside the view's own item widgets */
+		if (GTK_IS_WIDGET(child) && (found = gtk_widget_get_first_child(child)) != NULL &&
+		    (list_item = g_object_get_data(G_OBJECT(found), "list-item")) != NULL &&
+		    gtk_list_item_get_position(list_item) == position)
+			return found;
+	}
+	return NULL;
+}
+
+/* the item menu from the keyboard: over the selected card, or the view */
+COMMAND(cmd_item_menu)
+{
+	LaunchGtkWindow *self = WINDOW(user_data);
+	LaunchItem *item = launch_gtk_window_get_selected(self);
+	GtkWidget *view = showing_list(self) ? GTK_WIDGET(self->list) : GTK_WIDGET(self->grid);
+	GtkWidget *cell;
+
+	(void)argument; (void)error;
+	if (item == NULL)
+		return TRUE;
+	cell = cell_at(view, gtk_single_selection_get_selected(self->selection));
+	if (cell != NULL)
+		popup_item_menu(self, item, cell, gtk_widget_get_width(cell) / 2.0, gtk_widget_get_height(cell) / 3.0);
+	else
+		popup_item_menu(self, item, view, gtk_widget_get_width(view) / 3.0, gtk_widget_get_height(view) / 4.0);
+	return TRUE;
+}
+
 /* add-item [PROGRAM-OR-ADDRESS]: the Add item dialog, optionally started with a target */
 COMMAND(cmd_add_item)
 {
@@ -1810,6 +1856,7 @@ register_commands(
 		{ "toggle-watched", "Mark the selected media item watched or unwatched", cmd_toggle_watched },
 		{ "media-servers", "Add, sync and remove media servers (Jellyfin, Plex)", cmd_media_servers },
 		{ "sync-media", "Sync the media servers now", cmd_sync_media },
+		{ "item-menu", "Show the selected item's menu (as a right click does)", cmd_item_menu },
 		{ "add-item", "Add your own program, script, game or link", cmd_add_item },
 		{ "edit-item", "Edit the selected item (title, kind, tags, artwork)", cmd_edit_item },
 		{ "remove-item", "Remove the selected item from the library", cmd_remove_item },
@@ -1977,6 +2024,174 @@ launch_gtk_window_feed_keys(
 	}
 }
 
+/* -- the item menu (right click on a card or row) ---------------------------------------- */
+
+static void
+on_menu_command(
+	GtkButton *button,
+	gpointer   user_data
+){
+	LaunchGtkWindow *self = user_data;
+	GtkWidget *popover = gtk_widget_get_ancestor(GTK_WIDGET(button), GTK_TYPE_POPOVER);
+	g_autofree gchar *command = g_strdup(g_object_get_data(G_OBJECT(button), "command"));
+
+	/* close first: the command may open a dialog or the minibuffer */
+	if (popover != NULL)
+		gtk_popover_popdown(GTK_POPOVER(popover));
+	launch_gtk_window_run_command(self, command);
+}
+
+static void
+menu_button(
+	LaunchGtkWindow *self,
+	GtkWidget       *box,
+	const gchar     *icon,
+	const gchar     *label,
+	const gchar     *command
+){
+	GtkWidget *button = gtk_button_new();
+	GtkWidget *content = adw_button_content_new();
+
+	adw_button_content_set_icon_name(ADW_BUTTON_CONTENT(content), icon);
+	adw_button_content_set_label(ADW_BUTTON_CONTENT(content), label);
+	gtk_widget_set_halign(content, GTK_ALIGN_START);
+	gtk_button_set_child(GTK_BUTTON(button), content);
+	gtk_widget_add_css_class(button, "flat");
+	g_object_set_data_full(G_OBJECT(button), "command", g_strdup(command), g_free);
+	g_signal_connect(button, "clicked", G_CALLBACK(on_menu_command), self);
+	gtk_box_append(GTK_BOX(box), button);
+}
+
+static void
+menu_separator(
+	GtkWidget *box
+){
+	GtkWidget *separator = gtk_separator_new(GTK_ORIENTATION_HORIZONTAL);
+
+	gtk_widget_set_margin_top(separator, 4);
+	gtk_widget_set_margin_bottom(separator, 4);
+	gtk_box_append(GTK_BOX(box), separator);
+}
+
+/*
+ * the item menu: what the selected item's commands do, by its state
+ * (stop while it runs, unfavourite a favourite, the media entries for
+ * movies, shows and albums), shown over @anchor at (@x, @y); every entry
+ * runs a named command on the selection, so it is the same as M-x
+ */
+static void
+popup_item_menu(
+	LaunchGtkWindow *self,
+	LaunchItem      *item,
+	GtkWidget       *anchor,
+	gdouble          x,
+	gdouble          y
+){
+	GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+	GtkWidget *popover;
+	GdkRectangle where;
+	LaunchItemKind kind = launch_item_get_kind(item);
+	gboolean media = kind == LAUNCH_ITEM_KIND_MOVIE || kind == LAUNCH_ITEM_KIND_SHOW || kind == LAUNCH_ITEM_KIND_ALBUM;
+
+	gtk_widget_add_css_class(box, "launch-item-menu");
+	if (item_is_running(self, item))
+		menu_button(self, box, "media-playback-stop-symbolic", "Stop", "stop-session");
+	else
+		menu_button(self, box, "media-playback-start-symbolic", media ? "Play" : "Launch", "launch-item");
+	if (kind == LAUNCH_ITEM_KIND_SHOW || kind == LAUNCH_ITEM_KIND_ALBUM)
+		menu_button(self, box, "view-list-bullet-symbolic", kind == LAUNCH_ITEM_KIND_SHOW ? "Play an episode…"
+		            : "Play a track…", "play-episode");
+	if (!media)
+		menu_button(self, box, "view-more-horizontal-symbolic", "Launch with profile…", "launch-with-profile");
+	menu_button(self, box, "go-next-symbolic", "Open its page", "open-item");
+	menu_separator(box);
+	menu_button(self, box, launch_item_get_favorite(item) ? "non-starred-symbolic" : "starred-symbolic",
+	            launch_item_get_favorite(item) ? "Remove from favourites" : "Add to favourites", "toggle-favorite");
+	if (media)
+		menu_button(self, box, "object-select-symbolic", "Mark watched or unwatched", "toggle-watched");
+	menu_button(self, box, "tag-symbolic", "Tag…", "tag-item");
+	menu_button(self, box, "folder-new-symbolic", "Add to collection…", "add-to-collection");
+	menu_button(self, box, "document-edit-symbolic", "Edit…", "edit-item");
+	if (!media)
+		menu_button(self, box, "document-properties-symbolic", "Edit default profile…", "edit-profile");
+	menu_separator(box);
+	menu_button(self, box, launch_item_get_hidden(item) ? "view-reveal-symbolic" : "view-conceal-symbolic",
+	            launch_item_get_hidden(item) ? "Show in the library" : "Hide from the library", "toggle-hidden");
+	menu_button(self, box, "user-trash-symbolic", "Remove…", "remove-item");
+
+	popover = gtk_popover_new();
+	gtk_popover_set_has_arrow(GTK_POPOVER(popover), FALSE);
+	gtk_widget_set_halign(popover, GTK_ALIGN_START);
+	gtk_popover_set_child(GTK_POPOVER(popover), box);
+	gtk_widget_set_parent(popover, anchor);
+	where.x = (gint)x;
+	where.y = (gint)y;
+	where.width = 1;
+	where.height = 1;
+	gtk_popover_set_pointing_to(GTK_POPOVER(popover), &where);
+	/* unparented when closed: the card may be recycled meanwhile */
+	g_signal_connect(popover, "closed", G_CALLBACK(gtk_widget_unparent), NULL);
+	if (self->item_menu != NULL)
+		g_object_remove_weak_pointer(G_OBJECT(self->item_menu), (gpointer *)&self->item_menu);
+	self->item_menu = popover;
+	g_object_add_weak_pointer(G_OBJECT(popover), (gpointer *)&self->item_menu);
+	gtk_popover_popup(GTK_POPOVER(popover));
+}
+
+/* right click (or a long press) on a card or row: select it, then its menu */
+static void
+on_item_pressed(
+	GtkGesture *gesture,
+	gdouble     x,
+	gdouble     y,
+	gpointer    user_data
+){
+	LaunchGtkWindow *self = user_data;
+	GtkWidget *cell = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(gesture));
+	GtkListItem *list_item = g_object_get_data(G_OBJECT(cell), "list-item");
+	LaunchItem *item;
+	guint position;
+
+	if (list_item == NULL || (item = gtk_list_item_get_item(list_item)) == NULL)
+		return;
+	position = gtk_list_item_get_position(list_item);
+	if (position != GTK_INVALID_LIST_POSITION)
+		select_position(self, position);
+	gtk_gesture_set_state(gesture, GTK_EVENT_SEQUENCE_CLAIMED);
+	popup_item_menu(self, item, cell, x, y);
+}
+
+static void
+on_item_right_click(
+	GtkGestureClick *gesture,
+	gint             n_press,
+	gdouble          x,
+	gdouble          y,
+	gpointer         user_data
+){
+	(void)n_press;
+	on_item_pressed(GTK_GESTURE(gesture), x, y, user_data);
+}
+
+/* the item menu on a card or row: right click, or a long press on touch */
+static void
+add_item_menu(
+	LaunchGtkWindow *self,
+	GtkWidget       *cell,
+	GtkListItem     *list_item
+){
+	GtkGesture *click = gtk_gesture_click_new();
+	GtkGesture *press = gtk_gesture_long_press_new();
+
+	g_object_set_data(G_OBJECT(cell), "list-item", list_item);
+	gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(click), GDK_BUTTON_SECONDARY);
+	g_signal_connect(click, "pressed", G_CALLBACK(on_item_right_click), self);
+	gtk_widget_add_controller(cell, GTK_EVENT_CONTROLLER(click));
+	gtk_gesture_single_set_touch_only(GTK_GESTURE_SINGLE(press), TRUE);
+	g_signal_connect(press, "pressed", G_CALLBACK(on_item_pressed), self);
+	gtk_widget_add_controller(cell, GTK_EVENT_CONTROLLER(press));
+}
+
 /* -- cards -------------------------------------------------------------------------------- */
 
 static void
@@ -2033,6 +2248,7 @@ card_setup(
 	g_object_set_data(G_OBJECT(card), "running", running);
 	g_object_set_data(G_OBJECT(card), "title", title);
 	g_object_set_data(G_OBJECT(card), "subtitle", subtitle);
+	add_item_menu(self, card, list_item);
 	gtk_list_item_set_child(list_item, card);
 }
 
@@ -2140,6 +2356,7 @@ row_setup(
 	g_object_set_data(G_OBJECT(row), "title", title);
 	g_object_set_data(G_OBJECT(row), "subtitle", subtitle);
 	g_object_set_data(G_OBJECT(row), "tags", tags);
+	add_item_menu(self, row, list_item);
 	gtk_list_item_set_child(list_item, row);
 }
 
@@ -3492,6 +3709,33 @@ launch_gtk_window_set_search(
 ){
 	g_return_if_fail(LAUNCH_IS_GTK_WINDOW(self));
 	gtk_editable_set_text(GTK_EDITABLE(self->search), text);
+}
+
+/*
+ * launch_gtk_window_get_item_menu:
+ *
+ * The labels of the item menu when it is open, one per line, else %NULL
+ * (for screenshot checks: a popover is a surface of its own, which a
+ * window screenshot does not show).
+ */
+gchar *
+launch_gtk_window_get_item_menu(
+	LaunchGtkWindow *self
+){
+	GString *labels;
+	GtkWidget *box;
+	GtkWidget *child;
+
+	g_return_val_if_fail(LAUNCH_IS_GTK_WINDOW(self), NULL);
+	if (self->item_menu == NULL || !gtk_widget_get_visible(self->item_menu))
+		return NULL;
+	labels = g_string_new(NULL);
+	box = gtk_popover_get_child(GTK_POPOVER(self->item_menu));
+	for (child = gtk_widget_get_first_child(box); child != NULL; child = gtk_widget_get_next_sibling(child))
+		if (GTK_IS_BUTTON(child))
+			g_string_append_printf(labels, "%s\n",
+			                       adw_button_content_get_label(ADW_BUTTON_CONTENT(gtk_button_get_child(GTK_BUTTON(child)))));
+	return g_string_free(labels, FALSE);
 }
 
 /*

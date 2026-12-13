@@ -182,6 +182,31 @@ check_toggle_view(
 	}
 }
 
+/*
+ * the "item-menu" page opens the selected item's menu (what a right click
+ * shows) and fails the run unless it is open with its entries; a popover
+ * is its own surface, so the screenshot cannot show it
+ */
+static void
+check_item_menu(
+	LaunchGtkWindow *window
+){
+	g_autofree gchar *labels = NULL;
+	static const gchar * const wanted[] = { "Launch\n", "Open its page\n", "Edit…\n", "Remove…\n", NULL };
+	guint i;
+
+	launch_gtk_window_select_item(window, richest_item(window));
+	launch_gtk_window_run_command(window, "item-menu");
+	labels = launch_gtk_window_get_item_menu(window);
+	for (i = 0; wanted[i] != NULL; i++)
+		if (labels == NULL || strstr(labels, wanted[i]) == NULL)
+		{
+			g_printerr("item-menu: the menu is %s; \"%.*s\" is missing\n", labels == NULL ? "not open" : "open",
+			           (gint)strlen(wanted[i]) - 1, wanted[i]);
+			exit(1);
+		}
+}
+
 /* puts the window into the requested state, then renders a moment later */
 static gboolean
 shot_prepare(
@@ -204,6 +229,8 @@ shot_prepare(
 			launch_gtk_window_show_detail(window, best);
 			launch_gtk_window_run_command(window, "edit-profile");
 		}
+		else if (g_strcmp0(shot->page, "item-menu") == 0)
+			check_item_menu(window);
 		else if (g_strcmp0(shot->page, "add-item") == 0)
 			launch_gtk_window_run_command(window, "add-item");
 		else if (g_strcmp0(shot->page, "edit-item") == 0)

@@ -69,5 +69,8 @@ Later: Plex's JWT sign-in, transcoding for players and links that need it, more 
 - a =+= in the header and an Add item dialog: a program with its arguments, or a link (the new =link= provider: a URI or a file opened with =xdg-open=), with title, kind, tags, description, icon and cover; dropping a file on the library starts it;
 - an Edit item dialog for any item and a confirmed Remove, from the item's page and the =edit-item= / =remove-item= commands, with keys in every profile.
 
+* DONE M17 The item menu (v0.18.0)
+- right click (or long press) a card or list row for its menu: launch/stop, episodes, profiles, page, favourite, watched, tag, collection, edit, hide, remove; =item-menu= opens it from the keyboard.
+
 * TODO Later
 Achievements, a web client, the htmx-glib web client for a phone, playtime reports into org.
