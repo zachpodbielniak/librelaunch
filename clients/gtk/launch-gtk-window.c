@@ -36,6 +36,9 @@ struct _LaunchGtkWindow
 	LaunchConfig         *config;
 	LaunchLibrary        *library;
 	GtkWidget            *item_menu;     /* weak: the open item menu */
+	GtkWidget            *jump_back;     /* the "Jump back in" row */
+	GtkWidget            *jump_tiles;    /* its tiles */
+	gchar                *jump_ids;      /* the ids it shows, to skip rebuilds */
 	LaunchService        *service;
 	LaunchKeymap         *keymap;
 	LaunchCommands       *commands;
@@ -1761,6 +1764,29 @@ COMMAND(cmd_item_menu)
 	return TRUE;
 }
 
+/*
+ * random-item: something to play from the view on show, the backlog and
+ * the never-played first; selected, its page opened, with a toast
+ */
+COMMAND(cmd_random_item)
+{
+	LaunchGtkWindow *self = WINDOW(user_data);
+	g_autoptr(LaunchItem) item = launch_library_pick_random(self->library, G_LIST_MODEL(self->selection), TRUE);
+	g_autofree gchar *text = NULL;
+
+	(void)argument; (void)error;
+	if (item == NULL)
+	{
+		launch_gtk_window_toast(self, "Nothing here to pick from");
+		return TRUE;
+	}
+	launch_gtk_window_select_item(self, item);
+	launch_gtk_window_show_detail(self, item);
+	text = g_strdup_printf("How about %s?", launch_item_get_title(item));
+	launch_gtk_window_toast(self, text);
+	return TRUE;
+}
+
 /* add-item [PROGRAM-OR-ADDRESS]: the Add item dialog, optionally started with a target */
 COMMAND(cmd_add_item)
 {
@@ -1856,6 +1882,7 @@ register_commands(
 		{ "toggle-watched", "Mark the selected media item watched or unwatched", cmd_toggle_watched },
 		{ "media-servers", "Add, sync and remove media servers (Jellyfin, Plex)", cmd_media_servers },
 		{ "sync-media", "Sync the media servers now", cmd_sync_media },
+		{ "random-item", "Pick something to play (the backlog and the never played first)", cmd_random_item },
 		{ "item-menu", "Show the selected item's menu (as a right click does)", cmd_item_menu },
 		{ "add-item", "Add your own program, script, game or link", cmd_add_item },
 		{ "edit-item", "Edit the selected item (title, kind, tags, artwork)", cmd_edit_item },
@@ -2902,6 +2929,173 @@ on_sidebar_activated(
 	on_minibuffer_accepted(NULL, "switch-collection", g_object_get_data(G_OBJECT(row), "target"), user_data);
 }
 
+/* -- jump back in --------------------------------------------------------------------- */
+
+#define JUMP_BACK_ITEMS (8)
+
+/* "2 days ago · 6h 52m" */
+static gchar *
+jump_subtitle(
+	LaunchItem *item
+){
+	g_autoptr(GDateTime) now = g_date_time_new_now_local();
+	gint64 ago = g_date_time_to_unix(now) - launch_item_get_last_played(item);
+	gint64 playtime = launch_item_get_playtime(item);
+	g_autofree gchar *when = NULL;
+
+	if (ago < 3600)
+		when = g_strdup("just now");
+	else if (ago < 86400)
+		when = g_strdup_printf("%" G_GINT64_FORMAT "h ago", ago / 3600);
+	else if (ago < 2 * 86400)
+		when = g_strdup("yesterday");
+	else if (ago < 30 * 86400)
+		when = g_strdup_printf("%" G_GINT64_FORMAT " days ago", ago / 86400);
+	else
+	{
+		g_autoptr(GDateTime) then = g_date_time_new_from_unix_local(launch_item_get_last_played(item));
+
+		when = g_date_time_format(then, "%b %e");
+	}
+	if (playtime >= 3600)
+		return g_strdup_printf("%s · %" G_GINT64_FORMAT "h %02" G_GINT64_FORMAT "m", when, playtime / 3600,
+		                       (playtime % 3600) / 60);
+	if (playtime >= 60)
+		return g_strdup_printf("%s · %" G_GINT64_FORMAT "m", when, playtime / 60);
+	return g_steal_pointer(&when);
+}
+
+/* a tile launches its item */
+static void
+on_jump_clicked(
+	GtkButton *button,
+	gpointer   user_data
+){
+	LaunchGtkWindow *self = user_data;
+	LaunchItem *item = launch_library_get_item_by_id(self->library, g_object_get_data(G_OBJECT(button), "item-id"));
+	g_autoptr(GError) error = NULL;
+
+	if (item == NULL)
+		return;
+	if (launch_service_launch(self->service, item, NULL, &error) == NULL)
+	{
+		launch_gtk_window_toast(self, error->message);
+		return;
+	}
+	{
+		g_autofree gchar *text = g_strdup_printf("Launched %s", launch_item_get_title(item));
+
+		launch_gtk_window_toast(self, text);
+	}
+}
+
+/* right click on a tile: the item's menu, when the item is in the view */
+static void
+on_jump_right_click(
+	GtkGestureClick *gesture,
+	gint             n_press,
+	gdouble          x,
+	gdouble          y,
+	gpointer         user_data
+){
+	LaunchGtkWindow *self = user_data;
+	GtkWidget *tile = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(gesture));
+	LaunchItem *item = launch_library_get_item_by_id(self->library, g_object_get_data(G_OBJECT(tile), "item-id"));
+
+	(void)n_press;
+	if (item != NULL && launch_gtk_window_select_item(self, item))
+	{
+		gtk_gesture_set_state(GTK_GESTURE(gesture), GTK_EVENT_SEQUENCE_CLAIMED);
+		popup_item_menu(self, item, tile, x, y);
+	}
+}
+
+static GtkWidget *
+jump_tile(
+	LaunchGtkWindow *self,
+	LaunchItem      *item
+){
+	GtkWidget *button = gtk_button_new();
+	GtkWidget *box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+	GtkWidget *texts = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+	GtkWidget *cover = launch_gtk_cover_new(self->library, FALSE);
+	GtkWidget *title = gtk_label_new(launch_item_get_title(item));
+	g_autofree gchar *subtitle_text = jump_subtitle(item);
+	GtkWidget *subtitle = gtk_label_new(subtitle_text);
+	g_autofree gchar *tooltip = g_strdup_printf("Launch %s (right click for more)", launch_item_get_title(item));
+	GtkGesture *click = gtk_gesture_click_new();
+
+	launch_gtk_cover_set_item(LAUNCH_GTK_COVER(cover), item);
+	launch_gtk_cover_set_size(LAUNCH_GTK_COVER(cover), 48, 72);
+	gtk_widget_add_css_class(cover, "launch-list-cover");
+	gtk_widget_add_css_class(title, "launch-card-title");
+	gtk_label_set_xalign(GTK_LABEL(title), 0.0f);
+	gtk_label_set_ellipsize(GTK_LABEL(title), PANGO_ELLIPSIZE_END);
+	gtk_label_set_max_width_chars(GTK_LABEL(title), 18);
+	gtk_label_set_width_chars(GTK_LABEL(title), 18);
+	gtk_widget_add_css_class(subtitle, "launch-card-subtitle");
+	gtk_label_set_xalign(GTK_LABEL(subtitle), 0.0f);
+	gtk_label_set_ellipsize(GTK_LABEL(subtitle), PANGO_ELLIPSIZE_END);
+	gtk_label_set_max_width_chars(GTK_LABEL(subtitle), 18);
+	gtk_widget_set_valign(texts, GTK_ALIGN_CENTER);
+	gtk_box_append(GTK_BOX(texts), title);
+	gtk_box_append(GTK_BOX(texts), subtitle);
+	gtk_box_append(GTK_BOX(box), cover);
+	gtk_box_append(GTK_BOX(box), texts);
+	gtk_button_set_child(GTK_BUTTON(button), box);
+	gtk_widget_add_css_class(button, "launch-jump-tile");
+	gtk_widget_set_tooltip_text(button, tooltip);
+	g_object_set_data_full(G_OBJECT(button), "item-id", g_strdup(launch_item_get_id(item)), g_free);
+	g_signal_connect(button, "clicked", G_CALLBACK(on_jump_clicked), self);
+	gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(click), GDK_BUTTON_SECONDARY);
+	g_signal_connect(click, "pressed", G_CALLBACK(on_jump_right_click), self);
+	gtk_widget_add_controller(button, GTK_EVENT_CONTROLLER(click));
+	return button;
+}
+
+/*
+ * the "Jump back in" row: shown above All items (not while searching,
+ * not in couch mode) with what you played last; rebuilt only when what
+ * it would show changed (the order, or an item's last play)
+ */
+static void
+update_jump_back(
+	LaunchGtkWindow *self
+){
+	g_autoptr(GPtrArray) recent = NULL;
+	g_autoptr(GString) ids = NULL;
+	GtkWidget *child;
+	gboolean show;
+	guint i;
+
+	if (self->jump_back == NULL)
+		return;
+	show = self->config->ui.jump_back_in && self->view == VIEW_LIBRARY && self->search_error == NULL &&
+	       *gtk_editable_get_text(GTK_EDITABLE(self->search)) == '\0' &&
+	       !gtk_widget_has_css_class(GTK_WIDGET(self), "launch-couch");
+	recent = show ? launch_library_list_recent(self->library, JUMP_BACK_ITEMS) : NULL;
+	show = show && recent->len > 0;
+	gtk_widget_set_visible(self->jump_back, show);
+	if (!show)
+		return;
+	ids = g_string_new(NULL);
+	for (i = 0; i < recent->len; i++)
+	{
+		LaunchItem *item = g_ptr_array_index(recent, i);
+
+		g_string_append_printf(ids, "%s@%" G_GINT64_FORMAT "@%s;", launch_item_get_id(item),
+		                       launch_item_get_last_played(item), launch_item_get_title(item));
+	}
+	if (g_strcmp0(ids->str, self->jump_ids) == 0)
+		return;
+	g_free(self->jump_ids);
+	self->jump_ids = g_strdup(ids->str);
+	while ((child = gtk_widget_get_first_child(self->jump_tiles)) != NULL)
+		gtk_box_remove(GTK_BOX(self->jump_tiles), child);
+	for (i = 0; i < recent->len; i++)
+		gtk_box_append(GTK_BOX(self->jump_tiles), jump_tile(self, g_ptr_array_index(recent, i)));
+}
+
 /* -- heading and sessions ---------------------------------------------------------------- */
 
 static void
@@ -2917,6 +3111,7 @@ update_heading(
 	else
 		count = g_strdup_printf("%u items", n_visible(self));
 	gtk_label_set_text(self->subheading, count);
+	update_jump_back(self);
 	gtk_stack_set_visible_child_name(self->views, n_visible(self) == 0 ? "empty"
 	                                 : g_strcmp0(self->config->ui.view, "list") == 0 ? "list" : "grid");
 	/* the layout button shows the layout it switches to */
@@ -3226,6 +3421,15 @@ on_scan_clicked(
 }
 
 static void
+on_random_clicked(
+	GtkButton *button,
+	gpointer   user_data
+){
+	(void)button;
+	launch_gtk_window_run_command(user_data, "random-item");
+}
+
+static void
 on_add_clicked(
 	GtkButton *button,
 	gpointer   user_data
@@ -3468,6 +3672,13 @@ build_library_page(
 		g_signal_connect(add, "clicked", G_CALLBACK(on_add_clicked), self);
 		adw_header_bar_pack_start(ADW_HEADER_BAR(header), add);
 	}
+	{
+		GtkWidget *random = gtk_button_new_from_icon_name("media-playlist-shuffle-symbolic");
+
+		gtk_widget_set_tooltip_text(random, "Surprise me: pick something to play from this view");
+		g_signal_connect(random, "clicked", G_CALLBACK(on_random_clicked), self);
+		adw_header_bar_pack_start(ADW_HEADER_BAR(header), random);
+	}
 	self->search = GTK_SEARCH_ENTRY(gtk_search_entry_new());
 	gtk_search_entry_set_placeholder_text(self->search, "Search, or | filter LQL…");
 	gtk_widget_add_css_class(GTK_WIDGET(self->search), "launch-search");
@@ -3503,8 +3714,29 @@ build_library_page(
 	gtk_box_append(GTK_BOX(headings), GTK_WIDGET(self->heading));
 	gtk_box_append(GTK_BOX(headings), GTK_WIDGET(self->subheading));
 
+	/* jump back in: a row of what you played last, above All items */
+	{
+		GtkWidget *label = gtk_label_new("JUMP BACK IN");
+		GtkWidget *scroller = gtk_scrolled_window_new();
+
+		gtk_widget_add_css_class(label, "launch-section-title");
+		gtk_label_set_xalign(GTK_LABEL(label), 0.0f);
+		self->jump_tiles = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+		gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroller), GTK_POLICY_AUTOMATIC, GTK_POLICY_NEVER);
+		gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroller), self->jump_tiles);
+		/* the row never asks for its tiles' width: the window may be narrow */
+		gtk_scrolled_window_set_propagate_natural_width(GTK_SCROLLED_WINDOW(scroller), FALSE);
+		gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(scroller), TRUE);
+		self->jump_back = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+		gtk_widget_add_css_class(self->jump_back, "launch-jump-back");
+		gtk_box_append(GTK_BOX(self->jump_back), label);
+		gtk_box_append(GTK_BOX(self->jump_back), scroller);
+		gtk_widget_set_visible(self->jump_back, FALSE);
+	}
+
 	content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
 	gtk_box_append(GTK_BOX(content), headings);
+	gtk_box_append(GTK_BOX(content), self->jump_back);
 	gtk_box_append(GTK_BOX(content), GTK_WIDGET(self->views));
 
 	toolbar = adw_toolbar_view_new();
@@ -3566,6 +3798,7 @@ launch_gtk_window_finalize(
 	self = LAUNCH_GTK_WINDOW(object);
 	g_free(self->view_arg);
 	g_free(self->view_title);
+	g_free(self->jump_ids);
 	g_free(self->search_error);
 	G_OBJECT_CLASS(launch_gtk_window_parent_class)->finalize(object);
 }

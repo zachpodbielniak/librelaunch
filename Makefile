@@ -45,6 +45,7 @@ LIB_SOURCES = \
 	src/store/launch-library-records.c \
 	src/store/launch-library-saves.c \
 	src/store/launch-library-media.c \
+	src/store/launch-library-picks.c \
 	src/store/launch-library-transfer.c \
 	src/launch/launch-command.c \
 	src/launch/launch-session.c \

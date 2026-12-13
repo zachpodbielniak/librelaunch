@@ -25,7 +25,7 @@ With =library.scan_on_start= (the default) the primary window scans every enable
 | Area | What it shows |
 |------+---------------|
 | Sidebar | Views (all items, favourites, recently played, running), media (continue watching, each media server with its count and, below it, the libraries it provides with theirs (the arrow folds them), /Media servers…/; only once a server is added), collections, smart collections (saved LQL queries), providers (each provider that has items, with its count) and tags. Collapsible (=toggle-sidebar=); =previous-view= / =next-view= step through it. |
-| Header | Sidebar toggle, =+= (the Add item dialog: see [[*Adding your own items][below]]), the search entry, the layout switch (it shows the layout it switches to: a grid icon in the list, a list icon in the grid; also =t v=, =C-x t v= in the emacs profile, =toggle-view= from =M-x=, or =ui.view: grid= in the configuration), scan, preferences. |
+| Header | Sidebar toggle, =+= (the Add item dialog: see [[*Adding your own items][below]]), shuffle (=random-item=: something to play from the view on show),  the search entry, the layout switch (it shows the layout it switches to: a grid icon in the list, a list icon in the grid; also =t v=, =C-x t v= in the emacs profile, =toggle-view= from =M-x=, or =ui.view: grid= in the configuration), scan, preferences. |
 | Grid | Cover cards in 2:3; the card under the cursor lifts and glows in the accent colour. A star marks favourites, a dot marks running items. Right click a card (or a list row; a long press on a touch screen; =item-menu=, =m=, =S-F10= from the keyboard) for its menu: launch or stop, play an episode or track, launch with a profile, open its page, favourite, watched, tag, add to a collection, edit, edit its default profile, hide, remove. Each entry runs the command of the same name on the item, as =M-x= would. =ui.card_size= (or =C-+= / =C--=, or Ctrl+scroll) sets the width. |
 | List | One compact row per item: monogram, title, kind, playtime, tags. |
 | Detail page | Edit and remove buttons in its header (the Edit item dialog), a blurred hero of the cover, chips (kind, provider, tags), the description, stat chips (playtime, last played, sessions, rating, status), a Play split button whose menu lists profiles, favourite and stop buttons; below, media (screenshots, hero, logo and background art; click one to see it large), profiles with the exact command each runs (an edit button on each, and "New profile"), notes, links, metadata and recent sessions (a terminal button opens a session's output log). |
@@ -33,6 +33,12 @@ With =library.scan_on_start= (the default) the primary window scans every enable
 | Minibuffer | The bottom prompt for =M-x=, find, tag, note, collection and query; with which-key above it while a key prefix is pending. |
 
 [[file:../images/detail.png]]
+
+** Jump back in
+Above All items (not while searching, not in couch mode) a row shows the eight items you played last, newest first, each with when and how long: a click launches it again, a right click opens its menu. Hidden items and media-server items (they have Continue watching) are left out. =ui.jump_back_in: false= turns the row off. The list comes from =launch_library_list_recent()=, which the TUI and scripts can use too.
+
+** Surprise me
+The shuffle button in the header (=random-item=: =R= in the vim and doom profiles, =SPC l r=, =C-c r=) picks something from the view on show and opens its page: first from your backlog (status /backlog/, never launched), then from what you never launched, then from everything; hidden items never, media-server items only in a view of nothing else. =librelaunch random= and the TUI's =random-item= pick the same way (=launch_library_pick_random()=).
 
 ** Adding your own items
 The =+= in the header (or =add-item=: =A= in the vim and doom profiles, =SPC i a=, =C-c a= in the emacs profile) opens the *Add item* dialog. Dropping a file on the library opens it too, started with that file.
@@ -157,6 +163,7 @@ Every action is a named command from the =LaunchCommands= registry, so a key, a 
 | =switch-collection= | show a view, collection or tag |
 | =show-library= / =show-favorites= / =show-recent= / =show-running= | the built-in views |
 | =item-menu= | the selected item's menu, as a right click shows it |
+| =random-item= | pick something to play from the view on show (the backlog, then the never played, first) |
 | =add-item= | the Add item dialog (an optional argument starts it with that program, file or address) |
 | =edit-item= / =remove-item= | edit the selection's title, kind, tags and artwork / remove it (asks first) |
 | =toggle-favorite= / =toggle-hidden= | flags on the selection |

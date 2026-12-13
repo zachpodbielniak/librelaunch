@@ -76,6 +76,9 @@ static const LaunchConfigOption options[] = {
 	    "Interface font family; empty follows the desktop."),
 	INT("ui.picker_width", ui.picker_width, "640", 320, 2000, F_NONE,
 	    "Width of the quick-launch picker window (`librelaunch --picker`), in pixels."),
+	BOOL("ui.jump_back_in", ui.jump_back_in, "true", F_NONE,
+	     "Show what you played last in a row above All items, one click to\n"
+	     "launch again."),
 
 	SECTION("keys", "Keyboard navigation.  Everything also works with the mouse."),
 	ENUM("keys.profile", keys.profile, "doom", "doom|emacs|vim", F_NONE,

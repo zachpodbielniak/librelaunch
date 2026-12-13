@@ -797,6 +797,143 @@ test_app_startup(
 	launch_test_rmdir(dir);
 }
 
+/* plays @item once (a session begun and ended) */
+static void
+play(
+	LaunchLibrary *library,
+	LaunchItem    *item
+){
+	g_autoptr(GError) error = NULL;
+	gint64 session;
+
+	session = launch_library_begin_session(library, launch_item_get_id(item), NULL, NULL, 0, NULL, &error);
+	g_assert_no_error(error);
+	g_assert_true(launch_library_end_session(library, session, 0, &error));
+	g_assert_no_error(error);
+}
+
+/*
+ * recent: played items only, newest first, never hidden or media ones,
+ * cut to the limit
+ */
+static void
+test_recent(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GPtrArray) recent = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LaunchItem) movie = NULL;
+	LaunchItem *older;
+	LaunchItem *newer;
+	LaunchItem *hidden;
+	LaunchItem *film;
+
+	(void)data;
+	older = add(f->library, "Older", "/bin/true");
+	newer = add(f->library, "Newer", "/bin/false");
+	hidden = add(f->library, "Hidden", "/bin/sh");
+	add(f->library, "Never", "/bin/ls");
+	movie = launch_item_new("Film", LAUNCH_ITEM_KIND_MOVIE, "jellyfin", "srv:1");
+	g_assert_true(launch_library_add_item(f->library, movie, NULL, &error));
+	film = launch_library_get_item_by_id(f->library, launch_item_get_id(movie));
+
+	play(f->library, older);
+	play(f->library, hidden);
+	play(f->library, film);
+	launch_item_set_hidden(hidden, TRUE);
+	g_assert_true(launch_library_save_item(f->library, hidden, &error));
+	/* last_played has whole seconds: the newer play is a second later */
+	g_usleep(G_USEC_PER_SEC + 50000);
+	play(f->library, newer);
+
+	recent = launch_library_list_recent(f->library, 0);
+	g_assert_cmpuint(recent->len, ==, 2);
+	g_assert_true(g_ptr_array_index(recent, 0) == newer);
+	g_assert_true(g_ptr_array_index(recent, 1) == older);
+	g_clear_pointer(&recent, g_ptr_array_unref);
+	recent = launch_library_list_recent(f->library, 1);
+	g_assert_cmpuint(recent->len, ==, 1);
+	g_assert_true(g_ptr_array_index(recent, 0) == newer);
+}
+
+/*
+ * pick_random: the backlog first, then the never played, then anything;
+ * never hidden; media only when nothing else; NULL from nothing
+ */
+static void
+test_pick_random(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GListStore) empty = g_list_store_new(LAUNCH_TYPE_ITEM);
+	g_autoptr(GListStore) only_media = g_list_store_new(LAUNCH_TYPE_ITEM);
+	g_autoptr(LaunchItem) movie = NULL;
+	g_autoptr(GError) error = NULL;
+	LaunchItem *played;
+	LaunchItem *fresh;
+	LaunchItem *backlog;
+	LaunchItem *hidden;
+	guint i;
+
+	(void)data;
+	played = add(f->library, "Played", "/bin/true");
+	fresh = add(f->library, "Fresh", "/bin/false");
+	backlog = add(f->library, "Backlog", "/bin/sh");
+	hidden = add(f->library, "Hidden", "/bin/ls");
+	play(f->library, played);
+	launch_item_set_status(backlog, LAUNCH_ITEM_STATUS_BACKLOG);
+	g_assert_true(launch_library_save_item(f->library, backlog, &error));
+	launch_item_set_hidden(hidden, TRUE);
+	g_assert_true(launch_library_save_item(f->library, hidden, &error));
+
+	g_random_set_seed(42);
+	for (i = 0; i < 20; i++)
+	{
+		g_autoptr(LaunchItem) a = launch_library_pick_random(f->library, NULL, TRUE);
+		g_autoptr(LaunchItem) b = NULL;
+
+		g_assert_true(a == backlog);
+		/* without the preference: anything but the hidden one */
+		b = launch_library_pick_random(f->library, NULL, FALSE);
+		g_assert_true(b == played || b == fresh || b == backlog);
+	}
+
+	/* the backlog played: the never played comes next, then anything */
+	play(f->library, backlog);
+	for (i = 0; i < 10; i++)
+	{
+		g_autoptr(LaunchItem) a = launch_library_pick_random(f->library, NULL, TRUE);
+
+		g_assert_true(a == fresh);
+	}
+	play(f->library, fresh);
+	for (i = 0; i < 10; i++)
+	{
+		g_autoptr(LaunchItem) a = launch_library_pick_random(f->library, NULL, TRUE);
+
+		g_assert_true(a == played || a == fresh || a == backlog);
+	}
+
+	/* from a model; media only when nothing else is there */
+	g_assert_null(launch_library_pick_random(f->library, G_LIST_MODEL(empty), TRUE));
+	movie = launch_item_new("Film", LAUNCH_ITEM_KIND_MOVIE, "jellyfin", "srv:1");
+	g_assert_true(launch_library_add_item(f->library, movie, NULL, &error));
+	for (i = 0; i < 10; i++)
+	{
+		g_autoptr(LaunchItem) a = launch_library_pick_random(f->library, NULL, FALSE);
+
+		g_assert_true(launch_item_get_kind(a) != LAUNCH_ITEM_KIND_MOVIE);
+	}
+	g_list_store_append(only_media, launch_library_get_item_by_id(f->library, launch_item_get_id(movie)));
+	{
+		g_autoptr(LaunchItem) a = launch_library_pick_random(f->library, G_LIST_MODEL(only_media), TRUE);
+
+		g_assert_nonnull(a);
+		g_assert_cmpint(launch_item_get_kind(a), ==, LAUNCH_ITEM_KIND_MOVIE);
+	}
+}
+
 gint
 main(
 	gint    argc,
@@ -816,6 +953,8 @@ main(
 	ADD("/library/records", test_records);
 	ADD("/library/collections", test_collections);
 	ADD("/library/lookup", test_lookup);
+	ADD("/library/recent", test_recent);
+	ADD("/library/pick-random", test_pick_random);
 #undef ADD
 	g_test_add_func("/library/app-startup", test_app_startup);
 	return g_test_run();
