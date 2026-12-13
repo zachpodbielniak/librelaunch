@@ -34,6 +34,18 @@ With =library.scan_on_start= (the default) the primary window scans every enable
 
 [[file:../images/detail.png]]
 
+** The welcome screen
+At the first start of an empty library the window opens *Welcome to librelaunch* (once: =ui.welcome= turns itself off when it closes; =M-x welcome= opens it any time):
+
+| Part | What it does |
+|------+--------------|
+| Where your games and apps are | every scanning provider with its switch (=providers.ID.enabled=), saying whether it is on this computer ("Found on this computer", or why not: "no Steam installation found") |
+| More to add | the Media servers dialog (Jellyfin, Plex) and the Add item dialog |
+| Keys and covers | the key profile (doom, emacs, vim) and a SteamGridDB key for covers (stored in the keyring, else the 0600 secrets file) |
+| Scan and start | saves the configuration, closes and scans what is switched on |
+
+[[file:../images/welcome.png]]
+
 ** Library health
 *Library health* in the sidebar (=show-health=: =g h=, =SPC g h=, =C-c h=) lists what is wrong, with the count of such items next to it (a tick when there is nothing). Each card's subtitle says what:
 
@@ -204,6 +216,7 @@ Every action is a named command from the =LaunchCommands= registry, so a key, a 
 | =save-backups= | the Save games dialog: back up or restore several games at once |
 | =backup-saves= / =restore-saves= | back up the selection's saves / restore its newest backup (asks first) |
 | =show-continue= | continue watching: what to resume on every media server |
+| =welcome= | the welcome screen |
 | =choose-cover= | the artwork picker for the selection (=choose-cover hero=, =logo=, =icon= for the others) |
 | =show-stats= | the Stats page: playtime over the last weeks, with an org export |
 | =show-health= | Library health: items that cannot launch, games without covers, duplicate titles |

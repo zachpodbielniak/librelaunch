@@ -47,6 +47,10 @@ launch_config_init(
 	/* LAUNCH_CONFIG_SET_STRING(config->ui.font, ""); */
 	/* Width of the quick-launch picker window (`librelaunch --picker`), in pixels. */
 	/* config->ui.picker_width = 640; */
+	/* Show the welcome screen (where your games are, media servers, your own
+	 * items) at the next start of an empty library; it turns itself off once
+	 * seen.  M-x welcome opens it any time. */
+	/* config->ui.welcome = TRUE; */
 	/* Show what you played last in a row above All items, one click to
 	 * launch again. */
 	/* config->ui.jump_back_in = TRUE; */

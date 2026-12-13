@@ -88,5 +88,8 @@ Later: Plex's JWT sign-in, transcoding for players and links that need it, more 
 - =list_artwork= on metadata sources (SteamGridDB: every grid, hero, logo, icon; Steam: the CDN's library art), =LaunchArtworkChoice=, =launch_metadata_fetcher_list_artwork_async()= and =download_async()=;
 - the GTK artwork picker (thumbnails, another title, the kind, from a file, a SteamGridDB key typed in), /Choose cover…/ in the item menu and Edit item; =librelaunch art=, =artwork.choices= / =artwork.set= and their MCP tools.
 
+* DONE M22 The welcome screen (v0.23.0)
+- at the first start of an empty library (=ui.welcome=), or =M-x welcome=: the scanning providers with their switches and whether each is found here, media servers, your own items, the key profile, a SteamGridDB key; /Scan and start/.
+
 * TODO Later
 Achievements, a web client, the htmx-glib web client for a phone.

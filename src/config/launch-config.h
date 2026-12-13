@@ -42,6 +42,7 @@ G_BEGIN_DECLS
  * @font: `ui.font`, interface font ("" follows the desktop)
  * @picker_width: `ui.picker_width`, width of the quick-launch window
  * @jump_back_in: `ui.jump_back_in`, the row of what you played last
+ * @welcome: `ui.welcome`, the welcome screen at the next start
  *
  * The `ui` section.
  */
@@ -59,6 +60,7 @@ typedef struct
 	gchar    *font;
 	gint      picker_width;
 	gboolean  jump_back_in;
+	gboolean  welcome;
 } LaunchConfigUi;
 
 /**

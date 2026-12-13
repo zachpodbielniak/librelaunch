@@ -2,7 +2,7 @@
 #+description: Choosing a frontend, the default config, scanning a library, launching, the next steps
 
 * Overview
-librelaunch has no setup wizard: the first start creates an empty library, reads the built-in default config, and scans the providers that need no configuration. This page walks through what happens and what to change first.
+The first start creates an empty library, reads the built-in default config, and scans the providers that need no configuration. In the GTK window an empty library's first start also opens the welcome screen: which stores and launchers are on this computer (each with its switch), media servers, your own items, the key profile and a SteamGridDB key, then /Scan and start/ (see [[file:../clients/gtk.org::*The welcome screen][the welcome screen]]; =M-x welcome= opens it again). This page walks through what happens and what to change first.
 
 * 1. Pick a frontend
 One binary, three frontends:

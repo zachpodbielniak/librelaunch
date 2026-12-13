@@ -254,6 +254,12 @@ launch_gtk_window_push_page(
 	const gchar       *tag
 );
 
+/* launch-gtk-welcome.c */
+void
+launch_gtk_welcome_present(
+	LaunchGtkWindow *window
+);
+
 /* launch-gtk-art-picker.c */
 void
 launch_gtk_art_picker_present(

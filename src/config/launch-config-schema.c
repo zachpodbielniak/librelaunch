@@ -76,6 +76,10 @@ static const LaunchConfigOption options[] = {
 	    "Interface font family; empty follows the desktop."),
 	INT("ui.picker_width", ui.picker_width, "640", 320, 2000, F_NONE,
 	    "Width of the quick-launch picker window (`librelaunch --picker`), in pixels."),
+	BOOL("ui.welcome", ui.welcome, "true", F_NONE,
+	     "Show the welcome screen (where your games are, media servers, your own\n"
+	     "items) at the next start of an empty library; it turns itself off once\n"
+	     "seen.  M-x welcome opens it any time."),
 	BOOL("ui.jump_back_in", ui.jump_back_in, "true", F_NONE,
 	     "Show what you played last in a row above All items, one click to\n"
 	     "launch again."),
