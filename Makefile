@@ -540,6 +540,7 @@ screenshots: demo-library demo-media
 	$(call shoot,health,health,catppuccin-mocha)
 	$(call shoot,stats,stats,catppuccin-mocha)
 	$(call shoot,art-picker,art-picker,catppuccin-mocha)
+	$(call shoot,welcome,welcome,catppuccin-mocha)
 	$(call shoot_media,media,media)
 	$(call shoot_media,media-servers,media-servers)
 	$(call shoot_media,continue,continue)
@@ -556,7 +557,7 @@ screenshots: demo-library demo-media
 gui-smoke: demo-library demo-media
 	@mkdir -p $(OUTDIR)/gui-smoke
 	@$(MAKE) --no-print-directory SHOT_DIR=$(OUTDIR)/gui-smoke screenshots-only
-	@for f in grid detail list whichkey minibuffer prefs profile-editor lql couch saves add-item edit-item item-menu health stats art-picker media media-servers continue media-libraries toggle-view; do \
+	@for f in grid detail list whichkey minibuffer prefs profile-editor lql couch saves add-item edit-item item-menu health stats art-picker welcome media media-servers continue media-libraries toggle-view; do \
 		p="$(OUTDIR)/gui-smoke/$$f.png"; \
 		test -s "$$p" || { echo "gui-smoke: $$p was not written" >&2; exit 1; }; \
 		head -c 8 "$$p" | od -An -tx1 | grep -q '89 50 4e 47' || { echo "gui-smoke: $$p is not a PNG" >&2; exit 1; }; \
@@ -582,6 +583,7 @@ screenshots-only:
 	$(call shoot,health,health,catppuccin-mocha)
 	$(call shoot,stats,stats,catppuccin-mocha)
 	$(call shoot,art-picker,art-picker,catppuccin-mocha)
+	$(call shoot,welcome,welcome,catppuccin-mocha)
 	$(call shoot,item-menu,item-menu,catppuccin-mocha)
 	$(call shoot,edit-item,edit-item,catppuccin-mocha)
 	$(call shoot_media,media,media)

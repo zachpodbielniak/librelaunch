@@ -1291,6 +1291,22 @@ schedule_health_check(
 	self->health_timer = g_timeout_add_seconds(2, on_health_timer, self);
 }
 
+COMMAND(cmd_welcome)
+{
+	(void)argument; (void)error;
+	launch_gtk_welcome_present(WINDOW(user_data));
+	return TRUE;
+}
+
+/* the welcome screen, once the window is on screen */
+static gboolean
+on_welcome_idle(
+	gpointer user_data
+){
+	launch_gtk_welcome_present(user_data);
+	return G_SOURCE_REMOVE;
+}
+
 /* choose-cover [cover|hero|logo|icon]: the artwork picker for the selection */
 COMMAND(cmd_choose_cover)
 {
@@ -2041,6 +2057,7 @@ register_commands(
 		{ "toggle-watched", "Mark the selected media item watched or unwatched", cmd_toggle_watched },
 		{ "media-servers", "Add, sync and remove media servers (Jellyfin, Plex)", cmd_media_servers },
 		{ "sync-media", "Sync the media servers now", cmd_sync_media },
+		{ "welcome", "Show the welcome screen: where to look, media servers, your own items", cmd_welcome },
 		{ "choose-cover", "Choose the selected item's cover (or hero, logo, icon) from SteamGridDB and Steam",
 		  cmd_choose_cover },
 		{ "show-stats", "Show playtime over the last weeks, with an org export", cmd_show_stats },
@@ -4109,6 +4126,10 @@ launch_gtk_window_new(
 	self->session_timer = g_timeout_add_seconds(1, on_session_tick, self);
 	/* the health count, once the window is up */
 	schedule_health_check(self);
+	/* an empty library's first start: the welcome screen (ui.welcome) */
+	if (self->config->ui.welcome && g_list_model_get_n_items(G_LIST_MODEL(self->library)) == 0 &&
+	    g_getenv("LAUNCH_SCREENSHOT") == NULL)
+		g_idle_add_full(G_PRIORITY_LOW, on_welcome_idle, g_object_ref(self), g_object_unref);
 
 	refresh_sidebar(self);
 	refresh_sessions(self);
