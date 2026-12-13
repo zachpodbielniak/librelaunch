@@ -51,6 +51,11 @@ G_DEFINE_ENUM_TYPE(LaunchArtworkKind, launch_artwork_kind,
 	G_DEFINE_ENUM_VALUE(LAUNCH_ARTWORK_BACKGROUND, "background"),
 	G_DEFINE_ENUM_VALUE(LAUNCH_ARTWORK_SCREENSHOT, "screenshot"))
 
+G_DEFINE_ENUM_TYPE(LaunchHealthKind, launch_health_kind,
+	G_DEFINE_ENUM_VALUE(LAUNCH_HEALTH_CANNOT_LAUNCH, "cannot-launch"),
+	G_DEFINE_ENUM_VALUE(LAUNCH_HEALTH_NO_COVER, "no-cover"),
+	G_DEFINE_ENUM_VALUE(LAUNCH_HEALTH_DUPLICATE, "duplicate"))
+
 /**
  * launch_enum_to_nick:
  * @enum_type: a registered enum #GType

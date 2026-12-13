@@ -64,6 +64,14 @@ static const CtlTool tools[] = {
 	  "Run an LQL query over the library, e.g. items | filter \"rpg\" in tags | sort playtime DESC | limit 5. "
 	  "Sources: items, sessions, tags, collections, backups, media_servers, media_libraries.",
 	  "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"}},\"required\":[\"query\"]}" },
+	{ "library_health", "library.health",
+	  "What is wrong in the library: items that cannot launch now (and why), games and ROMs without cover art, "
+	  "items with the same title as another. Hidden and media-server items are not checked.",
+	  "{\"type\":\"object\",\"properties\":{}}" },
+	{ "pick_random", "items.random",
+	  "Pick one item to play at random: the backlog, then what was never launched, first (any=true: from everything).",
+	  "{\"type\":\"object\",\"properties\":{\"kind\":{\"type\":\"string\"},\"tag\":{\"type\":\"string\"},"
+	  "\"any\":{\"type\":\"boolean\"}}}" },
 	{ "scan_library", "scan", "Scan providers for new or changed items.",
 	  "{\"type\":\"object\",\"properties\":{\"provider\":{\"type\":\"string\"}}}" },
 	{ "list_collections", "collections.list", "Collections and smart collections.",

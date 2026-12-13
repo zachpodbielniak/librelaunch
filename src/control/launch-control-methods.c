@@ -1034,6 +1034,78 @@ m_library_export(
 	launch_control_invocation_return_value(inv, json_node_init_string(json_node_alloc(), text));
 }
 
+/* library.health: what is wrong (launch_service_check_health()) */
+static void
+m_library_health(
+	LaunchControlServer     *server,
+	LaunchControlInvocation *inv,
+	gpointer                 user_data
+){
+	g_autoptr(GPtrArray) issues = launch_service_check_health(SERVICE(server));
+	JsonArray *array = json_array_new();
+	JsonNode *node;
+	guint i;
+
+	(void)user_data;
+	for (i = 0; i < issues->len; i++)
+	{
+		LaunchHealthIssue *issue = g_ptr_array_index(issues, i);
+		LaunchItem *item = launch_library_get_item_by_id(LIBRARY(server), issue->item_id);
+		JsonObject *object = json_object_new();
+
+		json_object_set_string_member(object, "item", issue->item_id);
+		json_object_set_string_member(object, "title", item != NULL ? launch_item_get_title(item) : "");
+		json_object_set_string_member(object, "kind", launch_enum_to_nick(LAUNCH_TYPE_HEALTH_KIND, issue->kind));
+		json_object_set_string_member(object, "message", issue->message);
+		if (issue->other_id != NULL)
+			json_object_set_string_member(object, "other", issue->other_id);
+		json_array_add_object_element(array, object);
+	}
+	node = json_node_alloc();
+	json_node_init_array(node, array);
+	json_array_unref(array);
+	launch_control_invocation_return_value(inv, node);
+}
+
+/* items.random {kind, tag, any}: one item to play, the never played first */
+static void
+m_items_random(
+	LaunchControlServer     *server,
+	LaunchControlInvocation *inv,
+	gpointer                 user_data
+){
+	g_autoptr(GListStore) from = g_list_store_new(LAUNCH_TYPE_ITEM);
+	g_autoptr(LaunchItem) picked = NULL;
+	const gchar *kind = launch_control_invocation_get_string(inv, "kind", FALSE, NULL);
+	const gchar *tag = launch_control_invocation_get_string(inv, "tag", FALSE, NULL);
+	gboolean any = launch_control_invocation_get_bool(inv, "any", FALSE);
+	GListModel *library = G_LIST_MODEL(LIBRARY(server));
+	gint kind_value = -1;
+	guint i;
+
+	(void)user_data;
+	if (kind != NULL && !launch_enum_from_nick(LAUNCH_TYPE_ITEM_KIND, kind, &kind_value))
+	{
+		launch_control_invocation_return_error_literal(inv, LAUNCH_ERROR_INVALID, "unknown kind");
+		return;
+	}
+	for (i = 0; i < g_list_model_get_n_items(library); i++)
+	{
+		g_autoptr(LaunchItem) item = g_list_model_get_item(library, i);
+
+		if ((kind_value < 0 || (gint)launch_item_get_kind(item) == kind_value) &&
+		    (tag == NULL || launch_item_has_tag(item, tag)))
+			g_list_store_append(from, item);
+	}
+	picked = launch_library_pick_random(LIBRARY(server), G_LIST_MODEL(from), !any);
+	if (picked == NULL)
+	{
+		launch_control_invocation_return_error_literal(inv, LAUNCH_ERROR_NOT_FOUND, "nothing to pick from");
+		return;
+	}
+	launch_control_invocation_return_value(inv, launch_item_to_json(picked));
+}
+
 /* runners.list: Wine, Proton and umu builds found */
 static void
 m_runners_list(
@@ -2588,6 +2660,9 @@ launch_control_methods_register(
 		{ "config.get", "An option's value: {key}; every option without key", m_config_get, NULL },
 		{ "config.set", "Set and save an option: {key, value, confirm}", m_config_set, NULL },
 		{ "library.export", "The whole library as YAML", m_library_export, NULL },
+		{ "library.health", "What is wrong: items that cannot launch, games without covers, duplicates",
+		  m_library_health, NULL },
+		{ "items.random", "One item to play, the backlog and never played first: {kind, tag, any}", m_items_random, NULL },
 		{ "runners.list", "Wine, Proton and umu runners found", m_runners_list, NULL },
 		{ "systems.list", "Emulator systems", m_systems_list, NULL },
 		{ "build", "Build a source item: {item, profile, update}; answers when done", m_build, NULL },

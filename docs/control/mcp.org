@@ -33,6 +33,8 @@ Add =-i NAME= or =-S PATH= before =mcp= for another instance.
 | =add_link= | =links.add= | =item=, =url=, [=label=, =kind=] |
 | =query_library= | =query= | =query= (LQL) |
 | =scan_library= | =scan= | [=provider=] |
+| =library_health= | =library.health= | |
+| =pick_random= | =items.random= | [=kind=], [=tag=], [=any=] |
 | =list_collections= | =collections.list= | |
 | =collection_items= | =collections.items= | =collection= |
 | =profile_command= | =profiles.command= | =item=, [=profile=] |

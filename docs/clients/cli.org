@@ -13,6 +13,7 @@ Item arguments accept an id, an id prefix of 8+ characters, or a title (case-ins
 | =show ITEM= | a card with profiles (and the command each runs), notes, links, metadata, recent sessions; =--command [-p PROFILE]= prints just the command; =--format=json/yaml= |
 | =launch ITEM= | runs it (=-p PROFILE=), stays until it exits so the session and playtime are recorded; =--detach=, =--dry-run=. When a primary instance runs (the GTK client or =--daemon=) the launch is handed to it and the CLI follows the session's events until it exits |
 | =stop ITEM= | stops the item's running session in the primary instance (=--force= kills at once); needs a running instance |
+| =health= | what is wrong: items that cannot launch (and why), games and ROMs without covers, duplicate titles (=--kind cannot-launch|no-cover|duplicate=, =--format=); "No problems found." goes to stderr |
 | =random= | one item at random: the backlog, then the never played, first (=--any= from everything; =--kind=, =--tag=, =--format=; =--launch= runs it) |
 | =pick= | fzf over the library (=--query LQL= to narrow), =librelaunch show= as the preview, launches the choice; =--print= prints the id instead |
 | =scan [PROVIDER]= | scans enabled providers, or the one named |

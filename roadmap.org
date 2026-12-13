@@ -76,5 +76,9 @@ Later: Plex's JWT sign-in, transcoding for players and links that need it, more 
 - a "Jump back in" row of what you played last above All items (=ui.jump_back_in=), one click to launch;
 - =random-item= (a shuffle button, =R=), =librelaunch random= and the TUI's =random-item=: the backlog, then the never played, first; both from the library (=launch_library_list_recent()=, =launch_library_pick_random()=).
 
+* DONE M19 Library health (v0.20.0)
+- =launch_service_check_health()=: items that cannot launch now (the provider builds the command, nothing runs), games and ROMs without covers, duplicate titles;
+- a Library health view with a count in the sidebar, subtitles saying what is wrong and the item menu to fix it (now with /Fetch metadata and artwork/); =librelaunch health=, =library.health=, the MCP tool =library_health=, and =items.random= / =pick_random= for the random pick.
+
 * TODO Later
 Achievements, a web client, the htmx-glib web client for a phone, playtime reports into org.

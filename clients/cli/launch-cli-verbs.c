@@ -853,6 +853,115 @@ verb_random(
 	return CLI_OK;
 }
 
+/* -- health ------------------------------------------------------------------------- */
+
+/*
+ * health: what is wrong (launch_service_check_health()), one issue per
+ * line: KIND, TITLE, MESSAGE; json and yaml give every field; --kind
+ * keeps one kind
+ */
+static gint
+verb_health(
+	CliContext  *cli,
+	gint         argc,
+	gchar      **argv
+){
+	g_autofree gchar *format_text = NULL;
+	g_autofree gchar *kind = NULL;
+	g_autoptr(GPtrArray) issues = NULL;
+	JsonArray *array;
+	CliFormat format;
+	gint kind_value = -1;
+	guint shown = 0;
+	guint i;
+	GOptionEntry entries[] = {
+		{ "kind", 'k', 0, G_OPTION_ARG_STRING, &kind, "Only cannot-launch, no-cover or duplicate", "KIND" },
+		{ "format", 'f', 0, G_OPTION_ARG_STRING, &format_text, "table, tsv, csv, json or yaml", "FORMAT" },
+		{ NULL }
+	};
+
+	if (!cli_parse(verb("health"), entries,
+	               "Lists what is wrong in the library: items that cannot launch now (and why), games and ROMs\n"
+	               "without cover art, and items with the same title as another. Hidden items and media-server\n"
+	               "items are not checked; hide an item to say it is fine.\n\n"
+	               "Examples:\n  librelaunch health\n  librelaunch health --kind no-cover --format tsv | cut -f2\n"
+	               "  librelaunch fetch --missing    # covers for the no-cover ones",
+	               &argc, &argv) ||
+	    !cli_parse_format(format_text, &format, FALSE))
+		return CLI_USAGE;
+	if (argc != 1)
+	{
+		g_printerr("librelaunch health: takes no arguments (see --help)\n");
+		return CLI_USAGE;
+	}
+	if (kind != NULL && !launch_enum_from_nick(LAUNCH_TYPE_HEALTH_KIND, kind, &kind_value))
+	{
+		g_printerr("librelaunch health: unknown kind '%s' (cannot-launch, no-cover, duplicate)\n", kind);
+		return CLI_USAGE;
+	}
+	issues = launch_service_check_health(cli->service);
+	array = json_array_new();
+	for (i = 0; i < issues->len; i++)
+	{
+		LaunchHealthIssue *issue = g_ptr_array_index(issues, i);
+		LaunchItem *item = launch_library_get_item_by_id(cli->library, issue->item_id);
+		const gchar *nick = launch_enum_to_nick(LAUNCH_TYPE_HEALTH_KIND, issue->kind);
+		const gchar *title = item != NULL ? launch_item_get_title(item) : issue->item_id;
+
+		if (kind_value >= 0 && (gint)issue->kind != kind_value)
+			continue;
+		shown++;
+		switch (format)
+		{
+		case CLI_FORMAT_JSON:
+		case CLI_FORMAT_YAML:
+		{
+			JsonObject *object = json_object_new();
+
+			json_object_set_string_member(object, "item", issue->item_id);
+			json_object_set_string_member(object, "title", title);
+			json_object_set_string_member(object, "kind", nick);
+			json_object_set_string_member(object, "message", issue->message);
+			if (issue->other_id != NULL)
+				json_object_set_string_member(object, "other", issue->other_id);
+			json_array_add_object_element(array, object);
+			break;
+		}
+		case CLI_FORMAT_TSV:
+			g_print("%s\t%s\t%s\t%s\n", nick, issue->item_id, title, issue->message);
+			break;
+		case CLI_FORMAT_CSV:
+		{
+			g_autofree gchar *a = g_strescape(title, NULL);
+			g_autofree gchar *b = g_strescape(issue->message, NULL);
+
+			if (shown == 1)
+				g_print("kind,id,title,message\n");
+			g_print("%s,%s,\"%s\",\"%s\"\n", nick, issue->item_id, a, b);
+			break;
+		}
+		default:
+			g_print("%-14s %-32s %s\n", nick, title, issue->message);
+			break;
+		}
+	}
+	if (format == CLI_FORMAT_JSON || format == CLI_FORMAT_YAML)
+	{
+		g_autoptr(JsonNode) node = json_node_alloc();
+
+		json_node_init_array(node, array);
+		if (format == CLI_FORMAT_JSON)
+			cli_print_json(node);
+		else
+			cli_print_yaml(node);
+	}
+	json_array_unref(array);
+	/* on stderr, so a pipe reads nothing when nothing is wrong */
+	if (shown == 0 && format != CLI_FORMAT_JSON && format != CLI_FORMAT_YAML)
+		g_printerr("No problems found.\n");
+	return CLI_OK;
+}
+
 /* -- add / edit / remove ----------------------------------------------------------- */
 
 static gint
@@ -2849,6 +2958,7 @@ const CliVerb launch_cli_verbs[] = {
 	{ "show", "ITEM", "Show an item: details, profiles, notes, history", verb_show },
 	{ "launch", "ITEM", "Launch an item", verb_launch },
 	{ "pick", "", "Choose with fzf and launch", verb_pick },
+	{ "health", "", "What is wrong: items that cannot launch, missing covers, duplicates", verb_health },
 	{ "random", "", "Pick something to play (the never played first)", verb_random },
 	{ "stop", "ITEM", "Stop an item's running session (needs a running instance)", verb_stop },
 	{ "scan", "[PROVIDER]", "Scan providers for items", verb_scan },

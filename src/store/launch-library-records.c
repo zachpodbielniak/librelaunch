@@ -1047,6 +1047,39 @@ launch_library_list_artwork(
 	return out;
 }
 
+/**
+ * launch_library_list_artwork_paths:
+ * @self: a #LaunchLibrary
+ * @kind: which artwork
+ *
+ * Every item's local file for @kind, in one query (for checks over the
+ * whole library); items whose record has no local path are left out.
+ *
+ * Returns: (transfer full) (element-type utf8 utf8): item id to path
+ */
+GHashTable *
+launch_library_list_artwork_paths(
+	LaunchLibrary     *self,
+	LaunchArtworkKind  kind
+){
+	g_autoptr(OrmResult) result = NULL;
+	GHashTable *paths;
+
+	g_return_val_if_fail(LAUNCH_IS_LIBRARY(self), NULL);
+
+	paths = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+	result = launch_store_query(self->store, NULL,
+	                            "SELECT item_id, path FROM artwork WHERE kind = ? AND path IS NOT NULL AND path != ''",
+	                            LS_STR(launch_enum_to_nick(LAUNCH_TYPE_ARTWORK_KIND, kind)), NULL);
+	while (result != NULL && orm_result_next(result))
+	{
+		OrmRow *row = orm_result_get_row(result);
+
+		g_hash_table_insert(paths, g_strdup(orm_row_get_string(row, 0)), g_strdup(orm_row_get_string(row, 1)));
+	}
+	return paths;
+}
+
 /* -- collections --------------------------------------------------------------------- */
 
 gboolean

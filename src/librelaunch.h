@@ -39,6 +39,7 @@
 #include "info/launch-metadata.h"
 #include "info/launch-compat.h"
 #include "core/launch-service.h"
+#include "core/launch-health.h"
 #include "lql/launch-query.h"
 #include "keys/launch-keymap.h"
 #include "keys/launch-commands.h"

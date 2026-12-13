@@ -113,6 +113,19 @@ test_cli_flow(
 	g_assert_cmpint(cli(NULL, &err, "random", "extra", NULL), ==, 2);
 	g_clear_pointer(&err, g_free);
 
+	/* health: nothing wrong with the games' launches; no covers; usage */
+	g_assert_cmpint(cli(&out, NULL, "health", "--format=tsv", NULL), ==, 0);
+	g_assert_nonnull(strstr(out, "no-cover\t"));
+	g_assert_null(strstr(out, "cannot-launch"));
+	g_clear_pointer(&out, g_free);
+	g_assert_cmpint(cli(&out, &err, "health", "--kind", "duplicate", NULL), ==, 0);
+	g_assert_cmpstr(out, ==, "");
+	g_assert_nonnull(strstr(err, "No problems found."));
+	g_clear_pointer(&out, g_free);
+	g_clear_pointer(&err, g_free);
+	g_assert_cmpint(cli(NULL, &err, "health", "--kind", "bogus", NULL), ==, 2);
+	g_clear_pointer(&err, g_free);
+
 	/* search, query, collections */
 	g_assert_cmpint(cli(&out, NULL, "search", "co-op", "--format=tsv", NULL), ==, 0);
 	g_assert_nonnull(strstr(out, "Test Game"));
