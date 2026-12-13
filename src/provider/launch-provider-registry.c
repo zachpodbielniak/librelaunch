@@ -145,7 +145,7 @@ launch_provider_registry_add_builtins(
 	LaunchProviderRegistry *self,
 	LaunchConfig           *config
 ){
-	LaunchProvider *builtins[12];
+	LaunchProvider *builtins[13];
 	guint i;
 
 	g_return_if_fail(LAUNCH_IS_PROVIDER_REGISTRY(self));
@@ -162,6 +162,7 @@ launch_provider_registry_add_builtins(
 	builtins[9] = launch_heroic_provider_new(config);
 	builtins[10] = launch_itch_provider_new(config);
 	builtins[11] = launch_bottles_provider_new(config);
+	builtins[12] = launch_uri_provider_new(config);
 	for (i = 0; i < G_N_ELEMENTS(builtins); i++)
 	{
 		launch_provider_registry_register(self, builtins[i], NULL);

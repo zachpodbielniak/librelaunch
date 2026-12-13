@@ -7,6 +7,7 @@ A provider knows one way programs are installed and started. Every item stores i
 | Id | What | Reference | Scans | Page |
 |----+------+-----------+-------+------|
 | =path= | a local program or script you add | a path, =~/path= or a name in =$PATH= | no | [[file:path.org][path]] |
+| =link= | a web address, URI or file you add, opened with its app | a URI (=https://…=, =steam://…=) or a file path | no | [[file:link.org][link]] |
 | =system= | installed applications | a desktop id (=org.gnome.Nautilus.desktop=) | yes | [[file:system.org][system]] |
 | =flatpak= | flatpak applications | =user:APP-ID= or =system:APP-ID= | yes | [[file:flatpak.org][flatpak]] |
 | =appimage= | AppImages in directories | the file's path | yes | [[file:appimage.org][appimage]] |
@@ -21,7 +22,7 @@ A provider knows one way programs are installed and started. Every item stores i
 | =jellyfin= | movies, shows and albums of your Jellyfin servers (any number) | =SERVER-ID:ITEM-ID= | synced | [[file:jellyfin.org][jellyfin]] |
 | =plex= | movies, shows and albums of your Plex servers (any number) | =SERVER-ID:RATING-KEY= | synced | [[file:plex.org][plex]] |
 
-Each has =providers.NAME.enabled= in the configuration. A disabled provider still launches the items it already has; it is only skipped by scans.
+Each scanning provider has =providers.NAME.enabled= in the configuration (=path= too). A disabled provider still launches the items it already has; it is only skipped by scans.
 
 The media-server providers (=jellyfin=, =plex=, and any a plugin adds) are different: one generic provider class serves every media backend, its items come from the media manager's sync rather than a scan, and =media.disabled= (not =providers.*=) turns a backend off. See [[file:../library/media.org][Media servers]] and [[file:writing-a-media-backend.org][writing a media backend]].
 

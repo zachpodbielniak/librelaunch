@@ -1290,6 +1290,21 @@ bindings_lines(
 	}
 }
 
+/* one which-key hint: "%-5s → %-18s" */
+#define HINT_WIDTH (5 + 3 + 18)
+
+/* which-key order: prefix groups before commands, each kept in its order */
+static gint
+prefixes_first(
+	gconstpointer a,
+	gconstpointer b
+){
+	const LaunchKeyHint *x = *(LaunchKeyHint * const *)a;
+	const LaunchKeyHint *y = *(LaunchKeyHint * const *)b;
+
+	return (gint)y->is_prefix - (gint)x->is_prefix;
+}
+
 /* the whole frame */
 static GString *
 render(
@@ -1303,6 +1318,7 @@ render(
 	GPtrArray *matches = NULL;
 	gint mb_lines = 0;
 	gint hint_lines = 0;
+	gint hint_columns = 1;
 	gint detail = 0;
 	gint list_lines;
 	gint i;
@@ -1326,7 +1342,10 @@ render(
 	{
 		hints = launch_keymap_get_continuations(tui->keymap, tui->searching ? LAUNCH_KEYMAP_INSERT
 		                                                                     : LAUNCH_KEYMAP_NORMAL);
-		hint_lines = MIN((gint)((hints->len + 3) / 4), 6);
+		/* prefixes first (they lead further), as many per row as fit */
+		g_ptr_array_sort(hints, prefixes_first);
+		hint_columns = MAX(1, (tui->width - 1) / HINT_WIDTH);
+		hint_lines = MIN((gint)((hints->len + (guint)hint_columns - 1) / (guint)hint_columns), MAX(6, tui->height / 3));
 	}
 	if (!tui->bindings)
 		detail = tui->expanded ? tui->height - 4 - mb_lines - hint_lines : (tui->height >= 18 ? 5 : 0);
@@ -1384,7 +1403,7 @@ render(
 		GString *row = g_string_new(" ");
 		guint j;
 
-		for (j = (guint)i * 4; j < hints->len && j < (guint)i * 4 + 4; j++)
+		for (j = (guint)(i * hint_columns); j < hints->len && j < (guint)((i + 1) * hint_columns); j++)
 		{
 			LaunchKeyHint *hint = g_ptr_array_index(hints, j);
 

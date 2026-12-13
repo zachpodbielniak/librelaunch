@@ -547,6 +547,30 @@ build_hero_info(
 	gtk_box_append(GTK_BOX(page->hero_info), buttons);
 }
 
+static void
+on_edit_item(
+	GtkButton *button,
+	gpointer   user_data
+){
+	DetailPage *page = user_data;
+
+	(void)button;
+	if (page->window != NULL)
+		launch_gtk_item_editor_present(page->window, page->item, NULL);
+}
+
+static void
+on_remove_item(
+	GtkButton *button,
+	gpointer   user_data
+){
+	DetailPage *page = user_data;
+
+	(void)button;
+	if (page->window != NULL)
+		launch_gtk_item_remove_confirm(page->window, NULL, page->item);
+}
+
 /* profiles, notes, links, metadata, sessions */
 static void
 build_body(
@@ -933,6 +957,18 @@ launch_gtk_detail_new(
 
 	header = adw_header_bar_new();
 	gtk_widget_add_css_class(header, "flat");
+	{
+		/* edit its title, kind, tags and artwork; remove it */
+		GtkWidget *edit = gtk_button_new_from_icon_name("document-edit-symbolic");
+		GtkWidget *remove = gtk_button_new_from_icon_name("user-trash-symbolic");
+
+		gtk_widget_set_tooltip_text(edit, "Edit title, kind, tags and artwork");
+		gtk_widget_set_tooltip_text(remove, "Remove from the library");
+		g_signal_connect(edit, "clicked", G_CALLBACK(on_edit_item), page);
+		g_signal_connect(remove, "clicked", G_CALLBACK(on_remove_item), page);
+		adw_header_bar_pack_end(ADW_HEADER_BAR(header), remove);
+		adw_header_bar_pack_end(ADW_HEADER_BAR(header), edit);
+	}
 	toolbar = adw_toolbar_view_new();
 	adw_toolbar_view_add_top_bar(ADW_TOOLBAR_VIEW(toolbar), header);
 	adw_toolbar_view_set_content(ADW_TOOLBAR_VIEW(toolbar), scroller);

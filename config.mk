@@ -13,8 +13,8 @@
 # -- Project ----------------------------------------------------------------
 PROJECT_NAME  = librelaunch
 VERSION_MAJOR = 0
-VERSION_MINOR = 16
-VERSION_MICRO = 3
+VERSION_MINOR = 17
+VERSION_MICRO = 0
 VERSION       = $(VERSION_MAJOR).$(VERSION_MINOR).$(VERSION_MICRO)
 API_VERSION   = 1.0
 

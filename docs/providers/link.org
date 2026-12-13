@@ -1,0 +1,20 @@
+#+title: The link provider
+#+description: Web addresses, URIs and files opened with their app
+
+Items you add by hand that are opened rather than run: a web page, a =steam://= or =heroic://= URI, a PDF manual, a folder. The reference is the URI or the file; =build_command= makes =xdg-open REFERENCE=, so whatever this desktop has for it opens it.
+
+* What it accepts
+| Reference | What happens |
+|-----------+--------------|
+| a URI with a scheme (=https://…=, =steam://rungameid/440=, =mailto:…=) | passed to =xdg-open= as it is |
+| a file or folder (=/home/me/manual.pdf=, =~/notes/game.org=) | =~= is expanded; it must exist, or the launch fails with "does not exist" |
+| nothing | the launch fails with "has no link set" |
+
+* Adding one
+- *Window*: the =+= in the header (or =add-item=, =A= in the modal profiles, =SPC i a=, =C-c a=), Type /Link/. Dropping a file that is not a program on the library starts the dialog on this type.
+- *CLI*: =librelaunch add https://example.org --provider link --kind link --title Example=.
+
+* Notes
+- Sessions of a link item end when =xdg-open= returns, which is at once: playtime is not tracked for them.
+- Profiles still apply their wrappers and environment around =xdg-open=; arguments are ignored.
+- The provider never scans, so a link item is never removed or replaced by a scan.

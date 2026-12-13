@@ -65,5 +65,9 @@ Later: Plex's JWT sign-in, transcoding for players and links that need it, more 
 - the GTK sidebar opens each server into its libraries; the TUI, CLI (=media libraries=), control socket, MCP, LQL (=media_libraries=, =library=) and Emacs know them too;
 - what All items shows: a per-library switch and the =all_items.hide_kinds=, =hide_providers= and =hide_tags= options, through one predicate (=launch_app_item_in_all_items()=).
 
+* DONE M16 Your own items in the window (v0.17.0)
+- a =+= in the header and an Add item dialog: a program with its arguments, or a link (the new =link= provider: a URI or a file opened with =xdg-open=), with title, kind, tags, description, icon and cover; dropping a file on the library starts it;
+- an Edit item dialog for any item and a confirmed Remove, from the item's page and the =edit-item= / =remove-item= commands, with keys in every profile.
+
 * TODO Later
 Achievements, a web client, the htmx-glib web client for a phone, playtime reports into org.
