@@ -169,6 +169,7 @@ static const Binding modal_normal[] = {
 	{ ":", "execute-command" }, { "x", "stop-session" }, { "*", "toggle-favorite" }, { "t", "tag-item" },
 	{ "a", "add-note" }, { "p", "launch-with-profile" }, { "r", "refresh" },
 	{ "A", "add-item" }, { "e", "edit-item" }, { "m", "item-menu" }, { "S-<f10>", "item-menu" },
+	{ "R", "random-item" },
 	{ "C-+", "zoom-in" }, { "C-=", "zoom-in" }, { "C--", "zoom-out" },
 	{ "g l", "show-library" }, { "g f", "show-favorites" }, { "g r", "show-recent" }, { "g s", "show-running" },
 	{ "g c", "switch-collection" }, { "g t", "next-theme" },
@@ -179,7 +180,7 @@ static const Binding modal_normal[] = {
 /* Doom's SPC leader (also M-SPC from a text field) */
 static const Binding doom_leader[] = {
 	{ "SPC", "find-item" }, { ":", "execute-command" }, { ".", "find-item" },
-	{ "l l", "launch-item" }, { "l p", "launch-with-profile" }, { "l s", "stop-session" }, { "l d", "open-item" },
+	{ "l r", "random-item" }, { "l l", "launch-item" }, { "l p", "launch-with-profile" }, { "l s", "stop-session" }, { "l d", "open-item" },
 	{ "c c", "switch-collection" }, { "c n", "new-collection" }, { "c a", "add-to-collection" },
 	{ "t t", "tag-item" }, { "t v", "toggle-view" }, { "t s", "toggle-sidebar" }, { "t f", "toggle-favorite" },
 	{ "t h", "toggle-hidden" }, { "t T", "next-theme" },
@@ -211,6 +212,7 @@ static const Binding emacs_global[] = {
 	{ "C-c o", "open-item" }, { "C-c t", "tag-item" }, { "C-c f", "toggle-favorite" }, { "C-c n", "add-note" },
 	{ "C-c s", "scan-library" }, { "C-c m", "fetch-metadata" }, { "C-c ,", "preferences" },
 	{ "C-c a", "add-item" }, { "C-c E", "edit-item" }, { "C-c i", "item-menu" }, { "S-<f10>", "item-menu" },
+	{ "C-c r", "random-item" },
 	{ "C-c v", "show-continue" }, { "C-c e", "play-episode" }, { "C-c w", "toggle-watched" },
 	{ "C-x t v", "toggle-view" }, { "C-x t s", "toggle-sidebar" }, { "C-x t t", "next-theme" },
 	{ "C-h b", "describe-bindings" }, { "C-x C-c", "quit" }, { "C-x k", "go-back" },

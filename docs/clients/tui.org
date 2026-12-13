@@ -73,6 +73,8 @@ The keymap is the GTK window's ([[file:../configuration/keybindings.org][keybind
 | =C-v= / =M-v= (emacs) | =page-down= / =page-up= |
 | =m= / =M= (=M-m= / =M-M= in emacs) | =toggle-mark= / =clear-marks= |
 
+=random-item= (=R=, =SPC l r=, =C-c r=) selects something to play among the rows on show, as the GTK window's shuffle button does; =RET= launches it. =add-item=, =edit-item=, =remove-item= and =item-menu= are the window's (use =librelaunch add=, =edit= and =remove=).
+
 =/= (=focus-search=) opens the search line: words filter as in the GTK window, and a leading =|= makes it an LQL pipeline over =items=, shown in the query's order (=| filter playtime_h > 10 | sort rating DESC=); =RET= keeps the search, =ESC= clears it. In the emacs profile typing a letter starts a search.
 
 * Several items at once: marks

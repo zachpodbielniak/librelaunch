@@ -99,6 +99,20 @@ test_cli_flow(
 	g_assert_nonnull(strstr(out, "exit 0\tTest Game"));
 	g_clear_pointer(&out, g_free);
 
+	/* random: the never played first; filters; nothing to pick; usage */
+	g_assert_cmpint(cli(&out, NULL, "random", "--format=tsv", NULL), ==, 0);
+	g_assert_nonnull(strstr(out, "\tOther\tapp\t"));
+	g_clear_pointer(&out, g_free);
+	g_assert_cmpint(cli(&out, NULL, "random", "--kind", "game", "--format=tsv", NULL), ==, 0);
+	g_assert_nonnull(strstr(out, "\tTest Game\t"));
+	g_clear_pointer(&out, g_free);
+	g_assert_cmpint(cli(NULL, &err, "random", "--tag", "nothing-has-this", NULL), ==, 3);
+	g_clear_pointer(&err, g_free);
+	g_assert_cmpint(cli(NULL, &err, "random", "--kind", "bogus", NULL), ==, 2);
+	g_clear_pointer(&err, g_free);
+	g_assert_cmpint(cli(NULL, &err, "random", "extra", NULL), ==, 2);
+	g_clear_pointer(&err, g_free);
+
 	/* search, query, collections */
 	g_assert_cmpint(cli(&out, NULL, "search", "co-op", "--format=tsv", NULL), ==, 0);
 	g_assert_nonnull(strstr(out, "Test Game"));

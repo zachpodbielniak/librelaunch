@@ -49,6 +49,10 @@ ui:
   # Width of the quick-launch picker window (`librelaunch --picker`), in pixels.
   picker_width: 640
 
+  # Show what you played last in a row above All items, one click to
+  # launch again.
+  jump_back_in: true
+
 # Keyboard navigation.  Everything also works with the mouse.
 keys:
   # Keybinding profile: doom (SPC leader, evil-style), emacs (C-x / M-x) or vim.

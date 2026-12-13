@@ -28,6 +28,8 @@ How librelaunch looks and which frontend starts by default.
 
 - =ui.picker_width= (integer, 320 to 2000; default =640=) :: Width of the quick-launch picker window (`librelaunch --picker`), in pixels.
 
+- =ui.jump_back_in= (boolean; default =true=) :: Show what you played last in a row above All items, one click to launch again.
+
 * =keys=
 Keyboard navigation.  Everything also works with the mouse.
 

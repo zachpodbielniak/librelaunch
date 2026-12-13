@@ -72,5 +72,9 @@ Later: Plex's JWT sign-in, transcoding for players and links that need it, more 
 * DONE M17 The item menu (v0.18.0)
 - right click (or long press) a card or list row for its menu: launch/stop, episodes, profiles, page, favourite, watched, tag, collection, edit, hide, remove; =item-menu= opens it from the keyboard.
 
+* DONE M18 Jump back in, surprise me (v0.19.0)
+- a "Jump back in" row of what you played last above All items (=ui.jump_back_in=), one click to launch;
+- =random-item= (a shuffle button, =R=), =librelaunch random= and the TUI's =random-item=: the backlog, then the never played, first; both from the library (=launch_library_list_recent()=, =launch_library_pick_random()=).
+
 * TODO Later
 Achievements, a web client, the htmx-glib web client for a phone, playtime reports into org.

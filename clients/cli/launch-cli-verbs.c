@@ -768,6 +768,91 @@ verb_scan(
 	return CLI_OK;
 }
 
+/* -- random ------------------------------------------------------------------------- */
+
+/*
+ * random: one item to play, the backlog and the never-played first
+ * (launch_library_pick_random()); --any picks from everything, --launch
+ * runs it as `launch` would
+ */
+static gint
+verb_random(
+	CliContext  *cli,
+	gint         argc,
+	gchar      **argv
+){
+	g_autofree gchar *format_text = NULL;
+	g_autofree gchar *kind = NULL;
+	g_autofree gchar *tag = NULL;
+	g_autoptr(GListStore) from = NULL;
+	g_autoptr(GListStore) out = NULL;
+	g_autoptr(LaunchItem) picked = NULL;
+	gboolean any = FALSE;
+	gboolean launch = FALSE;
+	gint kind_value = -1;
+	CliFormat format;
+	guint i;
+	GOptionEntry entries[] = {
+		{ "kind", 'k', 0, G_OPTION_ARG_STRING, &kind, "Only this kind (app, game, rom, tool, link, ...)", "KIND" },
+		{ "tag", 't', 0, G_OPTION_ARG_STRING, &tag, "Only items with this tag", "TAG" },
+		{ "any", 'a', 0, G_OPTION_ARG_NONE, &any, "Pick from everything, not the never played first", NULL },
+		{ "launch", 'l', 0, G_OPTION_ARG_NONE, &launch, "Launch it (as `launch` does)", NULL },
+		{ "format", 'f', 0, G_OPTION_ARG_STRING, &format_text, "table, tsv, csv, json, yaml or fzf", "FORMAT" },
+		{ NULL }
+	};
+
+	if (!cli_parse(verb("random"), entries,
+	               "Picks one item at random: from the backlog first (status backlog, never launched), then from\n"
+	               "what was never launched, then from everything. Hidden items are never picked.\n\n"
+	               "Examples:\n  librelaunch random --kind game\n  librelaunch random --tag co-op --launch\n"
+	               "  librelaunch random --any --format json",
+	               &argc, &argv) ||
+	    !cli_parse_format(format_text, &format, TRUE))
+		return CLI_USAGE;
+	if (argc != 1)
+	{
+		g_printerr("librelaunch random: takes no arguments (see --help)\n");
+		return CLI_USAGE;
+	}
+	if (kind != NULL && !launch_enum_from_nick(LAUNCH_TYPE_ITEM_KIND, kind, &kind_value))
+	{
+		g_printerr("librelaunch random: unknown kind '%s'\n", kind);
+		return CLI_USAGE;
+	}
+
+	/* what may be picked */
+	from = g_list_store_new(LAUNCH_TYPE_ITEM);
+	for (i = 0; i < g_list_model_get_n_items(G_LIST_MODEL(cli->library)); i++)
+	{
+		g_autoptr(LaunchItem) item = g_list_model_get_item(G_LIST_MODEL(cli->library), i);
+
+		if (kind_value >= 0 && (gint)launch_item_get_kind(item) != kind_value)
+			continue;
+		if (tag != NULL && !launch_item_has_tag(item, tag))
+			continue;
+		g_list_store_append(from, item);
+	}
+	picked = launch_library_pick_random(cli->library, G_LIST_MODEL(from), !any);
+	if (picked == NULL)
+	{
+		g_printerr("librelaunch random: nothing to pick from\n");
+		return CLI_NOT_FOUND;
+	}
+	if (launch)
+	{
+		gchar *launch_argv[3];
+
+		launch_argv[0] = (gchar *)"launch";
+		launch_argv[1] = (gchar *)launch_item_get_id(picked);
+		launch_argv[2] = NULL;
+		return verb_launch(cli, 2, launch_argv);
+	}
+	out = g_list_store_new(LAUNCH_TYPE_ITEM);
+	g_list_store_append(out, picked);
+	cli_print_items(cli, G_LIST_MODEL(out), format);
+	return CLI_OK;
+}
+
 /* -- add / edit / remove ----------------------------------------------------------- */
 
 static gint
@@ -2764,6 +2849,7 @@ const CliVerb launch_cli_verbs[] = {
 	{ "show", "ITEM", "Show an item: details, profiles, notes, history", verb_show },
 	{ "launch", "ITEM", "Launch an item", verb_launch },
 	{ "pick", "", "Choose with fzf and launch", verb_pick },
+	{ "random", "", "Pick something to play (the never played first)", verb_random },
 	{ "stop", "ITEM", "Stop an item's running session (needs a running instance)", verb_stop },
 	{ "scan", "[PROVIDER]", "Scan providers for items", verb_scan },
 	{ "add", "PROGRAM", "Add an item", verb_add },

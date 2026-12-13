@@ -2680,6 +2680,33 @@ COMMAND(cmd_next_theme)
 	return TRUE;
 }
 
+/* random-item: something to play from the rows on show, the never played first */
+COMMAND(cmd_random)
+{
+	Tui *tui = TUI(user_data);
+	g_autoptr(GListStore) from = g_list_store_new(LAUNCH_TYPE_ITEM);
+	g_autoptr(LaunchItem) picked = NULL;
+	g_autofree gchar *text = NULL;
+	guint i;
+
+	(void)argument; (void)error;
+	for (i = 0; i < tui->rows->len; i++)
+		g_list_store_append(from, g_ptr_array_index(tui->rows, i));
+	picked = launch_library_pick_random(tui->library, G_LIST_MODEL(from), TRUE);
+	if (picked == NULL)
+	{
+		echo(tui, "Nothing here to pick from");
+		return TRUE;
+	}
+	for (i = 0; i < tui->rows->len; i++)
+		if (g_ptr_array_index(tui->rows, i) == (gpointer)picked)
+			tui->selected = i;
+	text = g_strdup_printf("How about %s? (RET launches it)", launch_item_get_title(picked));
+	echo(tui, text);
+	tui_queue_redraw(tui);
+	return TRUE;
+}
+
 COMMAND(cmd_not_here)
 {
 	(void)argument; (void)error;
@@ -2858,6 +2885,11 @@ register_commands(
 		{ "refresh", "Reload the library", cmd_refresh },
 		{ "describe-bindings", "List commands and their keys", cmd_bindings },
 		{ "next-theme", "Switch to the next colour theme", cmd_next_theme },
+		{ "random-item", "Pick something to play (the backlog and the never played first)", cmd_random },
+		{ "add-item", "Only in the GTK client (librelaunch add)", cmd_not_here },
+		{ "edit-item", "Only in the GTK client (librelaunch edit)", cmd_not_here },
+		{ "remove-item", "Only in the GTK client (librelaunch remove)", cmd_not_here },
+		{ "item-menu", "Only in the GTK client", cmd_not_here },
 		{ "toggle-view", "Only in the GTK client", cmd_not_here },
 		{ "toggle-sidebar", "Only in the GTK client", cmd_not_here },
 		{ "zoom-in", "Only in the GTK client", cmd_not_here },

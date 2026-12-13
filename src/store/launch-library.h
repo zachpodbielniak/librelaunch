@@ -73,6 +73,19 @@ launch_library_find_item(
 	const gchar   *provider_ref
 );
 
+GPtrArray *
+launch_library_list_recent(
+	LaunchLibrary *self,
+	guint          limit
+);
+
+LaunchItem *
+launch_library_pick_random(
+	LaunchLibrary *self,
+	GListModel    *from,
+	gboolean       prefer_unplayed
+);
+
 LaunchItem *
 launch_library_lookup(
 	LaunchLibrary  *self,

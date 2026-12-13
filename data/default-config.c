@@ -47,6 +47,9 @@ launch_config_init(
 	/* LAUNCH_CONFIG_SET_STRING(config->ui.font, ""); */
 	/* Width of the quick-launch picker window (`librelaunch --picker`), in pixels. */
 	/* config->ui.picker_width = 640; */
+	/* Show what you played last in a row above All items, one click to
+	 * launch again. */
+	/* config->ui.jump_back_in = TRUE; */
 
 	/* == keys: Keyboard navigation.  Everything also works with the mouse. */
 	/* Keybinding profile: doom (SPC leader, evil-style), emacs (C-x / M-x) or vim. */
