@@ -40,6 +40,8 @@ Add =-i NAME= or =-S PATH= before =mcp= for another instance.
 | =collection_items= | =collections.items= | =collection= |
 | =profile_command= | =profiles.command= | =item=, [=profile=] |
 | =fetch_metadata= | =metadata.fetch= | =item=, [=force=] |
+| =artwork_choices= | =artwork.choices= | =item=, [=kind=, =search=] |
+| =set_artwork= | =artwork.set= | =item=, [=kind=], =url= or =file= |
 | =locate_saves= | =saves.locate= | =item= |
 | =list_save_backups= | =saves.list= | [=item=] |
 | =backup_saves= | =saves.backup= | [=items=, =all=, =changed=] |

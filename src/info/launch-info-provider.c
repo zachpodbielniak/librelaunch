@@ -464,3 +464,104 @@ launch_info_provider_fetch(
 	g_return_val_if_fail(LAUNCH_INFO_PROVIDER_GET_IFACE(self)->fetch != NULL, NULL);
 	return LAUNCH_INFO_PROVIDER_GET_IFACE(self)->fetch(self, query, session, cancellable, error);
 }
+
+/* -- artwork choices ------------------------------------------------------------ */
+
+G_DEFINE_BOXED_TYPE(LaunchArtworkChoice, launch_artwork_choice, launch_artwork_choice_copy, launch_artwork_choice_free)
+
+/**
+ * launch_artwork_choice_new:
+ * @source: the source's id
+ * @url: the full image
+ * @thumb: (nullable): a small version
+ * @width: its width (0 when unknown)
+ * @height: its height (0 when unknown)
+ * @label: (nullable): who made it, a style
+ *
+ * Returns: (transfer full): a new choice
+ */
+LaunchArtworkChoice *
+launch_artwork_choice_new(
+	const gchar *source,
+	const gchar *url,
+	const gchar *thumb,
+	gint         width,
+	gint         height,
+	const gchar *label
+){
+	LaunchArtworkChoice *choice = g_new0(LaunchArtworkChoice, 1);
+
+	choice->source = g_strdup(source);
+	choice->url = g_strdup(url);
+	choice->thumb = g_strdup(thumb);
+	choice->width = width;
+	choice->height = height;
+	choice->label = g_strdup(label);
+	return choice;
+}
+
+/**
+ * launch_artwork_choice_copy:
+ * @choice: a choice
+ *
+ * Returns: (transfer full): a copy
+ */
+LaunchArtworkChoice *
+launch_artwork_choice_copy(
+	const LaunchArtworkChoice *choice
+){
+	g_return_val_if_fail(choice != NULL, NULL);
+	return launch_artwork_choice_new(choice->source, choice->url, choice->thumb, choice->width, choice->height,
+	                                 choice->label);
+}
+
+/**
+ * launch_artwork_choice_free:
+ * @choice: (nullable): a choice
+ */
+void
+launch_artwork_choice_free(
+	LaunchArtworkChoice *choice
+){
+	if (choice == NULL)
+		return;
+	g_free(choice->source);
+	g_free(choice->url);
+	g_free(choice->thumb);
+	g_free(choice->label);
+	g_free(choice);
+}
+
+/**
+ * launch_info_provider_list_artwork:
+ * @self: a #LaunchInfoProvider
+ * @query: the item
+ * @kind: which artwork (cover, hero, logo, icon)
+ * @session: a synchronous #SoupSession, as a #GObject
+ * @cancellable: (nullable): a #GCancellable
+ * @error: return location for a #GError
+ *
+ * Every image of @kind the source has for @query, best first.  A source
+ * without @list_artwork offers none (an empty array, no error).
+ *
+ * Returns: (transfer container) (element-type LaunchArtworkChoice)
+ *   (nullable): the choices, or %NULL with @error set
+ */
+GPtrArray *
+launch_info_provider_list_artwork(
+	LaunchInfoProvider     *self,
+	const LaunchInfoQuery  *query,
+	LaunchArtworkKind       kind,
+	GObject                *session,
+	GCancellable           *cancellable,
+	GError                **error
+){
+	LaunchInfoProviderInterface *iface;
+
+	g_return_val_if_fail(LAUNCH_IS_INFO_PROVIDER(self), NULL);
+	g_return_val_if_fail(query != NULL, NULL);
+	iface = LAUNCH_INFO_PROVIDER_GET_IFACE(self);
+	if (iface->list_artwork == NULL)
+		return g_ptr_array_new_with_free_func((GDestroyNotify)launch_artwork_choice_free);
+	return iface->list_artwork(self, query, kind, session, cancellable, error);
+}

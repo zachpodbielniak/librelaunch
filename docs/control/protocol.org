@@ -130,6 +130,8 @@ A session object: =id=, =item_id=, =title=, =profile_id=, =pid=, =scope= (the sy
 | =saves.restore= | =items= or =item=; [=backup= (one item), =safety= (default =true=)] | ={item_id, files}= or ={item_id, error}= per item |
 | =saves.delete= | =backup= | =true= |
 | =saves.paths= | =item=, [=add=, =remove=] | the item's hand-added save paths |
+| =artwork.choices= | =item=, [=kind= (cover), =search=] | ={choices: [{source, url, thumb?, width, height, label?}], warnings}= when listed |
+| =artwork.set= | =item=, [=kind= (cover)], =url= or =file= | the local file, once downloaded and recorded as yours |
 | =metadata.sources= | | =[{id, name, enabled, configured}]= (never secret values) |
 | =plugins.list= | | =[{id, name, version, runtime, description, enabled, loaded, error, hooks, granted, commands}]= |
 | =plugins.run= | =plugin=, =command=, [=argument=] | the command's output |

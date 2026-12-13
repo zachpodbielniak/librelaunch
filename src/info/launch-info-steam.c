@@ -150,6 +150,46 @@ steam_fetch(
 	return g_steal_pointer(&record);
 }
 
+/*
+ * a Steam game's library art, straight from the CDN by its app id (no
+ * key needed): the 2x and 1x portrait covers, the hero, the logo
+ */
+static GPtrArray *
+steam_list_artwork(
+	LaunchInfoProvider     *self,
+	const LaunchInfoQuery  *query,
+	LaunchArtworkKind       kind,
+	GObject                *session,
+	GCancellable           *cancellable,
+	GError                **error
+){
+	GPtrArray *choices = g_ptr_array_new_with_free_func((GDestroyNotify)launch_artwork_choice_free);
+	static const struct { LaunchArtworkKind kind; const gchar *file; gint width; gint height; } art[] = {
+		{ LAUNCH_ARTWORK_COVER, "library_600x900_2x.jpg", 1200, 1800 },
+		{ LAUNCH_ARTWORK_COVER, "library_600x900.jpg", 600, 900 },
+		{ LAUNCH_ARTWORK_HERO, "library_hero.jpg", 3840, 1240 },
+		{ LAUNCH_ARTWORK_LOGO, "logo.png", 0, 0 },
+	};
+	guint i;
+
+	(void)self; (void)session; (void)cancellable; (void)error;
+	if (g_strcmp0(query->provider, LAUNCH_PROVIDER_STEAM) != 0 || query->provider_ref == NULL)
+		return choices;
+	for (i = 0; i < G_N_ELEMENTS(art); i++)
+	{
+		g_autofree gchar *art_path = NULL;
+		g_autofree gchar *url = NULL;
+
+		if (art[i].kind != kind)
+			continue;
+		art_path = g_strdup_printf("/steam/apps/%s/%s", query->provider_ref, art[i].file);
+		url = launch_http_url("steam-cdn", "https://cdn.cloudflare.steamstatic.com", art_path);
+		g_ptr_array_add(choices, launch_artwork_choice_new("steam", url, NULL, art[i].width, art[i].height,
+		                                                   "Steam library art"));
+	}
+	return choices;
+}
+
 static void
 launch_info_steam_iface_init(
 	LaunchInfoProviderInterface *iface
@@ -158,6 +198,7 @@ launch_info_steam_iface_init(
 	iface->get_name = steam_get_name;
 	iface->handles = steam_handles;
 	iface->fetch = steam_fetch;
+	iface->list_artwork = steam_list_artwork;
 }
 
 static void

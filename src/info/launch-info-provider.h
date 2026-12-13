@@ -14,6 +14,7 @@
 #include <gio/gio.h>
 #include "core/launch-types.h"
 #include "model/launch-item.h"
+#include "model/launch-records.h"
 
 G_BEGIN_DECLS
 
@@ -151,6 +152,55 @@ launch_metadata_record_merge(
 
 G_DEFINE_AUTOPTR_CLEANUP_FUNC(LaunchMetadataRecord, launch_metadata_record_free)
 
+/**
+ * LaunchArtworkChoice:
+ * @url: the full image
+ * @thumb: (nullable): a small version for a picker (@url when %NULL)
+ * @width: its width in pixels (0 when unknown)
+ * @height: its height in pixels (0 when unknown)
+ * @source: the source's id ("steamgriddb", "steam")
+ * @label: (nullable): who made it, a style ("by alice · alternate")
+ *
+ * One image a source offers for an item (launch_info_provider_list_artwork()).
+ */
+typedef struct
+{
+	gchar *url;
+	gchar *thumb;
+	gint   width;
+	gint   height;
+	gchar *source;
+	gchar *label;
+} LaunchArtworkChoice;
+
+#define LAUNCH_TYPE_ARTWORK_CHOICE (launch_artwork_choice_get_type ())
+GType
+launch_artwork_choice_get_type(
+	void
+) G_GNUC_CONST;
+
+LaunchArtworkChoice *
+launch_artwork_choice_new(
+	const gchar *source,
+	const gchar *url,
+	const gchar *thumb,
+	gint         width,
+	gint         height,
+	const gchar *label
+);
+
+LaunchArtworkChoice *
+launch_artwork_choice_copy(
+	const LaunchArtworkChoice *choice
+);
+
+void
+launch_artwork_choice_free(
+	LaunchArtworkChoice *choice
+);
+
+G_DEFINE_AUTOPTR_CLEANUP_FUNC(LaunchArtworkChoice, launch_artwork_choice_free)
+
 #define LAUNCH_TYPE_INFO_PROVIDER (launch_info_provider_get_type ())
 G_DECLARE_INTERFACE(LaunchInfoProvider, launch_info_provider, LAUNCH, INFO_PROVIDER, GObject)
 
@@ -167,6 +217,9 @@ G_DECLARE_INTERFACE(LaunchInfoProvider, launch_info_provider, LAUNCH, INFO_PROVI
  *   synchronous #SoupSession of that thread, as a #GObject) and only
  *   thread-safe calls.  Returns %NULL without an error when it found
  *   nothing; required
+ * @list_artwork: every image of one kind it has for @query (all its
+ *   covers, say), for you to choose from; on a worker thread like
+ *   @fetch.  Optional: without it the source offers no choices
  *
  * A source of descriptions, facts, artwork and links.
  */
@@ -180,9 +233,12 @@ struct _LaunchInfoProviderInterface
 	gboolean               (*handles)(LaunchInfoProvider *self, const LaunchInfoQuery *query);
 	LaunchMetadataRecord * (*fetch)(LaunchInfoProvider *self, const LaunchInfoQuery *query, GObject *session,
 	                                GCancellable *cancellable, GError **error);
+	GPtrArray *            (*list_artwork)(LaunchInfoProvider *self, const LaunchInfoQuery *query,
+	                                       LaunchArtworkKind kind, GObject *session, GCancellable *cancellable,
+	                                       GError **error);
 
 	/*< private >*/
-	gpointer padding[8];
+	gpointer padding[7];
 };
 
 const gchar *
@@ -216,6 +272,16 @@ LaunchMetadataRecord *
 launch_info_provider_fetch(
 	LaunchInfoProvider     *self,
 	const LaunchInfoQuery  *query,
+	GObject                *session,
+	GCancellable           *cancellable,
+	GError                **error
+);
+
+GPtrArray *
+launch_info_provider_list_artwork(
+	LaunchInfoProvider     *self,
+	const LaunchInfoQuery  *query,
+	LaunchArtworkKind       kind,
 	GObject                *session,
 	GCancellable           *cancellable,
 	GError                **error

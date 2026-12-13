@@ -61,6 +61,41 @@ launch_metadata_fetcher_fetch_finish(
 	GError                 **error
 );
 
+void
+launch_metadata_fetcher_list_artwork_async(
+	LaunchMetadataFetcher *self,
+	LaunchItem            *item,
+	LaunchArtworkKind      kind,
+	const gchar           *search,
+	GCancellable          *cancellable,
+	GAsyncReadyCallback    callback,
+	gpointer               user_data
+);
+
+GPtrArray *
+launch_metadata_fetcher_list_artwork_finish(
+	LaunchMetadataFetcher   *self,
+	GAsyncResult            *result,
+	gchar                 ***warnings,
+	GError                 **error
+);
+
+void
+launch_metadata_fetcher_download_async(
+	LaunchMetadataFetcher *self,
+	const gchar           *url,
+	GCancellable          *cancellable,
+	GAsyncReadyCallback    callback,
+	gpointer               user_data
+);
+
+gchar *
+launch_metadata_fetcher_download_finish(
+	LaunchMetadataFetcher  *self,
+	GAsyncResult           *result,
+	GError                **error
+);
+
 guint
 launch_metadata_apply(
 	LaunchLibrary               *library,

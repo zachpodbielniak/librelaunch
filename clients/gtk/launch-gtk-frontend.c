@@ -229,6 +229,11 @@ shot_prepare(
 			launch_gtk_window_show_detail(window, best);
 			launch_gtk_window_run_command(window, "edit-profile");
 		}
+		else if (g_strcmp0(shot->page, "art-picker") == 0)
+		{
+			launch_gtk_window_select_item(window, richest_item(window));
+			launch_gtk_window_run_command(window, "choose-cover");
+		}
 		else if (g_strcmp0(shot->page, "stats") == 0)
 			launch_gtk_window_run_command(window, "show-stats");
 		else if (g_strcmp0(shot->page, "health") == 0)

@@ -422,6 +422,243 @@ is_internal(
 	       g_str_has_prefix(key, "field_source.");
 }
 
+/* -- artwork choices ------------------------------------------------------------- */
+
+typedef struct
+{
+	LaunchInfoQuery   *query;
+	LaunchArtworkKind  kind;
+	GPtrArray         *sources;    /* LaunchInfoProvider */
+	GPtrArray         *warnings;   /* gchar* */
+	gchar             *url;        /* for a download */
+} ArtData;
+
+static void
+art_data_free(
+	gpointer data
+){
+	ArtData *art = data;
+
+	g_clear_pointer(&art->query, launch_info_query_free);
+	g_clear_pointer(&art->sources, g_ptr_array_unref);
+	g_clear_pointer(&art->warnings, g_ptr_array_unref);
+	g_free(art->url);
+	g_free(art);
+}
+
+/* every configured source that handles the item, in turn; choices in source order */
+static void
+list_artwork_thread(
+	GTask        *task,
+	gpointer      source_object,
+	gpointer      task_data,
+	GCancellable *cancellable
+){
+	ArtData *art = task_data;
+	g_autoptr(SoupSession) session = launch_http_session_new();
+	GPtrArray *choices = g_ptr_array_new_with_free_func((GDestroyNotify)launch_artwork_choice_free);
+	guint i;
+
+	(void)source_object;
+	for (i = 0; i < art->sources->len && !g_cancellable_is_cancelled(cancellable); i++)
+	{
+		LaunchInfoProvider *provider = g_ptr_array_index(art->sources, i);
+		g_autoptr(GPtrArray) found = NULL;
+		g_autoptr(GError) error = NULL;
+		guint j;
+
+		/* only sources that list artwork, and know this item */
+		if (LAUNCH_INFO_PROVIDER_GET_IFACE(provider)->list_artwork == NULL ||
+		    !launch_info_provider_handles(provider, art->query))
+			continue;
+		if (!launch_info_provider_is_configured(provider, &error))
+		{
+			g_ptr_array_add(art->warnings, g_strdup(error->message));
+			continue;
+		}
+		found = launch_info_provider_list_artwork(provider, art->query, art->kind, G_OBJECT(session), cancellable,
+		                                          &error);
+		if (found == NULL)
+		{
+			g_ptr_array_add(art->warnings, g_strdup_printf("%s: %s", launch_info_provider_get_id(provider),
+			                                               error != NULL ? error->message : "failed"));
+			continue;
+		}
+		for (j = 0; j < found->len; j++)
+			g_ptr_array_add(choices, launch_artwork_choice_copy(g_ptr_array_index(found, j)));
+	}
+	if (g_task_return_error_if_cancelled(task))
+	{
+		g_ptr_array_unref(choices);
+		return;
+	}
+	g_task_return_pointer(task, choices, (GDestroyNotify)g_ptr_array_unref);
+}
+
+/**
+ * launch_metadata_fetcher_list_artwork_async:
+ * @self: a #LaunchMetadataFetcher
+ * @item: the item
+ * @kind: which artwork (cover, hero, logo, icon)
+ * @search: (nullable): look up this title instead of the item's (a
+ *   game the sources know by another name); a Steam item is then no
+ *   longer matched by its app id
+ * @cancellable: (nullable): a #GCancellable
+ * @callback: called with the result
+ * @user_data: data for @callback
+ *
+ * Asks every source of `metadata.sources` that can list artwork for all
+ * its images of @kind, on a worker thread.  Nothing is downloaded or
+ * written: show the choices, then launch_metadata_fetcher_download_async()
+ * the one picked.
+ */
+void
+launch_metadata_fetcher_list_artwork_async(
+	LaunchMetadataFetcher *self,
+	LaunchItem            *item,
+	LaunchArtworkKind      kind,
+	const gchar           *search,
+	GCancellable          *cancellable,
+	GAsyncReadyCallback    callback,
+	gpointer               user_data
+){
+	g_autoptr(GTask) task = NULL;
+	ArtData *art;
+	guint i;
+
+	g_return_if_fail(LAUNCH_IS_METADATA_FETCHER(self));
+	g_return_if_fail(LAUNCH_IS_ITEM(item));
+	task = g_task_new(self, cancellable, callback, user_data);
+	g_task_set_source_tag(task, launch_metadata_fetcher_list_artwork_async);
+	art = g_new0(ArtData, 1);
+	art->query = launch_info_query_new(item, self->config->metadata.language);
+	art->kind = kind;
+	art->warnings = g_ptr_array_new_with_free_func(g_free);
+	art->sources = g_ptr_array_new_with_free_func(g_object_unref);
+	if (search != NULL && *search != '\0')
+	{
+		g_free(art->query->title);
+		art->query->title = g_strdup(search);
+		g_free(art->query->provider);
+		art->query->provider = g_strdup("");
+	}
+	for (i = 0; self->config->metadata.sources != NULL && self->config->metadata.sources[i] != NULL; i++)
+	{
+		LaunchInfoProvider *provider = launch_metadata_fetcher_lookup(self, self->config->metadata.sources[i]);
+
+		if (provider != NULL)
+			g_ptr_array_add(art->sources, g_object_ref(provider));
+	}
+	g_task_set_task_data(task, art, art_data_free);
+	g_task_run_in_thread(task, list_artwork_thread);
+}
+
+/**
+ * launch_metadata_fetcher_list_artwork_finish:
+ * @self: a #LaunchMetadataFetcher
+ * @result: the result
+ * @warnings: (out) (optional) (transfer full) (array zero-terminated=1):
+ *   sources that could not answer (no key, a network error)
+ * @error: return location for a #GError
+ *
+ * Returns: (transfer container) (element-type LaunchArtworkChoice)
+ *   (nullable): the choices, best of each source first; %NULL only when
+ *   cancelled
+ */
+GPtrArray *
+launch_metadata_fetcher_list_artwork_finish(
+	LaunchMetadataFetcher   *self,
+	GAsyncResult            *result,
+	gchar                 ***warnings,
+	GError                 **error
+){
+	ArtData *art;
+
+	g_return_val_if_fail(g_task_is_valid(result, self), NULL);
+	art = g_task_get_task_data(G_TASK(result));
+	if (warnings != NULL)
+	{
+		GPtrArray *copy = g_ptr_array_new();
+		guint i;
+
+		for (i = 0; art != NULL && i < art->warnings->len; i++)
+			g_ptr_array_add(copy, g_strdup(g_ptr_array_index(art->warnings, i)));
+		g_ptr_array_add(copy, NULL);
+		*warnings = (gchar **)g_ptr_array_free(copy, FALSE);
+	}
+	return g_task_propagate_pointer(G_TASK(result), error);
+}
+
+static void
+download_thread(
+	GTask        *task,
+	gpointer      source_object,
+	gpointer      task_data,
+	GCancellable *cancellable
+){
+	ArtData *art = task_data;
+	g_autoptr(SoupSession) session = launch_http_session_new();
+	GError *error = NULL;
+	gchar *path;
+
+	(void)source_object;
+	path = launch_art_cache_fetch(G_OBJECT(session), art->url, cancellable, &error);
+	if (path == NULL)
+		g_task_return_error(task, error);
+	else
+		g_task_return_pointer(task, path, g_free);
+}
+
+/**
+ * launch_metadata_fetcher_download_async:
+ * @self: a #LaunchMetadataFetcher
+ * @url: an image (a #LaunchArtworkChoice's url or thumb)
+ * @cancellable: (nullable): a #GCancellable
+ * @callback: called with the result
+ * @user_data: data for @callback
+ *
+ * Downloads @url into the artwork cache on a worker thread (a URL already
+ * there is not fetched again).
+ */
+void
+launch_metadata_fetcher_download_async(
+	LaunchMetadataFetcher *self,
+	const gchar           *url,
+	GCancellable          *cancellable,
+	GAsyncReadyCallback    callback,
+	gpointer               user_data
+){
+	g_autoptr(GTask) task = NULL;
+	ArtData *art;
+
+	g_return_if_fail(LAUNCH_IS_METADATA_FETCHER(self));
+	g_return_if_fail(url != NULL);
+	task = g_task_new(self, cancellable, callback, user_data);
+	g_task_set_source_tag(task, launch_metadata_fetcher_download_async);
+	art = g_new0(ArtData, 1);
+	art->url = g_strdup(url);
+	g_task_set_task_data(task, art, art_data_free);
+	g_task_run_in_thread(task, download_thread);
+}
+
+/**
+ * launch_metadata_fetcher_download_finish:
+ * @self: a #LaunchMetadataFetcher
+ * @result: the result
+ * @error: return location for a #GError
+ *
+ * Returns: (transfer full) (nullable): the local file
+ */
+gchar *
+launch_metadata_fetcher_download_finish(
+	LaunchMetadataFetcher  *self,
+	GAsyncResult           *result,
+	GError                **error
+){
+	g_return_val_if_fail(g_task_is_valid(result, self), NULL);
+	return g_task_propagate_pointer(G_TASK(result), error);
+}
+
 /**
  * launch_metadata_apply:
  * @library: the library

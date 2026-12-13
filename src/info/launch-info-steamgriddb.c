@@ -103,41 +103,44 @@ first_image(
 	return g_strdup(url);
 }
 
-static LaunchMetadataRecord *
-sgdb_fetch(
-	LaunchInfoProvider     *self,
+/* the "Authorization: Bearer KEY" header, or NULL with an error */
+static gchar *
+auth_header(
+	GError **error
+){
+	g_autofree gchar *key = launch_secret_lookup("steamgriddb", NULL);
+
+	if (key == NULL)
+	{
+		g_set_error_literal(error, LAUNCH_ERROR, LAUNCH_ERROR_CONFIG,
+		                    "no SteamGridDB key (Preferences, or librelaunch secret set steamgriddb)");
+		return NULL;
+	}
+	return g_strdup_printf("Authorization: Bearer %s", key);
+}
+
+/*
+ * the SteamGridDB game id: a Steam item's by its app id, else the best
+ * title match; -1 when nothing matches (@error set only on a failure)
+ */
+static gint64
+find_game(
+	SoupSession            *soup,
+	const gchar            *header,
 	const LaunchInfoQuery  *query,
-	GObject                *session,
 	GCancellable           *cancellable,
 	GError                **error
 ){
-	g_autoptr(LaunchMetadataRecord) record = NULL;
 	g_autoptr(JsonNode) game = NULL;
-	g_autofree gchar *key = NULL;
-	g_autofree gchar *header = NULL;
 	g_autofree gchar *path = NULL;
-	SoupSession *soup = SOUP_SESSION(session);
-	JsonNode *id_node;
-	gint64 id;
+	JsonNode *id_node = NULL;
 
-	(void)self;
-	key = launch_secret_lookup("steamgriddb", NULL);
-	if (key == NULL)
-	{
-		g_set_error_literal(error, LAUNCH_ERROR, LAUNCH_ERROR_CONFIG, "no SteamGridDB key (librelaunch secret set steamgriddb)");
-		return NULL;
-	}
-	header = g_strdup_printf("Authorization: Bearer %s", key);
-
-	/* the game: by Steam app id, else the best title match */
 	if (g_strcmp0(query->provider, LAUNCH_PROVIDER_STEAM) == 0)
 	{
 		path = g_strdup_printf("/api/v2/games/steam/%s", query->provider_ref);
 		game = api(soup, header, path, cancellable, NULL);
 		id_node = game != NULL ? launch_json_member(game, "id") : NULL;
 	}
-	else
-		id_node = NULL;
 	if (id_node == NULL)
 	{
 		g_autofree gchar *term = launch_http_escape(query->title);
@@ -151,13 +154,35 @@ sgdb_fetch(
 		{
 			if (!g_error_matches(local, LAUNCH_ERROR, LAUNCH_ERROR_NOT_FOUND))
 				g_propagate_error(error, g_steal_pointer(&local));
-			return NULL;
+			return -1;
 		}
 		id_node = launch_json_member(game, "0/id");
 	}
 	if (id_node == NULL || !JSON_NODE_HOLDS_VALUE(id_node) || json_node_get_value_type(id_node) != G_TYPE_INT64)
+		return -1;
+	return json_node_get_int(id_node);
+}
+
+static LaunchMetadataRecord *
+sgdb_fetch(
+	LaunchInfoProvider     *self,
+	const LaunchInfoQuery  *query,
+	GObject                *session,
+	GCancellable           *cancellable,
+	GError                **error
+){
+	g_autoptr(LaunchMetadataRecord) record = NULL;
+	g_autofree gchar *header = NULL;
+	SoupSession *soup = SOUP_SESSION(session);
+	gint64 id;
+
+	(void)self;
+	header = auth_header(error);
+	if (header == NULL)
 		return NULL;
-	id = json_node_get_int(id_node);
+	id = find_game(soup, header, query, cancellable, error);
+	if (id < 0)
+		return NULL;
 
 	record = launch_metadata_record_new("steamgriddb");
 	record->cover = first_image(soup, header, "grids", id, "?dimensions=600x900", cancellable);
@@ -165,6 +190,108 @@ sgdb_fetch(
 	record->logo = first_image(soup, header, "logos", id, "", cancellable);
 	record->icon = first_image(soup, header, "icons", id, "", cancellable);
 	return launch_metadata_record_is_empty(record) ? NULL : g_steal_pointer(&record);
+}
+
+/*
+ * every image of one kind: covers are portrait grids (600x900 and the
+ * other 2:3 sizes), then heroes, logos or icons; each with its
+ * thumbnail, size and author
+ */
+static GPtrArray *
+sgdb_list_artwork(
+	LaunchInfoProvider     *self,
+	const LaunchInfoQuery  *query,
+	LaunchArtworkKind       kind,
+	GObject                *session,
+	GCancellable           *cancellable,
+	GError                **error
+){
+	g_autofree gchar *header = NULL;
+	g_autofree gchar *path = NULL;
+	g_autoptr(JsonNode) data = NULL;
+	GPtrArray *choices;
+	SoupSession *soup = SOUP_SESSION(session);
+	const gchar *endpoint;
+	const gchar *filter = "";
+	gint64 id;
+	guint i;
+
+	(void)self;
+	choices = g_ptr_array_new_with_free_func((GDestroyNotify)launch_artwork_choice_free);
+	switch (kind)
+	{
+	case LAUNCH_ARTWORK_COVER:
+		endpoint = "grids";
+		filter = "?dimensions=600x900,342x482,660x930";
+		break;
+	case LAUNCH_ARTWORK_HERO:
+	case LAUNCH_ARTWORK_BACKGROUND:
+		endpoint = "heroes";
+		break;
+	case LAUNCH_ARTWORK_LOGO:
+		endpoint = "logos";
+		break;
+	case LAUNCH_ARTWORK_ICON:
+		endpoint = "icons";
+		break;
+	case LAUNCH_ARTWORK_SCREENSHOT:
+	default:
+		return choices;
+	}
+	header = auth_header(error);
+	if (header == NULL)
+	{
+		g_ptr_array_unref(choices);
+		return NULL;
+	}
+	id = find_game(soup, header, query, cancellable, error);
+	if (id < 0)
+	{
+		if (error != NULL && *error != NULL)
+		{
+			g_ptr_array_unref(choices);
+			return NULL;
+		}
+		return choices;
+	}
+	path = g_strdup_printf("/api/v2/%s/game/%" G_GINT64_FORMAT "%s", endpoint, id, filter);
+	data = api(soup, header, path, cancellable, error);
+	if (data == NULL)
+	{
+		if (error != NULL && *error != NULL && !g_error_matches(*error, LAUNCH_ERROR, LAUNCH_ERROR_NOT_FOUND))
+		{
+			g_ptr_array_unref(choices);
+			return NULL;
+		}
+		g_clear_error(error);
+		return choices;
+	}
+	for (i = 0; JSON_NODE_HOLDS_ARRAY(data) && i < json_array_get_length(json_node_get_array(data)); i++)
+	{
+		JsonNode *image = json_array_get_element(json_node_get_array(data), i);
+		const gchar *url = launch_json_string(image, "url");
+		const gchar *author = launch_json_string(image, "author/name");
+		const gchar *style = launch_json_string(image, "style");
+		JsonNode *width = launch_json_member(image, "width");
+		JsonNode *height = launch_json_member(image, "height");
+		g_autofree gchar *label = NULL;
+
+		if (url == NULL)
+			continue;
+		if (author != NULL && style != NULL)
+			label = g_strdup_printf("by %s · %s", author, style);
+		else if (author != NULL)
+			label = g_strdup_printf("by %s", author);
+		else
+			label = g_strdup(style);
+		g_ptr_array_add(choices, launch_artwork_choice_new("steamgriddb", url, launch_json_string(image, "thumb"),
+		                                                   width != NULL && JSON_NODE_HOLDS_VALUE(width)
+		                                                   ? (gint)json_node_get_int(width) : 0,
+		                                                   height != NULL && JSON_NODE_HOLDS_VALUE(height)
+		                                                   ? (gint)json_node_get_int(height) : 0,
+		                                                   label));
+	}
+	return choices;
 }
 
 static void
@@ -176,6 +303,7 @@ launch_info_steamgriddb_iface_init(
 	iface->get_secrets = sgdb_get_secrets;
 	iface->handles = sgdb_handles;
 	iface->fetch = sgdb_fetch;
+	iface->list_artwork = sgdb_list_artwork;
 }
 
 static void

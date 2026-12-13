@@ -137,6 +137,25 @@ test_cli_flow(
 	g_assert_cmpint(cli(NULL, &err, "health", "--kind", "bogus", NULL), ==, 2);
 	g_clear_pointer(&err, g_free);
 
+	/* art: a local file becomes the cover; usage (no listing: no network here) */
+	{
+		g_autofree gchar *image = g_build_filename(dir, "cover.png", NULL);
+
+		g_assert_true(g_file_set_contents(image, "png", -1, NULL));
+		g_assert_cmpint(cli(&out, NULL, "art", "Test Game", "--set", image, NULL), ==, 0);
+		g_assert_cmpstr(g_strstrip(out), ==, image);
+		g_clear_pointer(&out, g_free);
+		g_assert_cmpint(cli(&out, NULL, "health", "--kind", "no-cover", "--format=tsv", NULL), ==, 0);
+		g_assert_null(strstr(out, "Test Game"));
+		g_clear_pointer(&out, g_free);
+	}
+	g_assert_cmpint(cli(NULL, &err, "art", "Test Game", "--kind", "bogus", NULL), ==, 2);
+	g_clear_pointer(&err, g_free);
+	g_assert_cmpint(cli(NULL, &err, "art", "Test Game", "--set", "not a thing", NULL), ==, 2);
+	g_clear_pointer(&err, g_free);
+	g_assert_cmpint(cli(NULL, &err, "art", "No Such Game", NULL), ==, 3);
+	g_clear_pointer(&err, g_free);
+
 	/* search, query, collections */
 	g_assert_cmpint(cli(&out, NULL, "search", "co-op", "--format=tsv", NULL), ==, 0);
 	g_assert_nonnull(strstr(out, "Test Game"));

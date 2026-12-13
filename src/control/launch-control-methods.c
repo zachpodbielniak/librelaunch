@@ -1331,6 +1331,192 @@ m_metadata_fetch(
 	                                    call);
 }
 
+typedef struct
+{
+	LaunchControlInvocation *inv;
+	LaunchLibrary           *library;
+	gchar                   *item_id;
+	LaunchArtworkKind        kind;
+	gchar                   *url;
+} ArtCall;
+
+static void
+art_call_free(
+	ArtCall *call
+){
+	g_object_unref(call->inv);
+	g_object_unref(call->library);
+	g_free(call->item_id);
+	g_free(call->url);
+	g_free(call);
+}
+
+/* the kind member: cover (default), hero, logo or icon; FALSE answered */
+static gboolean
+param_artwork_kind(
+	LaunchControlInvocation *inv,
+	LaunchArtworkKind       *kind
+){
+	const gchar *text = launch_control_invocation_get_string(inv, "kind", FALSE, NULL);
+	gint value = LAUNCH_ARTWORK_COVER;
+
+	if (text != NULL && !launch_enum_from_nick(LAUNCH_TYPE_ARTWORK_KIND, text, &value))
+	{
+		launch_control_invocation_return_error_literal(inv, LAUNCH_ERROR_INVALID, "kind is cover, hero, logo or icon");
+		return FALSE;
+	}
+	*kind = (LaunchArtworkKind)value;
+	return TRUE;
+}
+
+static void
+on_art_choices(
+	GObject      *source,
+	GAsyncResult *result,
+	gpointer      user_data
+){
+	ArtCall *call = user_data;
+	g_autoptr(GError) error = NULL;
+	g_auto(GStrv) warnings = NULL;
+	g_autoptr(GPtrArray) choices = NULL;
+	JsonObject *object;
+	JsonArray *list;
+	JsonArray *notes;
+	JsonNode *node;
+	guint i;
+
+	choices = launch_metadata_fetcher_list_artwork_finish(LAUNCH_METADATA_FETCHER(source), result, &warnings, &error);
+	if (choices == NULL)
+	{
+		launch_control_invocation_return_error(call->inv, error);
+		art_call_free(call);
+		return;
+	}
+	object = json_object_new();
+	list = json_array_new();
+	notes = json_array_new();
+	for (i = 0; i < choices->len; i++)
+	{
+		LaunchArtworkChoice *choice = g_ptr_array_index(choices, i);
+		JsonObject *one = json_object_new();
+
+		json_object_set_string_member(one, "source", choice->source);
+		json_object_set_string_member(one, "url", choice->url);
+		if (choice->thumb != NULL)
+			json_object_set_string_member(one, "thumb", choice->thumb);
+		json_object_set_int_member(one, "width", choice->width);
+		json_object_set_int_member(one, "height", choice->height);
+		if (choice->label != NULL)
+			json_object_set_string_member(one, "label", choice->label);
+		json_array_add_object_element(list, one);
+	}
+	for (i = 0; warnings != NULL && warnings[i] != NULL; i++)
+		json_array_add_string_element(notes, warnings[i]);
+	json_object_set_array_member(object, "choices", list);
+	json_object_set_array_member(object, "warnings", notes);
+	node = json_node_new(JSON_NODE_OBJECT);
+	json_node_take_object(node, object);
+	launch_control_invocation_return_value(call->inv, node);
+	art_call_free(call);
+}
+
+/* artwork.choices {item, kind, search}: what the sources offer; answers when listed */
+static void
+m_artwork_choices(
+	LaunchControlServer     *server,
+	LaunchControlInvocation *inv,
+	gpointer                 user_data
+){
+	LaunchArtworkKind kind;
+	LaunchItem *item;
+	ArtCall *call;
+
+	(void)user_data;
+	item = param_item(server, inv);
+	if (item == NULL || !param_artwork_kind(inv, &kind))
+		return;
+	call = g_new0(ArtCall, 1);
+	call->inv = g_object_ref(inv);
+	call->library = g_object_ref(LIBRARY(server));
+	launch_metadata_fetcher_list_artwork_async(launch_service_get_metadata(SERVICE(server)), item, kind,
+	                                           launch_control_invocation_get_string(inv, "search", FALSE, NULL), NULL,
+	                                           on_art_choices, call);
+}
+
+/* the image is local now: the item's own */
+static void
+art_set_path(
+	ArtCall     *call,
+	const gchar *path
+){
+	g_autoptr(GError) error = NULL;
+
+	if (!launch_library_set_artwork(call->library, call->item_id, call->kind, path, call->url, "user", &error))
+		launch_control_invocation_return_error(call->inv, error);
+	else
+		launch_control_invocation_return_value(call->inv, json_node_init_string(json_node_alloc(), path));
+}
+
+static void
+on_art_downloaded(
+	GObject      *source,
+	GAsyncResult *result,
+	gpointer      user_data
+){
+	ArtCall *call = user_data;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *path = launch_metadata_fetcher_download_finish(LAUNCH_METADATA_FETCHER(source), result, &error);
+
+	if (path == NULL)
+		launch_control_invocation_return_error(call->inv, error);
+	else
+		art_set_path(call, path);
+	art_call_free(call);
+}
+
+/* artwork.set {item, kind, url | file}: downloads a URL first; answers with the local file */
+static void
+m_artwork_set(
+	LaunchControlServer     *server,
+	LaunchControlInvocation *inv,
+	gpointer                 user_data
+){
+	const gchar *url = launch_control_invocation_get_string(inv, "url", FALSE, NULL);
+	const gchar *file = launch_control_invocation_get_string(inv, "file", FALSE, NULL);
+	LaunchArtworkKind kind;
+	LaunchItem *item;
+	ArtCall *call;
+
+	(void)user_data;
+	item = param_item(server, inv);
+	if (item == NULL || !param_artwork_kind(inv, &kind))
+		return;
+	if ((url == NULL) == (file == NULL))
+	{
+		launch_control_invocation_return_error_literal(inv, LAUNCH_ERROR_INVALID, "give url or file");
+		return;
+	}
+	call = g_new0(ArtCall, 1);
+	call->inv = g_object_ref(inv);
+	call->library = g_object_ref(LIBRARY(server));
+	call->item_id = g_strdup(launch_item_get_id(item));
+	call->kind = kind;
+	if (file != NULL)
+	{
+		g_autofree gchar *path = launch_config_expand_path(file);
+
+		if (path == NULL || !g_file_test(path, G_FILE_TEST_IS_REGULAR))
+			launch_control_invocation_return_error_literal(inv, LAUNCH_ERROR_NOT_FOUND, "no such file");
+		else
+			art_set_path(call, path);
+		art_call_free(call);
+		return;
+	}
+	call->url = g_strdup(url);
+	launch_metadata_fetcher_download_async(launch_service_get_metadata(SERVICE(server)), url, NULL, on_art_downloaded,
+	                                       call);
+}
+
 /* metadata.sources: the sources and whether their secrets are set (never the values) */
 static void
 m_metadata_sources(
@@ -2698,6 +2884,9 @@ launch_control_methods_register(
 		{ "systems.list", "Emulator systems", m_systems_list, NULL },
 		{ "build", "Build a source item: {item, profile, update}; answers when done", m_build, NULL },
 		{ "metadata.fetch", "Fetch and apply metadata: {item, force, sources}; answers when done", m_metadata_fetch, NULL },
+		{ "artwork.choices", "Images the sources offer: {item, kind (cover), search}; answers when listed", m_artwork_choices,
+		  NULL },
+		{ "artwork.set", "Make an image the item's own: {item, kind (cover), url | file}", m_artwork_set, NULL },
 		{ "metadata.sources", "Metadata sources, enabled and configured", m_metadata_sources, NULL },
 		{ "plugins.list", "Plugins found: state, hooks, commands, granted capabilities", m_plugins_list, NULL },
 		{ "saves.locate", "Where an item's saves are now: {item}", m_saves_locate, NULL },

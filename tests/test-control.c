@@ -207,6 +207,28 @@ methods_client(
 			g_assert_no_error(error);
 			g_assert_true(g_str_has_prefix(json_node_get_string(org), "* Playtime ["));
 		}
+		/* artwork.set: a local file; a bad kind; neither url nor file */
+		{
+			g_autofree gchar *image = NULL;
+			g_autofree gchar *params = NULL;
+			g_autoptr(JsonNode) set = NULL;
+			gint fd = g_file_open_tmp("launch-art-XXXXXX.png", &image, NULL);
+
+			g_assert_cmpint(fd, >=, 0);
+			close(fd);
+			params = g_strdup_printf("{\"item\":\"Truthy\",\"kind\":\"hero\",\"file\":\"%s\"}", image);
+			set = call(client, "artwork.set", params, &error);
+			g_assert_no_error(error);
+			g_assert_cmpstr(json_node_get_string(set), ==, image);
+			g_clear_pointer(&set, json_node_unref);
+			set = call(client, "artwork.set", "{\"item\":\"Truthy\",\"kind\":\"poster\",\"file\":\"/x\"}", &error);
+			g_assert_error(error, LAUNCH_ERROR, LAUNCH_ERROR_INVALID);
+			g_clear_error(&error);
+			set = call(client, "artwork.set", "{\"item\":\"Truthy\"}", &error);
+			g_assert_error(error, LAUNCH_ERROR, LAUNCH_ERROR_INVALID);
+			g_clear_error(&error);
+			g_unlink(image);
+		}
 		/* items.random: the one tool; a kind with nothing is not found */
 		picked = call(client, "items.random", "{\"kind\":\"tool\"}", &error);
 		g_assert_no_error(error);
