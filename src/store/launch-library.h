@@ -21,6 +21,89 @@
 
 G_BEGIN_DECLS
 
+/**
+ * LaunchStatsEntry:
+ * @key: an item id (in #LaunchStats.items) or the first day of a week,
+ *   "YYYY-MM-DD" (in #LaunchStats.weeks)
+ * @seconds: time played
+ * @sessions: sessions counted
+ *
+ * Playtime of one item or one week.
+ */
+typedef struct
+{
+	gchar  *key;
+	gint64  seconds;
+	guint   sessions;
+} LaunchStatsEntry;
+
+#define LAUNCH_TYPE_STATS_ENTRY (launch_stats_entry_get_type ())
+GType
+launch_stats_entry_get_type(
+	void
+) G_GNUC_CONST;
+
+LaunchStatsEntry *
+launch_stats_entry_new(
+	const gchar *key,
+	gint64       seconds,
+	guint        sessions
+);
+
+LaunchStatsEntry *
+launch_stats_entry_copy(
+	const LaunchStatsEntry *entry
+);
+
+void
+launch_stats_entry_free(
+	LaunchStatsEntry *entry
+);
+
+G_DEFINE_AUTOPTR_CLEANUP_FUNC(LaunchStatsEntry, launch_stats_entry_free)
+
+/**
+ * LaunchStats:
+ * @since: the start of the period (a Monday, 00:00 local), Unix seconds
+ * @until: when the statistics were taken, Unix seconds
+ * @seconds: time played in the period
+ * @sessions: sessions in the period
+ * @days: days with at least one session
+ * @items: (element-type LaunchStatsEntry): time per item, most first
+ * @weeks: (element-type LaunchStatsEntry): time per week, oldest first,
+ *   every week of the period
+ *
+ * Playtime over a number of weeks (launch_library_get_stats()).
+ */
+typedef struct
+{
+	gint64     since;
+	gint64     until;
+	gint64     seconds;
+	guint      sessions;
+	guint      days;
+	GPtrArray *items;
+	GPtrArray *weeks;
+} LaunchStats;
+
+#define LAUNCH_TYPE_STATS (launch_stats_get_type ())
+GType
+launch_stats_get_type(
+	void
+) G_GNUC_CONST;
+
+LaunchStats *
+launch_stats_copy(
+	const LaunchStats *stats
+);
+
+void
+launch_stats_free(
+	LaunchStats *stats
+);
+
+G_DEFINE_AUTOPTR_CLEANUP_FUNC(LaunchStats, launch_stats_free)
+
 #define LAUNCH_TYPE_LIBRARY (launch_library_get_type ())
 G_DECLARE_FINAL_TYPE(LaunchLibrary, launch_library, LAUNCH, LIBRARY, GObject)
 
@@ -71,6 +154,19 @@ launch_library_find_item(
 	LaunchLibrary *self,
 	const gchar   *provider,
 	const gchar   *provider_ref
+);
+
+LaunchStats *
+launch_library_get_stats(
+	LaunchLibrary *self,
+	guint          weeks
+);
+
+gchar *
+launch_stats_to_org(
+	const LaunchStats *stats,
+	LaunchLibrary     *library,
+	guint              top
 );
 
 GPtrArray *

@@ -1067,6 +1067,35 @@ m_library_health(
 	launch_control_invocation_return_value(inv, node);
 }
 
+/* library.stats {weeks (12), top (10), format ("json" or "org")} */
+static void
+m_library_stats(
+	LaunchControlServer     *server,
+	LaunchControlInvocation *inv,
+	gpointer                 user_data
+){
+	gint64 weeks = launch_control_invocation_get_int(inv, "weeks", 12);
+	gint64 top = launch_control_invocation_get_int(inv, "top", 10);
+	const gchar *format = launch_control_invocation_get_string(inv, "format", FALSE, NULL);
+	g_autoptr(LaunchStats) stats = NULL;
+
+	(void)user_data;
+	if (weeks < 1 || weeks > 520 || top < 0)
+	{
+		launch_control_invocation_return_error_literal(inv, LAUNCH_ERROR_INVALID, "weeks is 1 to 520, top 0 or more");
+		return;
+	}
+	stats = launch_library_get_stats(LIBRARY(server), (guint)weeks);
+	if (g_strcmp0(format, "org") == 0)
+	{
+		g_autofree gchar *org = launch_stats_to_org(stats, LIBRARY(server), (guint)top);
+
+		launch_control_invocation_return_value(inv, json_node_init_string(json_node_alloc(), org));
+		return;
+	}
+	launch_control_invocation_return_value(inv, launch_stats_to_json(stats, LIBRARY(server), (guint)top));
+}
+
 /* items.random {kind, tag, any}: one item to play, the never played first */
 static void
 m_items_random(
@@ -2662,6 +2691,8 @@ launch_control_methods_register(
 		{ "library.export", "The whole library as YAML", m_library_export, NULL },
 		{ "library.health", "What is wrong: items that cannot launch, games without covers, duplicates",
 		  m_library_health, NULL },
+		{ "library.stats", "Playtime over the last weeks: {weeks (12), top (10), format (json, org)}", m_library_stats,
+		  NULL },
 		{ "items.random", "One item to play, the backlog and never played first: {kind, tag, any}", m_items_random, NULL },
 		{ "runners.list", "Wine, Proton and umu runners found", m_runners_list, NULL },
 		{ "systems.list", "Emulator systems", m_systems_list, NULL },

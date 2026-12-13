@@ -121,6 +121,7 @@ A session object: =id=, =item_id=, =title=, =profile_id=, =pid=, =scope= (the sy
 | =config.set= | =key=, =value=, [=confirm=] | =true=; validated, applied and saved to your YAML file. Options that widen what plugins may do need =confirm: true= (else =denied=) |
 | =library.export= | | the whole library as YAML text (=librelaunch import= reads it) |
 | =library.health= | | array of ={item, title, kind, message, other?}=: items that cannot launch (=cannot-launch=), games and ROMs without a cover (=no-cover=), titles another item has (=duplicate=, =other= is that item); hidden and media items are not checked |
+| =library.stats= | [=weeks= (12)], [=top= (10)], [=format= (=json=, =org=)] | ={since, until, seconds, hours, sessions, days, items: [{item, title, seconds, hours, sessions}], weeks: [{week, seconds, hours, sessions}]}=; with =format: org= the org-mode text |
 | =items.random= | [=kind=], [=tag=], [=any=] | one item to play: the backlog, then the never launched, first (=any=: from everything); not found when nothing matches |
 | =metadata.fetch= | =item=, [=force=, =sources=] | ={changes, warnings}= when applied |
 | =saves.locate= | =item= | the paths its saves are at now |

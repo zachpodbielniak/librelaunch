@@ -706,6 +706,7 @@ launch_gtk_window_open_minibuffer(
 		g_ptr_array_add(candidates, launch_candidate_new("view:recent", "Recently played", "view"));
 		g_ptr_array_add(candidates, launch_candidate_new("view:running", "Running", "view"));
 		g_ptr_array_add(candidates, launch_candidate_new("view:health", "Library health", "view"));
+		g_ptr_array_add(candidates, launch_candidate_new("view:stats", "Stats", "view"));
 		{
 			g_autoptr(GPtrArray) servers = launch_media_manager_list_servers(launch_app_get_media(self->app), NULL);
 			guint s_index;
@@ -924,6 +925,8 @@ on_minibuffer_accepted(
 			set_view(self, VIEW_CONTINUE, NULL, "Continue watching");
 		else if (g_strcmp0(value, "view:health") == 0)
 			launch_gtk_window_run_command(self, "show-health");
+		else if (g_strcmp0(value, "view:stats") == 0)
+			launch_gtk_window_run_command(self, "show-stats");
 		else if (g_strcmp0(value, "action:media-servers") == 0)
 			launch_gtk_media_servers_present(self);
 		else if (g_str_has_prefix(value, "server:"))
@@ -1048,6 +1051,26 @@ launch_gtk_window_show_detail(
 	}
 	page = adw_navigation_page_new(launch_gtk_detail_new(self, item), launch_item_get_title(item));
 	adw_navigation_page_set_tag(page, "detail");
+	adw_navigation_view_pop_to_tag(self->nav, "library");
+	adw_navigation_view_push(self->nav, page);
+}
+
+/**
+ * launch_gtk_window_push_page:
+ * @self: the window
+ * @page: (transfer full): a page to show over the library
+ * @tag: its tag ("stats"); a page with the same tag is replaced
+ *
+ * Shows @page over the library, as an item's page is shown.
+ */
+void
+launch_gtk_window_push_page(
+	LaunchGtkWindow   *self,
+	AdwNavigationPage *page,
+	const gchar       *tag
+){
+	g_return_if_fail(LAUNCH_IS_GTK_WINDOW(self));
+	adw_navigation_page_set_tag(page, tag);
 	adw_navigation_view_pop_to_tag(self->nav, "library");
 	adw_navigation_view_push(self->nav, page);
 }
@@ -1266,6 +1289,14 @@ schedule_health_check(
 	if (self->health_timer != 0)
 		g_source_remove(self->health_timer);
 	self->health_timer = g_timeout_add_seconds(2, on_health_timer, self);
+}
+
+/* show-stats: playtime over the last weeks */
+COMMAND(cmd_show_stats)
+{
+	(void)argument; (void)error;
+	launch_gtk_stats_present(WINDOW(user_data));
+	return TRUE;
 }
 
 /* show-health: the items with a problem, each saying what */
@@ -1993,6 +2024,7 @@ register_commands(
 		{ "toggle-watched", "Mark the selected media item watched or unwatched", cmd_toggle_watched },
 		{ "media-servers", "Add, sync and remove media servers (Jellyfin, Plex)", cmd_media_servers },
 		{ "sync-media", "Sync the media servers now", cmd_sync_media },
+		{ "show-stats", "Show playtime over the last weeks, with an org export", cmd_show_stats },
 		{ "show-health", "Show what is wrong: items that cannot launch, missing covers, duplicates", cmd_show_health },
 		{ "random-item", "Pick something to play (the backlog and the never played first)", cmd_random_item },
 		{ "item-menu", "Show the selected item's menu (as a right click does)", cmd_item_menu },
@@ -2926,6 +2958,7 @@ refresh_sidebar(
 		gtk_list_box_append(self->sidebar, sidebar_row(fine ? "emblem-ok-symbolic" : "dialog-warning-symbolic",
 		                                               "Library health", fine ? NULL : problems, "view:health"));
 	}
+	gtk_list_box_append(self->sidebar, sidebar_row("utilities-system-monitor-symbolic", "Stats", NULL, "view:stats"));
 
 	/* media servers: continue watching, then each server with its items */
 	{

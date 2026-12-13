@@ -67,6 +67,12 @@ static const gchar structure_css[] =
 	".launch-jump-back { margin: 14px 28px 4px 28px; }\n"
 	".launch-section-title { font-weight: 800; font-size: 0.85em; letter-spacing: 0.08em; "
 	"  color: @launch_dim_fg_color; }\n"
+	/* stats */
+	".launch-stats { margin: 0 28px 28px 28px; }\n"
+	".launch-stats .launch-heading { margin-left: 0; margin-right: 0; }\n"
+	".launch-stats-number { font-weight: 900; font-size: 2em; letter-spacing: -0.02em; }\n"
+	".launch-stats-chart { color: @accent_bg_color; }\n"
+	".launch-stats-bar block.filled { background: @accent_bg_color; }\n"
 	".launch-jump-tile { padding: 6px 12px 6px 6px; border-radius: 12px; margin-bottom: 6px; }\n"
 	/* detail page */
 	".launch-hero-box { padding: 40px 44px 32px 44px; }\n"

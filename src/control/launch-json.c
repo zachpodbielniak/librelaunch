@@ -354,6 +354,77 @@ launch_media_library_to_json(
 	return json_builder_get_root(b);
 }
 
+/* one entry: {item|week, title?, seconds, hours, sessions} */
+static void
+add_stats_entries(
+	JsonBuilder   *b,
+	const gchar   *member,
+	GPtrArray     *entries,
+	LaunchLibrary *library,
+	guint          top
+){
+	guint i;
+
+	json_builder_set_member_name(b, member);
+	json_builder_begin_array(b);
+	for (i = 0; entries != NULL && i < entries->len && (top == 0 || i < top); i++)
+	{
+		LaunchStatsEntry *entry = g_ptr_array_index(entries, i);
+
+		json_builder_begin_object(b);
+		if (library != NULL)
+		{
+			LaunchItem *item = launch_library_get_item_by_id(library, entry->key);
+
+			add_str(b, "item", entry->key);
+			add_str(b, "title", item != NULL ? launch_item_get_title(item) : "");
+		}
+		else
+			add_str(b, "week", entry->key);
+		add_int(b, "seconds", entry->seconds);
+		json_builder_set_member_name(b, "hours");
+		json_builder_add_double_value(b, (gdouble)entry->seconds / 3600.0);
+		add_int(b, "sessions", entry->sessions);
+		json_builder_end_object(b);
+	}
+	json_builder_end_array(b);
+}
+
+/**
+ * launch_stats_to_json:
+ * @stats: statistics from launch_library_get_stats()
+ * @library: the library, to name the items
+ * @top: how many items to list; 0 for all
+ *
+ * Returns: (transfer full): {since, until, seconds, hours, sessions,
+ *   days, items: [{item, title, seconds, hours, sessions}], weeks:
+ *   [{week, seconds, hours, sessions}]}
+ */
+JsonNode *
+launch_stats_to_json(
+	const LaunchStats *stats,
+	LaunchLibrary     *library,
+	guint              top
+){
+	g_autoptr(JsonBuilder) b = NULL;
+
+	g_return_val_if_fail(stats != NULL, NULL);
+	g_return_val_if_fail(LAUNCH_IS_LIBRARY(library), NULL);
+	b = json_builder_new();
+	json_builder_begin_object(b);
+	add_int(b, "since", stats->since);
+	add_int(b, "until", stats->until);
+	add_int(b, "seconds", stats->seconds);
+	json_builder_set_member_name(b, "hours");
+	json_builder_add_double_value(b, (gdouble)stats->seconds / 3600.0);
+	add_int(b, "sessions", stats->sessions);
+	add_int(b, "days", stats->days);
+	add_stats_entries(b, "items", stats->items, library, top);
+	add_stats_entries(b, "weeks", stats->weeks, NULL, 0);
+	json_builder_end_object(b);
+	return json_builder_get_root(b);
+}
+
 /**
  * launch_media_entry_to_json:
  * @entry: a movie, show, season, episode, album or track

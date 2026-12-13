@@ -247,6 +247,19 @@ launch_gtk_screenshot_arm(
 	GtkWindow *window
 );
 
+void
+launch_gtk_window_push_page(
+	LaunchGtkWindow   *self,
+	AdwNavigationPage *page,
+	const gchar       *tag
+);
+
+/* launch-gtk-stats.c */
+void
+launch_gtk_stats_present(
+	LaunchGtkWindow *window
+);
+
 /* launch-gtk-item-editor.c */
 void
 launch_gtk_item_editor_present(
