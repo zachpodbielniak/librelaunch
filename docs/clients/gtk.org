@@ -25,14 +25,33 @@ With =library.scan_on_start= (the default) the primary window scans every enable
 | Area | What it shows |
 |------+---------------|
 | Sidebar | Views (all items, favourites, recently played, running), media (continue watching, each media server with its count and, below it, the libraries it provides with theirs (the arrow folds them), /Media servers…/; only once a server is added), collections, smart collections (saved LQL queries), providers (each provider that has items, with its count) and tags. Collapsible (=toggle-sidebar=); =previous-view= / =next-view= step through it. |
-| Header | Sidebar toggle, the search entry, the layout switch (it shows the layout it switches to: a grid icon in the list, a list icon in the grid; also =t v=, =C-x t v= in the emacs profile, =toggle-view= from =M-x=, or =ui.view: grid= in the configuration), scan, preferences. |
+| Header | Sidebar toggle, =+= (the Add item dialog: see [[*Adding your own items][below]]), the search entry, the layout switch (it shows the layout it switches to: a grid icon in the list, a list icon in the grid; also =t v=, =C-x t v= in the emacs profile, =toggle-view= from =M-x=, or =ui.view: grid= in the configuration), scan, preferences. |
 | Grid | Cover cards in 2:3; the card under the cursor lifts and glows in the accent colour. A star marks favourites, a dot marks running items. =ui.card_size= (or =C-+= / =C--=, or Ctrl+scroll) sets the width. |
 | List | One compact row per item: monogram, title, kind, playtime, tags. |
-| Detail page | A blurred hero of the cover, chips (kind, provider, tags), the description, stat chips (playtime, last played, sessions, rating, status), a Play split button whose menu lists profiles, favourite and stop buttons; below, media (screenshots, hero, logo and background art; click one to see it large), profiles with the exact command each runs (an edit button on each, and "New profile"), notes, links, metadata and recent sessions (a terminal button opens a session's output log). |
+| Detail page | Edit and remove buttons in its header (the Edit item dialog), a blurred hero of the cover, chips (kind, provider, tags), the description, stat chips (playtime, last played, sessions, rating, status), a Play split button whose menu lists profiles, favourite and stop buttons; below, media (screenshots, hero, logo and background art; click one to see it large), profiles with the exact command each runs (an edit button on each, and "New profile"), notes, links, metadata and recent sessions (a terminal button opens a session's output log). |
 | Sessions bar | Slides up while anything runs: each session with a live timer and a stop button. |
 | Minibuffer | The bottom prompt for =M-x=, find, tag, note, collection and query; with which-key above it while a key prefix is pending. |
 
 [[file:../images/detail.png]]
+
+** Adding your own items
+The =+= in the header (or =add-item=: =A= in the vim and doom profiles, =SPC i a=, =C-c a= in the emacs profile) opens the *Add item* dialog. Dropping a file on the library opens it too, started with that file.
+
+| Field | What it does |
+|-------+--------------|
+| Type | /Program/: a program, script or game to run ([[file:../providers/path.org][path]] provider). /Link/: a web address, URI or file opened with its app ([[file:../providers/link.org][link]] provider). A dropped file that is not executable starts on /Link/. |
+| Program / Address or file | the reference; the folder button picks a file. A program must exist and be executable: the dialog says so before adding. |
+| Arguments | shell words, stored on the item's default profile (programs only). Wrappers, runners and the rest are in the profile editor afterwards. |
+| Title | follows the program's file name (or the address's host) until you type one |
+| Kind | game, app, ROM, tool or link |
+| Tags | comma separated |
+| Description | free text |
+| Icon | an icon name (=applications-games=) or an image file |
+| Cover image | a portrait (2:3) image, recorded as your cover so metadata sources never replace it |
+
+The new item is selected and a toast confirms it. *Edit item* (=edit-item=: =e=, =SPC i e=, =C-c E=, or the pencil on an item's page) changes the same fields of any item, scanned ones included; only the fields you change become yours, the rest keep following rescans. Its /Remove from library/ button, the bin on an item's page and =remove-item= (=SPC i d=) ask first, then remove the item with its profiles, notes, links, artwork and history. A scanning provider adds an item it still finds back on its next scan: hide it (=toggle-hidden=) to keep it out for good.
+
+[[file:../images/add-item.png]]
 
 ** Covers
 Until artwork exists (the metadata milestone fetches it, and =librelaunch meta= / the library API can set it by hand) each item gets a generated cover: a gradient picked from a hash of its title, its icon if it has one, and its title in bold. Because generated covers already carry the title, grid cards show only the subtitle beneath them; real artwork brings the title label back. The same two colours feed the dynamic accent.
@@ -137,6 +156,8 @@ Every action is a named command from the =LaunchCommands= registry, so a key, a 
 | =focus-search= | focus the search entry |
 | =switch-collection= | show a view, collection or tag |
 | =show-library= / =show-favorites= / =show-recent= / =show-running= | the built-in views |
+| =add-item= | the Add item dialog (an optional argument starts it with that program, file or address) |
+| =edit-item= / =remove-item= | edit the selection's title, kind, tags and artwork / remove it (asks first) |
 | =toggle-favorite= / =toggle-hidden= | flags on the selection |
 | =tag-item= | add a tag, or remove it if the item has it |
 | =add-note= / =add-link= | notes and links on the selection |

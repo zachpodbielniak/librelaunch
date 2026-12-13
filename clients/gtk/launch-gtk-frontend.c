@@ -204,6 +204,16 @@ shot_prepare(
 			launch_gtk_window_show_detail(window, best);
 			launch_gtk_window_run_command(window, "edit-profile");
 		}
+		else if (g_strcmp0(shot->page, "add-item") == 0)
+			launch_gtk_window_run_command(window, "add-item");
+		else if (g_strcmp0(shot->page, "edit-item") == 0)
+		{
+			LaunchItem *best = richest_item(window);
+
+			launch_gtk_window_select_item(window, best);
+			launch_gtk_window_show_detail(window, best);
+			launch_gtk_window_run_command(window, "edit-item");
+		}
 		else if (g_strcmp0(shot->page, "saves") == 0)
 			launch_gtk_window_run_command(window, "save-backups");
 		else if (g_strcmp0(shot->page, "couch") == 0)

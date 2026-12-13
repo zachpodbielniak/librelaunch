@@ -168,6 +168,7 @@ static const Binding modal_normal[] = {
 	{ "RET", "launch-item" }, { "o", "open-item" }, { "q", "go-back" }, { "/", "focus-search" },
 	{ ":", "execute-command" }, { "x", "stop-session" }, { "*", "toggle-favorite" }, { "t", "tag-item" },
 	{ "a", "add-note" }, { "p", "launch-with-profile" }, { "r", "refresh" },
+	{ "A", "add-item" }, { "e", "edit-item" },
 	{ "C-+", "zoom-in" }, { "C-=", "zoom-in" }, { "C--", "zoom-out" },
 	{ "g l", "show-library" }, { "g f", "show-favorites" }, { "g r", "show-recent" }, { "g s", "show-running" },
 	{ "g c", "switch-collection" }, { "g t", "next-theme" },
@@ -183,6 +184,7 @@ static const Binding doom_leader[] = {
 	{ "t t", "tag-item" }, { "t v", "toggle-view" }, { "t s", "toggle-sidebar" }, { "t f", "toggle-favorite" },
 	{ "t h", "toggle-hidden" }, { "t T", "next-theme" },
 	{ "n a", "add-note" }, { "n l", "add-link" },
+	{ "i a", "add-item" }, { "i e", "edit-item" }, { "i d", "remove-item" },
 	{ "g l", "show-library" }, { "g f", "show-favorites" }, { "g r", "show-recent" }, { "g s", "show-running" },
 	{ "g w", "show-continue" }, { "l e", "play-episode" }, { "t w", "toggle-watched" },
 	{ "r s", "scan-library" }, { "r m", "fetch-metadata" }, { "r r", "refresh" },
@@ -195,7 +197,7 @@ static const Binding doom_leader[] = {
 
 /* labels of Doom's leader groups for which-key */
 static const Binding doom_groups[] = {
-	{ "l", "+launch" }, { "c", "+collections" }, { "t", "+toggle/tag" }, { "n", "+notes" }, { "g", "+go" },
+	{ "l", "+launch" }, { "c", "+collections" }, { "t", "+toggle/tag" }, { "n", "+notes" }, { "i", "+item" }, { "g", "+go" },
 	{ "r", "+refresh" }, { "s", "+search" }, { "h", "+help" }, { "o", "+open" }, { "q", "+quit" },
 	{ NULL, NULL }
 };
@@ -208,6 +210,7 @@ static const Binding emacs_global[] = {
 	{ "C-c l", "launch-item" }, { "C-c p", "launch-with-profile" }, { "C-c k", "stop-session" },
 	{ "C-c o", "open-item" }, { "C-c t", "tag-item" }, { "C-c f", "toggle-favorite" }, { "C-c n", "add-note" },
 	{ "C-c s", "scan-library" }, { "C-c m", "fetch-metadata" }, { "C-c ,", "preferences" },
+	{ "C-c a", "add-item" }, { "C-c E", "edit-item" },
 	{ "C-c v", "show-continue" }, { "C-c e", "play-episode" }, { "C-c w", "toggle-watched" },
 	{ "C-x t v", "toggle-view" }, { "C-x t s", "toggle-sidebar" }, { "C-x t t", "next-theme" },
 	{ "C-h b", "describe-bindings" }, { "C-x C-c", "quit" }, { "C-x k", "go-back" },

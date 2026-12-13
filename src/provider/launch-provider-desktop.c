@@ -275,6 +275,117 @@ launch_path_provider_new(
 	return g_object_new(LAUNCH_TYPE_PATH_PROVIDER, "config", config, NULL);
 }
 
+/* -- the link provider ---------------------------------------------------------- */
+
+#define LAUNCH_TYPE_URI_PROVIDER (launch_uri_provider_get_type ())
+G_DECLARE_FINAL_TYPE(LaunchUriProvider, launch_uri_provider, LAUNCH, URI_PROVIDER, LaunchProvider)
+
+struct _LaunchUriProvider
+{
+	LaunchProvider parent_instance;
+};
+
+G_DEFINE_FINAL_TYPE(LaunchUriProvider, launch_uri_provider, LAUNCH_TYPE_PROVIDER)
+
+static const gchar *
+link_get_id(
+	LaunchProvider *self
+){
+	(void)self;
+	return LAUNCH_PROVIDER_LINK;
+}
+
+static const gchar *
+link_get_name(
+	LaunchProvider *self
+){
+	(void)self;
+	return "Link";
+}
+
+/*
+ * link_build_command:
+ *
+ * The item's reference is a URI (https://..., steam://..., mailto:...) or
+ * a local file, `~/...` included; it is opened with `xdg-open`, so with
+ * whatever handles it on this desktop.  A file that does not exist is
+ * reported here; a URI is passed on as it is.
+ */
+static LaunchCommand *
+link_build_command(
+	LaunchProvider  *self,
+	LaunchItem      *item,
+	LaunchProfile   *profile,
+	GError         **error
+){
+	g_autofree gchar *target = NULL;
+	const gchar *scheme;
+	const gchar *ref;
+	const gchar *argv[3];
+
+	(void)self;
+	(void)profile;
+	ref = launch_item_get_provider_ref(item);
+	if (ref == NULL || *ref == '\0')
+	{
+		g_set_error(error, LAUNCH_ERROR, LAUNCH_ERROR_PROVIDER, "\"%s\" has no link set",
+		            launch_item_get_title(item));
+		return NULL;
+	}
+	/* a URI goes as it is; anything else is a file */
+	scheme = g_uri_peek_scheme(ref);
+	if (scheme != NULL)
+		target = g_strdup(ref);
+	else
+	{
+		target = launch_config_expand_path(ref);
+		if (target == NULL || !g_file_test(target, G_FILE_TEST_EXISTS))
+		{
+			g_set_error(error, LAUNCH_ERROR, LAUNCH_ERROR_PROVIDER, "%s does not exist", ref);
+			return NULL;
+		}
+	}
+	argv[0] = "xdg-open";
+	argv[1] = target;
+	argv[2] = NULL;
+	return launch_command_new(argv);
+}
+
+static void
+launch_uri_provider_class_init(
+	LaunchUriProviderClass *klass
+){
+	LaunchProviderClass *provider_class;
+
+	provider_class = LAUNCH_PROVIDER_CLASS(klass);
+	provider_class->get_id = link_get_id;
+	provider_class->get_name = link_get_name;
+	provider_class->build_command = link_build_command;
+}
+
+static void
+launch_uri_provider_init(
+	LaunchUriProvider *self
+){
+	(void)self;
+}
+
+/**
+ * launch_uri_provider_new:
+ * @config: (nullable): the configuration
+ *
+ * The "link" provider: an item's reference is a URI or a file, opened
+ * with `xdg-open`.  It does not scan; you add its items.
+ *
+ * Returns: (transfer full): the provider
+ */
+LaunchProvider *
+launch_uri_provider_new(
+	LaunchConfig *config
+){
+	return g_object_new(LAUNCH_TYPE_URI_PROVIDER, "config", config, NULL);
+}
+
 /* -- the system provider ------------------------------------------------------- */
 
 #define LAUNCH_TYPE_SYSTEM_PROVIDER (launch_system_provider_get_type ())

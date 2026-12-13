@@ -15,7 +15,7 @@ Item arguments accept an id, an id prefix of 8+ characters, or a title (case-ins
 | =stop ITEM= | stops the item's running session in the primary instance (=--force= kills at once); needs a running instance |
 | =pick= | fzf over the library (=--query LQL= to narrow), =librelaunch show= as the preview, launches the choice; =--print= prints the id instead |
 | =scan [PROVIDER]= | scans enabled providers, or the one named |
-| =add PROGRAM= | adds an item (=--title=, =--kind=, =--provider=) and prints its id |
+| =add PROGRAM= | adds an item (=--title=, =--kind=, =--provider=) and prints its id; =--provider link= adds a web address, URI or file opened with its app |
 | =edit ITEM= | =--title=, =--sort-title=, =--kind=, =--icon=, =--description=, =--favorite= / =--no-favorite=, =--hide= / =--unhide=, =--rating=, =--status= |
 | =remove ITEM= | removes it and everything recorded about it; asks, or =--yes= |
 | =tag= / =untag ITEM TAG...= | tags |

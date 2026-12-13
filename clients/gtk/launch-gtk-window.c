@@ -1715,6 +1715,34 @@ COMMAND(cmd_edit_profile)
 	return TRUE;
 }
 
+/* add-item [PROGRAM-OR-ADDRESS]: the Add item dialog, optionally started with a target */
+COMMAND(cmd_add_item)
+{
+	(void)error;
+	launch_gtk_item_editor_present(WINDOW(user_data), NULL, argument);
+	return TRUE;
+}
+
+COMMAND(cmd_edit_item)
+{
+	LaunchItem *item = launch_gtk_window_get_selected(WINDOW(user_data));
+
+	(void)argument; (void)error;
+	if (item != NULL)
+		launch_gtk_item_editor_present(WINDOW(user_data), item, NULL);
+	return TRUE;
+}
+
+COMMAND(cmd_remove_item)
+{
+	LaunchItem *item = launch_gtk_window_get_selected(WINDOW(user_data));
+
+	(void)argument; (void)error;
+	if (item != NULL)
+		launch_gtk_item_remove_confirm(WINDOW(user_data), NULL, item);
+	return TRUE;
+}
+
 COMMAND(cmd_save_backups)
 {
 	(void)argument; (void)error;
@@ -1782,6 +1810,9 @@ register_commands(
 		{ "toggle-watched", "Mark the selected media item watched or unwatched", cmd_toggle_watched },
 		{ "media-servers", "Add, sync and remove media servers (Jellyfin, Plex)", cmd_media_servers },
 		{ "sync-media", "Sync the media servers now", cmd_sync_media },
+		{ "add-item", "Add your own program, script, game or link", cmd_add_item },
+		{ "edit-item", "Edit the selected item (title, kind, tags, artwork)", cmd_edit_item },
+		{ "remove-item", "Remove the selected item from the library", cmd_remove_item },
 		{ "toggle-favorite", "Mark or unmark the selected item as a favourite", cmd_toggle_favorite },
 		{ "toggle-hidden", "Hide or show the selected item", cmd_toggle_hidden },
 		{ "tag-item", "Add or remove a tag", cmd_tag_item },
@@ -2978,6 +3009,38 @@ on_scan_clicked(
 }
 
 static void
+on_add_clicked(
+	GtkButton *button,
+	gpointer   user_data
+){
+	(void)button;
+	launch_gtk_window_run_command(user_data, "add-item");
+}
+
+/* a file dropped on the window: the Add item dialog, started with it */
+static gboolean
+on_file_dropped(
+	GtkDropTarget *target,
+	const GValue  *value,
+	gdouble        x,
+	gdouble        y,
+	gpointer       user_data
+){
+	GFile *file;
+	g_autofree gchar *path = NULL;
+
+	(void)target; (void)x; (void)y;
+	if (!G_VALUE_HOLDS(value, G_TYPE_FILE))
+		return FALSE;
+	file = g_value_get_object(value);
+	path = file != NULL ? g_file_get_path(file) : NULL;
+	if (path == NULL)
+		return FALSE;
+	launch_gtk_item_editor_present(WINDOW(user_data), NULL, path);
+	return TRUE;
+}
+
+static void
 on_prefs_clicked(
 	GtkButton *button,
 	gpointer   user_data
@@ -3167,6 +3230,13 @@ build_library_page(
 	scroll = gtk_event_controller_scroll_new(GTK_EVENT_CONTROLLER_SCROLL_VERTICAL);
 	g_signal_connect(scroll, "scroll", G_CALLBACK(on_scroll), self);
 	gtk_widget_add_controller(GTK_WIDGET(self->views), scroll);
+	{
+		/* drop a program, file or image on the library to add it */
+		GtkDropTarget *drop = gtk_drop_target_new(G_TYPE_FILE, GDK_ACTION_COPY);
+
+		g_signal_connect(drop, "drop", G_CALLBACK(on_file_dropped), self);
+		gtk_widget_add_controller(GTK_WIDGET(self->views), GTK_EVENT_CONTROLLER(drop));
+	}
 
 	/* header: sidebar toggle, search, view/scan/preferences */
 	header = adw_header_bar_new();
@@ -3174,6 +3244,13 @@ build_library_page(
 	gtk_widget_set_tooltip_text(sidebar_button, "Sidebar");
 	g_signal_connect(sidebar_button, "clicked", G_CALLBACK(on_sidebar_toggle), self);
 	adw_header_bar_pack_start(ADW_HEADER_BAR(header), sidebar_button);
+	{
+		GtkWidget *add = gtk_button_new_from_icon_name("list-add-symbolic");
+
+		gtk_widget_set_tooltip_text(add, "Add an item (a program, script, game or link)");
+		g_signal_connect(add, "clicked", G_CALLBACK(on_add_clicked), self);
+		adw_header_bar_pack_start(ADW_HEADER_BAR(header), add);
+	}
 	self->search = GTK_SEARCH_ENTRY(gtk_search_entry_new());
 	gtk_search_entry_set_placeholder_text(self->search, "Search, or | filter LQL…");
 	gtk_widget_add_css_class(GTK_WIDGET(self->search), "launch-search");

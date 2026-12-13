@@ -30,9 +30,15 @@ G_BEGIN_DECLS
 #define LAUNCH_PROVIDER_HEROIC   "heroic"
 #define LAUNCH_PROVIDER_ITCH     "itch"
 #define LAUNCH_PROVIDER_BOTTLES  "bottles"
+#define LAUNCH_PROVIDER_LINK     "link"
 
 LaunchProvider *
 launch_path_provider_new(
+	LaunchConfig *config
+);
+
+LaunchProvider *
+launch_uri_provider_new(
 	LaunchConfig *config
 );
 

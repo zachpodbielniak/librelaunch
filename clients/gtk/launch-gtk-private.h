@@ -242,6 +242,21 @@ launch_gtk_screenshot_arm(
 	GtkWindow *window
 );
 
+/* launch-gtk-item-editor.c */
+void
+launch_gtk_item_editor_present(
+	LaunchGtkWindow *window,
+	LaunchItem      *item,
+	const gchar     *target
+);
+
+void
+launch_gtk_item_remove_confirm(
+	LaunchGtkWindow *window,
+	GtkWidget       *parent,
+	LaunchItem      *item
+);
+
 /* launch-gtk-profile-editor.c */
 void
 launch_gtk_profile_editor_present(

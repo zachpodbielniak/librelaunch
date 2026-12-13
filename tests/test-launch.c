@@ -407,6 +407,55 @@ test_pipeline(
 }
 
 /* a ROM launched through an emulator item, with and without {file} */
+/*
+ * the "link" provider opens a URI or a file with xdg-open: a URI goes as
+ * it is, a file is expanded and must exist, an empty reference is refused
+ */
+static void
+test_link(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(LaunchItem) web = NULL;
+	g_autoptr(LaunchItem) file = NULL;
+	g_autoptr(LaunchItem) missing = NULL;
+	g_autoptr(LaunchItem) empty = NULL;
+	g_autoptr(LaunchCommand) command = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *path = NULL;
+	g_auto(GStrv) argv = NULL;
+
+	(void)data;
+	web = launch_item_new("Docs", LAUNCH_ITEM_KIND_LINK, LAUNCH_PROVIDER_LINK, "https://example.org/docs?a=1");
+	command = launch_service_build_command(f->service, web, NULL, &error);
+	g_assert_no_error(error);
+	argv = launch_command_get_argv(command);
+	g_assert_cmpstr(argv[0], ==, "xdg-open");
+	g_assert_cmpstr(argv[1], ==, "https://example.org/docs?a=1");
+	g_assert_null(argv[2]);
+	g_clear_pointer(&command, launch_command_unref);
+	g_clear_pointer(&argv, g_strfreev);
+
+	path = write_script(f->dir, "manual.txt", "exit 0");
+	file = launch_item_new("Manual", LAUNCH_ITEM_KIND_LINK, LAUNCH_PROVIDER_LINK, path);
+	command = launch_service_build_command(f->service, file, NULL, &error);
+	g_assert_no_error(error);
+	argv = launch_command_get_argv(command);
+	g_assert_cmpstr(argv[1], ==, path);
+	g_clear_pointer(&command, launch_command_unref);
+
+	missing = launch_item_new("Gone", LAUNCH_ITEM_KIND_LINK, LAUNCH_PROVIDER_LINK, "/nonexistent/librelaunch.pdf");
+	command = launch_service_build_command(f->service, missing, NULL, &error);
+	g_assert_null(command);
+	g_assert_error(error, LAUNCH_ERROR, LAUNCH_ERROR_PROVIDER);
+	g_clear_error(&error);
+
+	empty = launch_item_new("Nothing", LAUNCH_ITEM_KIND_LINK, LAUNCH_PROVIDER_LINK, "");
+	command = launch_service_build_command(f->service, empty, NULL, &error);
+	g_assert_null(command);
+	g_assert_error(error, LAUNCH_ERROR, LAUNCH_ERROR_PROVIDER);
+}
+
 static void
 test_via(
 	Fixture       *f,
@@ -748,6 +797,7 @@ main(
 	g_test_add_func("/launch/appimage-scan", test_appimage_scan);
 #define ADD(path, fn) g_test_add(path, Fixture, NULL, fixture_setup, fn, fixture_teardown)
 	ADD("/launch/pipeline", test_pipeline);
+	ADD("/launch/link", test_link);
 	ADD("/launch/via", test_via);
 	ADD("/launch/launch-and-record", test_launch_and_record);
 	ADD("/launch/stop", test_stop);

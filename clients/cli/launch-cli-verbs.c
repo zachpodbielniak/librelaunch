@@ -794,7 +794,8 @@ verb_add(
 	               "Adds an item for PROGRAM (a path, ~/path or a name in $PATH; for other providers their reference).\n\n"
 	               "Examples:\n  librelaunch add ~/games/quake/quake.sh --title Quake\n"
 	               "  librelaunch add /usr/bin/retroarch --title RetroArch --kind tool\n"
-	               "  librelaunch add user:org.libretro.RetroArch --provider flatpak --title RetroArch",
+	               "  librelaunch add user:org.libretro.RetroArch --provider flatpak --title RetroArch\n"
+	               "  librelaunch add https://example.org/wiki --provider link --kind link --title Wiki",
 	               &argc, &argv))
 		return CLI_USAGE;
 	if (argc != 2)
