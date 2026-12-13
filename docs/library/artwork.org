@@ -12,6 +12,20 @@ An item has at most one artwork of each kind: =cover= (2:3 box art, the grid car
 
 Your choice is never replaced by a scan or a fetch, forced or not. A fetch fills kinds the item lacks; =--force= replaces artwork other sources set.
 
+* Choosing an image
+The sources that can list artwork offer every image they have, to choose from: SteamGridDB (community covers, heroes, logos and icons for almost any game; needs a free API key from steamgriddb.com, Preferences, API) and Steam (the library art of Steam games, from its CDN, no key). The one you pick is downloaded into the art cache and recorded as yours (=user=), so no fetch replaces it.
+
+| Where | How |
+|-------+-----|
+| GTK | /Choose cover…/ in an item's menu (right click), the search button on Edit item's cover row, or =choose-cover= (=C=, =SPC i c=, =C-c C=; =choose-cover hero= for another kind). The picker shows the thumbnails; the search entry looks another title up, the menu switches between cover, hero, logo and icon, /From a file…/ takes a local image. Without a SteamGridDB key it asks for one and stores it (keyring, else the 0600 secrets file). |
+| CLI | =librelaunch art ITEM= lists the choices, numbered (=--kind=, =--search TITLE=, =--format=); =--set N= takes one, =--set URL= or =--set FILE= any image |
+| control / MCP | =artwork.choices= / =artwork_choices=, =artwork.set= / =set_artwork= |
+| library | =launch_metadata_fetcher_list_artwork_async()= (=LaunchArtworkChoice=: url, thumb, size, source, label), =launch_metadata_fetcher_download_async()=, then =launch_library_set_artwork()= with source =user= |
+
+A search by another title matches by that title only: a Steam game is then no longer found by its app id, so Steam's own art is not offered for it.
+
+[[file:../images/art-picker.png]]
+
 * The art cache
 Downloads go to =$XDG_CACHE_HOME/librelaunch/art/SHA256(URL).EXT=: one file per URL, downloaded once, written atomically, kept until you delete it (deleting the directory only means downloading again). Only http(s) URLs are downloaded, only image responses are kept, and nothing larger than 25 MiB is read. The library records the local path and the URL it came from.
 

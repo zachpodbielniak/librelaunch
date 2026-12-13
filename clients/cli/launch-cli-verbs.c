@@ -853,6 +853,214 @@ verb_random(
 	return CLI_OK;
 }
 
+/* -- art ---------------------------------------------------------------------------- */
+
+typedef struct
+{
+	GMainLoop  *loop;
+	GPtrArray  *choices;
+	gchar     **warnings;
+	gchar      *path;
+	GError     *error;
+} ArtWait;
+
+static void
+on_art_choices(
+	GObject      *source,
+	GAsyncResult *result,
+	gpointer      user_data
+){
+	ArtWait *wait = user_data;
+
+	wait->choices = launch_metadata_fetcher_list_artwork_finish(LAUNCH_METADATA_FETCHER(source), result, &wait->warnings,
+	                                                            &wait->error);
+	g_main_loop_quit(wait->loop);
+}
+
+static void
+on_art_downloaded(
+	GObject      *source,
+	GAsyncResult *result,
+	gpointer      user_data
+){
+	ArtWait *wait = user_data;
+
+	wait->path = launch_metadata_fetcher_download_finish(LAUNCH_METADATA_FETCHER(source), result, &wait->error);
+	g_main_loop_quit(wait->loop);
+}
+
+/*
+ * art: the images the sources offer for an item, numbered; --set N (or
+ * a URL, or a local file) makes one the item's own
+ */
+static gint
+verb_art(
+	CliContext  *cli,
+	gint         argc,
+	gchar      **argv
+){
+	g_autofree gchar *kind_text = NULL;
+	g_autofree gchar *search = NULL;
+	g_autofree gchar *set = NULL;
+	g_autofree gchar *format_text = NULL;
+	g_autofree gchar *url = NULL;
+	g_autofree gchar *path = NULL;
+	LaunchMetadataFetcher *fetcher = launch_service_get_metadata(cli->service);
+	CliFormat format;
+	ArtWait wait;
+	LaunchItem *item;
+	gint kind = LAUNCH_ARTWORK_COVER;
+	gint status;
+	guint i;
+	GOptionEntry entries[] = {
+		{ "kind", 'k', 0, G_OPTION_ARG_STRING, &kind_text, "cover (default), hero, logo or icon", "KIND" },
+		{ "search", 's', 0, G_OPTION_ARG_STRING, &search, "Look up another title", "TITLE" },
+		{ "set", 0, 0, G_OPTION_ARG_STRING, &set, "Use choice N, an image URL or a local file", "N|URL|FILE" },
+		{ "format", 'f', 0, G_OPTION_ARG_STRING, &format_text, "table, tsv, json or yaml", "FORMAT" },
+		{ NULL }
+	};
+
+	if (!cli_parse(verb("art"), entries,
+	               "Lists the images the metadata sources offer for an item (SteamGridDB for any game, with a key;\n"
+	               "Steam's library art for Steam games), numbered; --set makes one the item's own, which no fetch\n"
+	               "replaces. --set also takes an image URL or a local file.\n\n"
+	               "Examples:\n  librelaunch art 'Half-Life 2'\n  librelaunch art 'Half-Life 2' --set 3\n"
+	               "  librelaunch art Quake --search 'Quake (1996)' --kind hero\n"
+	               "  librelaunch art 'My Game' --set ~/Pictures/my-game-cover.png",
+	               &argc, &argv) ||
+	    !cli_parse_format(format_text, &format, FALSE))
+		return CLI_USAGE;
+	if (argc != 2)
+	{
+		g_printerr("librelaunch art: name one item\n");
+		return CLI_USAGE;
+	}
+	if (kind_text != NULL && !launch_enum_from_nick(LAUNCH_TYPE_ARTWORK_KIND, kind_text, &kind))
+	{
+		g_printerr("librelaunch art: unknown kind '%s' (cover, hero, logo, icon)\n", kind_text);
+		return CLI_USAGE;
+	}
+	status = CLI_OK;
+	item = cli_lookup(cli, argv[1], &status);
+	if (item == NULL)
+		return status;
+	memset(&wait, 0, sizeof(wait));
+	wait.loop = g_main_loop_new(NULL, FALSE);
+
+	/* --set FILE / URL: no listing needed */
+	if (set != NULL && !g_ascii_isdigit(set[0]))
+	{
+		g_autofree gchar *expanded = launch_config_expand_path(set);
+
+		if (expanded != NULL && g_file_test(expanded, G_FILE_TEST_IS_REGULAR))
+			path = g_steal_pointer(&expanded);
+		else if (g_uri_peek_scheme(set) != NULL)
+			url = g_strdup(set);
+		else
+		{
+			g_main_loop_unref(wait.loop);
+			g_printerr("librelaunch art: %s is neither a choice number, a URL nor a file\n", set);
+			return CLI_USAGE;
+		}
+	}
+	else
+	{
+		launch_metadata_fetcher_list_artwork_async(fetcher, item, (LaunchArtworkKind)kind, search, NULL, on_art_choices,
+		                                           &wait);
+		g_main_loop_run(wait.loop);
+		for (i = 0; wait.warnings != NULL && wait.warnings[i] != NULL; i++)
+			g_printerr("librelaunch art: %s\n", wait.warnings[i]);
+		g_strfreev(wait.warnings);
+		if (wait.choices == NULL)
+		{
+			g_main_loop_unref(wait.loop);
+			return cli_report(wait.error);
+		}
+		if (set == NULL)
+		{
+			JsonArray *array = json_array_new();
+
+			for (i = 0; i < wait.choices->len; i++)
+			{
+				LaunchArtworkChoice *choice = g_ptr_array_index(wait.choices, i);
+
+				if (format == CLI_FORMAT_JSON || format == CLI_FORMAT_YAML)
+				{
+					JsonObject *object = json_object_new();
+
+					json_object_set_int_member(object, "n", i + 1);
+					json_object_set_string_member(object, "source", choice->source);
+					json_object_set_string_member(object, "url", choice->url);
+					if (choice->thumb != NULL)
+						json_object_set_string_member(object, "thumb", choice->thumb);
+					json_object_set_int_member(object, "width", choice->width);
+					json_object_set_int_member(object, "height", choice->height);
+					if (choice->label != NULL)
+						json_object_set_string_member(object, "label", choice->label);
+					json_array_add_object_element(array, object);
+				}
+				else if (format == CLI_FORMAT_TSV)
+					g_print("%u\t%s\t%d\t%d\t%s\n", i + 1, choice->source, choice->width, choice->height, choice->url);
+				else
+					g_print("%3u  %-12s %5dx%-5d %s%s%s\n", i + 1, choice->source, choice->width, choice->height,
+					        choice->url, choice->label != NULL ? "  " : "", choice->label != NULL ? choice->label : "");
+			}
+			if (format == CLI_FORMAT_JSON || format == CLI_FORMAT_YAML)
+			{
+				g_autoptr(JsonNode) node = json_node_alloc();
+
+				json_node_init_array(node, array);
+				if (format == CLI_FORMAT_JSON)
+					cli_print_json(node);
+				else
+					cli_print_yaml(node);
+			}
+			json_array_unref(array);
+			status = wait.choices->len > 0 ? CLI_OK : CLI_NOT_FOUND;
+			g_ptr_array_unref(wait.choices);
+			g_main_loop_unref(wait.loop);
+			return status;
+		}
+		/* --set N */
+		{
+			guint64 n = g_ascii_strtoull(set, NULL, 10);
+
+			if (n < 1 || n > wait.choices->len)
+			{
+				g_printerr("librelaunch art: there is no choice %s (1 to %u)\n", set, wait.choices->len);
+				g_ptr_array_unref(wait.choices);
+				g_main_loop_unref(wait.loop);
+				return CLI_NOT_FOUND;
+			}
+			url = g_strdup(((LaunchArtworkChoice *)g_ptr_array_index(wait.choices, n - 1))->url);
+			g_ptr_array_unref(wait.choices);
+		}
+	}
+
+	/* a URL into the cache, then the item's own */
+	if (url != NULL)
+	{
+		launch_metadata_fetcher_download_async(fetcher, url, NULL, on_art_downloaded, &wait);
+		g_main_loop_run(wait.loop);
+		if (wait.path == NULL)
+		{
+			g_main_loop_unref(wait.loop);
+			return cli_report(wait.error);
+		}
+		path = wait.path;
+	}
+	g_main_loop_unref(wait.loop);
+	{
+		g_autoptr(GError) error = NULL;
+
+		if (!launch_library_set_artwork(cli->library, launch_item_get_id(item), (LaunchArtworkKind)kind, path, url,
+		                                "user", &error))
+			return cli_report(error);
+	}
+	g_print("%s\n", path);
+	return CLI_OK;
+}
+
 /* -- stats -------------------------------------------------------------------------- */
 
 /* "6h 52m" */
@@ -3064,6 +3272,7 @@ const CliVerb launch_cli_verbs[] = {
 	{ "show", "ITEM", "Show an item: details, profiles, notes, history", verb_show },
 	{ "launch", "ITEM", "Launch an item", verb_launch },
 	{ "pick", "", "Choose with fzf and launch", verb_pick },
+	{ "art", "ITEM", "List covers (or heroes, logos, icons) to choose from; --set one", verb_art },
 	{ "stats", "", "Playtime over the last weeks (--format org for notes)", verb_stats },
 	{ "health", "", "What is wrong: items that cannot launch, missing covers, duplicates", verb_health },
 	{ "random", "", "Pick something to play (the never played first)", verb_random },

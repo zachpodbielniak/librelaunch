@@ -230,6 +230,20 @@ on_choose(
 	                     g_object_ref(row));
 }
 
+/* "Find online": the artwork picker instead of this dialog */
+static void
+on_find_cover(
+	GtkButton *button,
+	gpointer   user_data
+){
+	Editor *editor = user_data;
+
+	(void)button;
+	if (editor->window != NULL && editor->item != NULL)
+		launch_gtk_art_picker_present(editor->window, editor->item, LAUNCH_ARTWORK_COVER);
+	adw_dialog_close(editor->dialog);
+}
+
 /* -- building the dialog ----------------------------------------------------------- */
 
 static GtkWidget *
@@ -709,6 +723,16 @@ launch_gtk_item_editor_present(
 	g = group(page, "Artwork", "Leave these empty to let metadata sources find artwork.");
 	editor->icon = file_row(g, "Icon (an icon name or an image)", item != NULL ? launch_item_get_icon(item) : NULL, TRUE);
 	editor->cover = file_row(g, "Cover image (portrait, 2:3)", editor->cover_was, TRUE);
+	if (item != NULL)
+	{
+		GtkWidget *find = gtk_button_new_from_icon_name("system-search-symbolic");
+
+		gtk_widget_set_valign(find, GTK_ALIGN_CENTER);
+		gtk_widget_add_css_class(find, "flat");
+		gtk_widget_set_tooltip_text(find, "Find a cover online (SteamGridDB, Steam)");
+		g_signal_connect(find, "clicked", G_CALLBACK(on_find_cover), editor);
+		adw_entry_row_add_suffix(ADW_ENTRY_ROW(editor->cover), find);
+	}
 
 	label = gtk_label_new(NULL);
 	editor->problem = GTK_LABEL(label);

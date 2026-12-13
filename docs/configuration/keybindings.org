@@ -32,7 +32,7 @@ The doom and vim profiles are modal. *Normal* state is the default: single lette
 | =RET= / =o= / =q= | =launch-item= / =open-item= / =go-back= |
 | =/= / =:= | =focus-search= / =execute-command= |
 | =x= / =*= / =t= / =a= / =p= / =r= | =stop-session= / =toggle-favorite= / =tag-item= / =add-note= / =launch-with-profile= / =refresh= |
-| =A= / =e= / =m=, =S-<f10>= / =R= | =add-item= / =edit-item= / =item-menu= / =random-item= |
+| =A= / =e= / =m=, =S-<f10>= / =R= / =C= | =add-item= / =edit-item= / =item-menu= / =random-item= / =choose-cover= |
 | =g l= =g f= =g r= =g s= | =show-library= =show-favorites= =show-recent= =show-running= |
 | =g c= / =g t= | =switch-collection= / =next-theme= |
 | =g w= / =E= / =W= | =show-continue= / =play-episode= / =toggle-watched= ([[file:../library/media.org][media servers]]) |
@@ -48,7 +48,7 @@ The doom and vim profiles are modal. *Normal* state is the default: single lette
 | =SPC c c= / =c n= / =c a= | =switch-collection= / =new-collection= / =add-to-collection= |
 | =SPC t t= / =t v= / =t s= / =t f= / =t h= / =t T= | =tag-item= / =toggle-view= / =toggle-sidebar= / =toggle-favorite= / =toggle-hidden= / =next-theme= |
 | =SPC n a= / =n l= | =add-note= / =add-link= |
-| =SPC i a= / =i e= / =i d= / =i m= | =add-item= / =edit-item= / =remove-item= / =item-menu= |
+| =SPC i a= / =i e= / =i d= / =i m= / =i c= | =add-item= / =edit-item= / =remove-item= / =item-menu= / =choose-cover= |
 | =SPC g l= =g f= =g r= =g s= | the built-in views |
 | =SPC g w= / =l e= / =t w= | =show-continue= / =play-episode= / =toggle-watched= |
 | =SPC g h= / =SPC g p= | =show-health= / =show-stats= |
@@ -70,7 +70,7 @@ The doom and vim profiles are modal. *Normal* state is the default: single lette
 | =C-c l= / =C-c p= / =C-c k= / =C-c o= | =launch-item= / =launch-with-profile= / =stop-session= / =open-item= |
 | =C-c t= / =C-c f= / =C-c n= | =tag-item= / =toggle-favorite= / =add-note= |
 | =C-c s= / =C-c m= / =C-c ,= | =scan-library= / =fetch-metadata= / =preferences= |
-| =C-c a= / =C-c E= / =C-c i=, =S-<f10>= / =C-c r= / =C-c h= / =C-c S= | =add-item= / =edit-item= / =item-menu= / =random-item= / =show-health= / =show-stats= |
+| =C-c a= / =C-c E= / =C-c i=, =S-<f10>= / =C-c r= / =C-c h= / =C-c S= / =C-c C= | =add-item= / =edit-item= / =item-menu= / =random-item= / =show-health= / =show-stats= / =choose-cover= |
 | =C-c v= / =C-c e= / =C-c w= | =show-continue= / =play-episode= / =toggle-watched= |
 | =C-x t v= / =C-x t s= / =C-x t t= | =toggle-view= / =toggle-sidebar= / =next-theme= |
 | =C-h b= / =C-x k= / =C-x C-c= | =describe-bindings= / =go-back= / =quit= |

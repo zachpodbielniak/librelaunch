@@ -1291,6 +1291,23 @@ schedule_health_check(
 	self->health_timer = g_timeout_add_seconds(2, on_health_timer, self);
 }
 
+/* choose-cover [cover|hero|logo|icon]: the artwork picker for the selection */
+COMMAND(cmd_choose_cover)
+{
+	LaunchItem *item = launch_gtk_window_get_selected(WINDOW(user_data));
+	gint kind = LAUNCH_ARTWORK_COVER;
+
+	if (argument != NULL && *argument != '\0' && !launch_enum_from_nick(LAUNCH_TYPE_ARTWORK_KIND, argument, &kind))
+	{
+		g_set_error(error, LAUNCH_ERROR, LAUNCH_ERROR_INVALID, "no artwork kind \"%s\" (cover, hero, logo, icon)",
+		            argument);
+		return FALSE;
+	}
+	if (item != NULL)
+		launch_gtk_art_picker_present(WINDOW(user_data), item, (LaunchArtworkKind)kind);
+	return TRUE;
+}
+
 /* show-stats: playtime over the last weeks */
 COMMAND(cmd_show_stats)
 {
@@ -2024,6 +2041,8 @@ register_commands(
 		{ "toggle-watched", "Mark the selected media item watched or unwatched", cmd_toggle_watched },
 		{ "media-servers", "Add, sync and remove media servers (Jellyfin, Plex)", cmd_media_servers },
 		{ "sync-media", "Sync the media servers now", cmd_sync_media },
+		{ "choose-cover", "Choose the selected item's cover (or hero, logo, icon) from SteamGridDB and Steam",
+		  cmd_choose_cover },
 		{ "show-stats", "Show playtime over the last weeks, with an org export", cmd_show_stats },
 		{ "show-health", "Show what is wrong: items that cannot launch, missing covers, duplicates", cmd_show_health },
 		{ "random-item", "Pick something to play (the backlog and the never played first)", cmd_random_item },
@@ -2284,7 +2303,10 @@ popup_item_menu(
 	menu_button(self, box, "folder-new-symbolic", "Add to collection…", "add-to-collection");
 	menu_button(self, box, "document-edit-symbolic", "Edit…", "edit-item");
 	if (!media)
+	{
+		menu_button(self, box, "image-x-generic-symbolic", "Choose cover…", "choose-cover");
 		menu_button(self, box, "folder-download-symbolic", "Fetch metadata and artwork", "fetch-metadata");
+	}
 	if (!media)
 		menu_button(self, box, "document-properties-symbolic", "Edit default profile…", "edit-profile");
 	menu_separator(box);

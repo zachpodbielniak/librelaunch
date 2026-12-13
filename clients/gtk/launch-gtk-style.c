@@ -67,6 +67,9 @@ static const gchar structure_css[] =
 	".launch-jump-back { margin: 14px 28px 4px 28px; }\n"
 	".launch-section-title { font-weight: 800; font-size: 0.85em; letter-spacing: 0.08em; "
 	"  color: @launch_dim_fg_color; }\n"
+	/* the artwork picker */
+	".launch-art-choice { padding: 6px; border-radius: 10px; }\n"
+	".launch-art-thumb { border-radius: 8px; background: alpha(@window_fg_color, 0.06); }\n"
 	/* stats */
 	".launch-stats { margin: 0 28px 28px 28px; }\n"
 	".launch-stats .launch-heading { margin-left: 0; margin-right: 0; }\n"

@@ -127,9 +127,16 @@ handler(
 		}
 		if (g_str_equal(path, "/steamgriddb/api/v2/games/steam/620"))
 			json(msg, "{\"success\":true,\"data\":{\"id\":99,\"name\":\"Portal 2\"}}");
+		else if (g_str_has_prefix(path, "/steamgriddb/api/v2/search/autocomplete/"))
+			json(msg, g_str_has_suffix(path, "/Nothing%20Like%20It") || g_str_has_suffix(path, "/Nothing Like It") ? "{\"success\":true,\"data\":[]}"
+			                                                          : "{\"success\":true,\"data\":[{\"id\":99}]}");
 		else if (g_str_equal(path, "/steamgriddb/api/v2/grids/game/99"))
 		{
-			g_autofree gchar *body = g_strdup_printf("{\"success\":true,\"data\":[{\"url\":\"%s/img/grid.png\"}]}", server_base);
+			g_autofree gchar *body = g_strdup_printf(
+				"{\"success\":true,\"data\":[{\"url\":\"%s/img/grid.png\",\"thumb\":\"%s/img/grid-thumb.png\","
+				"\"width\":600,\"height\":900,\"style\":\"alternate\",\"author\":{\"name\":\"alice\"}},"
+				"{\"url\":\"%s/img/grid2.png\",\"width\":342,\"height\":482}]}",
+				server_base, server_base, server_base);
 
 			json(msg, body);
 		}
@@ -489,6 +496,138 @@ test_priority_and_secrets(
 	g_assert_nonnull(strstr(warnings[0], "steamgriddb"));
 }
 
+typedef struct
+{
+	GMainLoop  *loop;
+	GPtrArray  *choices;
+	gchar     **warnings;
+	gchar      *path;
+	GError     *error;
+} ChoiceWait;
+
+static void
+on_choices(
+	GObject      *source,
+	GAsyncResult *result,
+	gpointer      user_data
+){
+	ChoiceWait *wait = user_data;
+
+	wait->choices = launch_metadata_fetcher_list_artwork_finish(LAUNCH_METADATA_FETCHER(source), result, &wait->warnings,
+	                                                            &wait->error);
+	g_main_loop_quit(wait->loop);
+}
+
+static void
+on_downloaded(
+	GObject      *source,
+	GAsyncResult *result,
+	gpointer      user_data
+){
+	ChoiceWait *wait = user_data;
+
+	wait->path = launch_metadata_fetcher_download_finish(LAUNCH_METADATA_FETCHER(source), result, &wait->error);
+	g_main_loop_quit(wait->loop);
+}
+
+/* the choices of @kind for @item (searching @search) */
+static GPtrArray *
+list_choices(
+	Fixture            *f,
+	LaunchItem         *item,
+	LaunchArtworkKind   kind,
+	const gchar        *search,
+	gchar            ***warnings
+){
+	ChoiceWait wait;
+
+	memset(&wait, 0, sizeof(wait));
+	wait.loop = f->loop;
+	launch_metadata_fetcher_list_artwork_async(launch_service_get_metadata(f->service), item, kind, search, NULL,
+	                                           on_choices, &wait);
+	g_main_loop_run(f->loop);
+	g_assert_no_error(wait.error);
+	g_assert_nonnull(wait.choices);
+	if (warnings != NULL)
+		*warnings = wait.warnings;
+	else
+		g_strfreev(wait.warnings);
+	return wait.choices;
+}
+
+/*
+ * artwork choices: every SteamGridDB grid (thumb, size, author) then the
+ * Steam CDN's covers; a search by another title loses the Steam ones;
+ * no key is a warning, not a failure; a choice downloads to a file
+ */
+static void
+test_artwork_choices(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GPtrArray) choices = NULL;
+	g_auto(GStrv) warnings = NULL;
+	LaunchArtworkChoice *choice;
+	ChoiceWait wait;
+	LaunchItem *item;
+
+	(void)data;
+	item = add_item(f, "Portal 2", LAUNCH_ITEM_KIND_GAME, LAUNCH_PROVIDER_STEAM, "620");
+	g_setenv("LAUNCH_SECRET_STEAMGRIDDB", "sgdb-test-key", TRUE);
+
+	choices = list_choices(f, item, LAUNCH_ARTWORK_COVER, NULL, NULL);
+	g_assert_cmpuint(choices->len, ==, 4);
+	choice = g_ptr_array_index(choices, 0);
+	g_assert_cmpstr(choice->source, ==, "steamgriddb");
+	g_assert_true(g_str_has_suffix(choice->url, "/img/grid.png"));
+	g_assert_true(g_str_has_suffix(choice->thumb, "/img/grid-thumb.png"));
+	g_assert_cmpint(choice->width, ==, 600);
+	g_assert_cmpint(choice->height, ==, 900);
+	g_assert_cmpstr(choice->label, ==, "by alice · alternate");
+	choice = g_ptr_array_index(choices, 1);
+	g_assert_null(choice->thumb);
+	g_assert_null(choice->label);
+	choice = g_ptr_array_index(choices, 2);
+	g_assert_cmpstr(choice->source, ==, "steam");
+	g_assert_true(g_str_has_suffix(choice->url, "/steam/apps/620/library_600x900_2x.jpg"));
+	g_clear_pointer(&choices, g_ptr_array_unref);
+
+	/* another title: SteamGridDB searches it; the Steam CDN has no id to use */
+	choices = list_choices(f, item, LAUNCH_ARTWORK_COVER, "Portal Two", NULL);
+	g_assert_cmpuint(choices->len, ==, 2);
+	g_clear_pointer(&choices, g_ptr_array_unref);
+	choices = list_choices(f, item, LAUNCH_ARTWORK_COVER, "Nothing Like It", NULL);
+	g_assert_cmpuint(choices->len, ==, 0);
+	g_clear_pointer(&choices, g_ptr_array_unref);
+
+	/* heroes: SteamGridDB has none here, Steam has one */
+	choices = list_choices(f, item, LAUNCH_ARTWORK_HERO, NULL, NULL);
+	g_assert_cmpuint(choices->len, ==, 1);
+	g_clear_pointer(&choices, g_ptr_array_unref);
+
+	/* no key: a warning naming the source, Steam still answers */
+	g_unsetenv("LAUNCH_SECRET_STEAMGRIDDB");
+	choices = list_choices(f, item, LAUNCH_ARTWORK_COVER, NULL, &warnings);
+	g_assert_cmpuint(choices->len, ==, 2);
+	g_assert_nonnull(warnings[0]);
+	{
+		g_autofree gchar *lower = g_ascii_strdown(warnings[0], -1);
+
+		g_assert_nonnull(strstr(lower, "steamgriddb"));
+	}
+
+	/* a choice into the cache */
+	memset(&wait, 0, sizeof(wait));
+	wait.loop = f->loop;
+	choice = g_ptr_array_index(choices, 1);
+	launch_metadata_fetcher_download_async(launch_service_get_metadata(f->service), choice->url, NULL, on_downloaded,
+	                                       &wait);
+	g_main_loop_run(f->loop);
+	g_assert_no_error(wait.error);
+	g_assert_true(g_file_test(wait.path, G_FILE_TEST_IS_REGULAR));
+	g_free(wait.path);
+}
+
 static void
 test_igdb(
 	Fixture       *f,
@@ -794,6 +933,7 @@ main(
 	ADD("/metadata/compat", test_compat);
 	ADD("/metadata/user-edits-win", test_user_edits_win);
 	ADD("/metadata/priority-and-secrets", test_priority_and_secrets);
+	ADD("/metadata/artwork-choices", test_artwork_choices);
 	ADD("/metadata/igdb", test_igdb);
 	ADD("/metadata/roms", test_roms);
 	ADD("/metadata/wikipedia", test_wikipedia);

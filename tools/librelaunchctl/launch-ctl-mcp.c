@@ -68,6 +68,15 @@ static const CtlTool tools[] = {
 	  "What is wrong in the library: items that cannot launch now (and why), games and ROMs without cover art, "
 	  "items with the same title as another. Hidden and media-server items are not checked.",
 	  "{\"type\":\"object\",\"properties\":{}}" },
+	{ "artwork_choices", "artwork.choices",
+	  "The images the metadata sources offer for an item (SteamGridDB for any game with a key, Steam's library art "
+	  "for Steam games): url, thumbnail, size, author. kind: cover (default), hero, logo, icon; search: another title.",
+	  "{\"type\":\"object\",\"properties\":{" ITEM_PROP ",\"kind\":{\"type\":\"string\"},\"search\":"
+	  "{\"type\":\"string\"}},\"required\":[\"item\"]}" },
+	{ "set_artwork", "artwork.set",
+	  "Make an image an item's own cover (or hero, logo, icon): a url from artwork_choices (downloaded) or a local file.",
+	  "{\"type\":\"object\",\"properties\":{" ITEM_PROP ",\"kind\":{\"type\":\"string\"},\"url\":"
+	  "{\"type\":\"string\"},\"file\":{\"type\":\"string\"}},\"required\":[\"item\"]}" },
 	{ "playtime_stats", "library.stats",
 	  "Playtime over the last weeks (default 12): total hours, sessions, days played, the most played items and "
 	  "hours per week. format=org returns an org-mode section ready for notes.",
