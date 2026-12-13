@@ -80,5 +80,9 @@ Later: Plex's JWT sign-in, transcoding for players and links that need it, more 
 - =launch_service_check_health()=: items that cannot launch now (the provider builds the command, nothing runs), games and ROMs without covers, duplicate titles;
 - a Library health view with a count in the sidebar, subtitles saying what is wrong and the item menu to fix it (now with /Fetch metadata and artwork/); =librelaunch health=, =library.health=, the MCP tool =library_health=, and =items.random= / =pick_random= for the random pick.
 
+* DONE M20 Playtime stats (v0.21.0)
+- =launch_library_get_stats()= (time, sessions and days over N weeks, per item and per week) and =launch_stats_to_org()=;
+- a Stats page (figures, a weekly chart, the most played, /Export to org…/), =librelaunch stats= (=--format org= for notes), =library.stats= and the MCP tool =playtime_stats=.
+
 * TODO Later
-Achievements, a web client, the htmx-glib web client for a phone, playtime reports into org.
+Achievements, a web client, the htmx-glib web client for a phone.

@@ -24,7 +24,7 @@ With =library.scan_on_start= (the default) the primary window scans every enable
 * The window
 | Area | What it shows |
 |------+---------------|
-| Sidebar | Views (all items, favourites, recently played, running, library health), media (continue watching, each media server with its count and, below it, the libraries it provides with theirs (the arrow folds them), /Media servers…/; only once a server is added), collections, smart collections (saved LQL queries), providers (each provider that has items, with its count) and tags. Collapsible (=toggle-sidebar=); =previous-view= / =next-view= step through it. |
+| Sidebar | Views (all items, favourites, recently played, running, library health, stats), media (continue watching, each media server with its count and, below it, the libraries it provides with theirs (the arrow folds them), /Media servers…/; only once a server is added), collections, smart collections (saved LQL queries), providers (each provider that has items, with its count) and tags. Collapsible (=toggle-sidebar=); =previous-view= / =next-view= step through it. |
 | Header | Sidebar toggle, =+= (the Add item dialog: see [[*Adding your own items][below]]), shuffle (=random-item=: something to play from the view on show),  the search entry, the layout switch (it shows the layout it switches to: a grid icon in the list, a list icon in the grid; also =t v=, =C-x t v= in the emacs profile, =toggle-view= from =M-x=, or =ui.view: grid= in the configuration), scan, preferences. |
 | Grid | Cover cards in 2:3; the card under the cursor lifts and glows in the accent colour. A star marks favourites, a dot marks running items. Right click a card (or a list row; a long press on a touch screen; =item-menu=, =m=, =S-F10= from the keyboard) for its menu: launch or stop, play an episode or track, launch with a profile, open its page, favourite, watched, tag, add to a collection, edit, edit its default profile, hide, remove. Each entry runs the command of the same name on the item, as =M-x= would. =ui.card_size= (or =C-+= / =C--=, or Ctrl+scroll) sets the width. |
 | List | One compact row per item: monogram, title, kind, playtime, tags. |
@@ -46,6 +46,13 @@ With =library.scan_on_start= (the default) the primary window scans every enable
 Hidden items and media-server items are never checked: hiding an item is how you say it is fine. The check asks each provider to build the command exactly as a launch would, without running anything, and runs again two seconds after the library changes (a few tenths of a second for thousands of items). =librelaunch health=, the control socket's =library.health= and the MCP tool =library_health= give the same list (=launch_service_check_health()=).
 
 [[file:../images/health.png]]
+
+** Stats
+*Stats* in the sidebar (=show-stats=: =g p=, =SPC g p=, =C-c S=) opens a page with your playtime over the last 4, 12 (the default), 26 or 52 weeks, picked at the top: the time played, the weekly average, the sessions and the days played; a bar per week (Monday to Sunday, local time); and the fifteen most played items, each with a bar against the first (a click opens its page). Only sessions that ended count, each in the week and day it started; the page updates when a session ends.
+
+/Export to org…/ saves the period as an org-mode section (a heading with the dates, a summary line, a table of the items and one of the weeks) to a file you choose, =playtime-YYYY-MM-DD.org= by default: ready for your notes. =librelaunch stats --format org= prints the same, the control socket's =library.stats= (=format: org=) and the MCP tool =playtime_stats= return it, all from =launch_library_get_stats()= and =launch_stats_to_org()=.
+
+[[file:../images/stats.png]]
 
 ** Jump back in
 Above All items (not while searching, not in couch mode) a row shows the eight items you played last, newest first, each with when and how long: a click launches it again, a right click opens its menu. Hidden items and media-server items (they have Continue watching) are left out. =ui.jump_back_in: false= turns the row off. The list comes from =launch_library_list_recent()=, which the TUI and scripts can use too.
@@ -197,6 +204,7 @@ Every action is a named command from the =LaunchCommands= registry, so a key, a 
 | =save-backups= | the Save games dialog: back up or restore several games at once |
 | =backup-saves= / =restore-saves= | back up the selection's saves / restore its newest backup (asks first) |
 | =show-continue= | continue watching: what to resume on every media server |
+| =show-stats= | the Stats page: playtime over the last weeks, with an org export |
 | =show-health= | Library health: items that cannot launch, games without covers, duplicate titles |
 | =play-episode= | choose an episode or track of the selected show or album (minibuffer), then play it |
 | =toggle-watched= | mark the selected media item watched, or unwatched |

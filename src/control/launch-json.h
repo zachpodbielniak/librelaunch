@@ -67,6 +67,13 @@ launch_media_server_to_json(
 );
 
 JsonNode *
+launch_stats_to_json(
+	const LaunchStats *stats,
+	LaunchLibrary     *library,
+	guint              top
+);
+
+JsonNode *
 launch_media_library_to_json(
 	const LaunchMediaLibrary *library
 );

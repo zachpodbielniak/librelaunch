@@ -195,6 +195,18 @@ methods_client(
 
 		g_assert_no_error(error);
 		g_assert_cmpuint(json_array_get_length(json_node_get_array(health)), ==, 0);
+		/* library.stats: every week of the period; org as text */
+		{
+			g_autoptr(JsonNode) stats = call(client, "library.stats", "{\"weeks\":6}", &error);
+			g_autoptr(JsonNode) org = NULL;
+
+			g_assert_no_error(error);
+			g_assert_cmpuint(json_array_get_length(json_object_get_array_member(json_node_get_object(stats), "weeks")),
+			                 ==, 6);
+			org = call(client, "library.stats", "{\"format\":\"org\"}", &error);
+			g_assert_no_error(error);
+			g_assert_true(g_str_has_prefix(json_node_get_string(org), "* Playtime ["));
+		}
 		/* items.random: the one tool; a kind with nothing is not found */
 		picked = call(client, "items.random", "{\"kind\":\"tool\"}", &error);
 		g_assert_no_error(error);

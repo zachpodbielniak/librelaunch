@@ -853,6 +853,112 @@ verb_random(
 	return CLI_OK;
 }
 
+/* -- stats -------------------------------------------------------------------------- */
+
+/* "6h 52m" */
+static gchar *
+hours_minutes(
+	gint64 seconds
+){
+	return g_strdup_printf("%" G_GINT64_FORMAT "h %02" G_GINT64_FORMAT "m", seconds / 3600, (seconds % 3600) / 60);
+}
+
+/*
+ * stats: playtime over the last weeks (launch_library_get_stats()); the
+ * table has a summary, the top items and a bar per week; org is a section
+ * for notes (append it to a file with >>)
+ */
+static gint
+verb_stats(
+	CliContext  *cli,
+	gint         argc,
+	gchar      **argv
+){
+	g_autofree gchar *format_text = NULL;
+	g_autoptr(LaunchStats) stats = NULL;
+	gint weeks = 12;
+	gint top = 10;
+	gint64 most = 1;
+	CliFormat format = CLI_FORMAT_TABLE;
+	gboolean org;
+	guint i;
+	GOptionEntry entries[] = {
+		{ "weeks", 'w', 0, G_OPTION_ARG_INT, &weeks, "How many weeks back, this one included (default 12)", "N" },
+		{ "top", 'n', 0, G_OPTION_ARG_INT, &top, "How many items to list (default 10, 0 for all)", "N" },
+		{ "format", 'f', 0, G_OPTION_ARG_STRING, &format_text, "table, json, yaml or org", "FORMAT" },
+		{ NULL }
+	};
+
+	if (!cli_parse(verb("stats"), entries,
+	               "Playtime of the last weeks (Monday to Sunday, local time): the total, sessions, days played,\n"
+	               "the most played items and time per week. Only ended sessions count.\n\n"
+	               "Examples:\n  librelaunch stats\n  librelaunch stats --weeks 52 --top 25\n"
+	               "  librelaunch stats --format org >> ~/Documents/notes/02_areas/personal/playtime.org",
+	               &argc, &argv))
+		return CLI_USAGE;
+	org = g_strcmp0(format_text, "org") == 0;
+	if (!org && !cli_parse_format(format_text, &format, FALSE))
+		return CLI_USAGE;
+	if (argc != 1 || weeks < 1 || weeks > 520 || top < 0)
+	{
+		g_printerr("librelaunch stats: --weeks is 1 to 520, --top 0 or more, and no arguments (see --help)\n");
+		return CLI_USAGE;
+	}
+	stats = launch_library_get_stats(cli->library, (guint)weeks);
+
+	if (org)
+	{
+		g_autofree gchar *text = launch_stats_to_org(stats, cli->library, (guint)top);
+
+		g_print("%s", text);
+		return CLI_OK;
+	}
+	if (format == CLI_FORMAT_JSON || format == CLI_FORMAT_YAML)
+	{
+		g_autoptr(JsonNode) node = launch_stats_to_json(stats, cli->library, (guint)top);
+
+		if (format == CLI_FORMAT_JSON)
+			cli_print_json(node);
+		else
+			cli_print_yaml(node);
+		return CLI_OK;
+	}
+
+	/* the table: summary, top items, a bar per week */
+	{
+		g_autofree gchar *total = hours_minutes(stats->seconds);
+
+		g_print("%s over %u session%s on %u day%s in the last %d week%s\n\n", total, stats->sessions,
+		        stats->sessions == 1 ? "" : "s", stats->days, stats->days == 1 ? "" : "s", weeks, weeks == 1 ? "" : "s");
+	}
+	for (i = 0; i < stats->items->len && (top == 0 || i < (guint)top); i++)
+	{
+		LaunchStatsEntry *entry = g_ptr_array_index(stats->items, i);
+		LaunchItem *item = launch_library_get_item_by_id(cli->library, entry->key);
+		g_autofree gchar *time = hours_minutes(entry->seconds);
+
+		g_print("%9s  %4u×  %s\n", time, entry->sessions, item != NULL ? launch_item_get_title(item) : entry->key);
+	}
+	if (stats->items->len > 0)
+		g_print("\n");
+	for (i = 0; i < stats->weeks->len; i++)
+		most = MAX(most, ((LaunchStatsEntry *)g_ptr_array_index(stats->weeks, i))->seconds);
+	for (i = 0; i < stats->weeks->len; i++)
+	{
+		LaunchStatsEntry *entry = g_ptr_array_index(stats->weeks, i);
+		g_autofree gchar *time = hours_minutes(entry->seconds);
+		GString *bar = g_string_new(NULL);
+		gint64 cells = entry->seconds * 40 / most;
+		gint64 c;
+
+		for (c = 0; c < cells; c++)
+			g_string_append(bar, "█");
+		g_print("%s  %9s  %s\n", entry->key, time, bar->str);
+		g_string_free(bar, TRUE);
+	}
+	return CLI_OK;
+}
+
 /* -- health ------------------------------------------------------------------------- */
 
 /*
@@ -2958,6 +3064,7 @@ const CliVerb launch_cli_verbs[] = {
 	{ "show", "ITEM", "Show an item: details, profiles, notes, history", verb_show },
 	{ "launch", "ITEM", "Launch an item", verb_launch },
 	{ "pick", "", "Choose with fzf and launch", verb_pick },
+	{ "stats", "", "Playtime over the last weeks (--format org for notes)", verb_stats },
 	{ "health", "", "What is wrong: items that cannot launch, missing covers, duplicates", verb_health },
 	{ "random", "", "Pick something to play (the never played first)", verb_random },
 	{ "stop", "ITEM", "Stop an item's running session (needs a running instance)", verb_stop },

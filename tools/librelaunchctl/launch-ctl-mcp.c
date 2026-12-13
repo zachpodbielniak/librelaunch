@@ -68,6 +68,11 @@ static const CtlTool tools[] = {
 	  "What is wrong in the library: items that cannot launch now (and why), games and ROMs without cover art, "
 	  "items with the same title as another. Hidden and media-server items are not checked.",
 	  "{\"type\":\"object\",\"properties\":{}}" },
+	{ "playtime_stats", "library.stats",
+	  "Playtime over the last weeks (default 12): total hours, sessions, days played, the most played items and "
+	  "hours per week. format=org returns an org-mode section ready for notes.",
+	  "{\"type\":\"object\",\"properties\":{\"weeks\":{\"type\":\"integer\"},\"top\":{\"type\":\"integer\"},"
+	  "\"format\":{\"type\":\"string\",\"enum\":[\"json\",\"org\"]}}}" },
 	{ "pick_random", "items.random",
 	  "Pick one item to play at random: the backlog, then what was never launched, first (any=true: from everything).",
 	  "{\"type\":\"object\",\"properties\":{\"kind\":{\"type\":\"string\"},\"tag\":{\"type\":\"string\"},"

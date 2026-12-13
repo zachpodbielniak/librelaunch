@@ -113,6 +113,17 @@ test_cli_flow(
 	g_assert_cmpint(cli(NULL, &err, "random", "extra", NULL), ==, 2);
 	g_clear_pointer(&err, g_free);
 
+	/* stats: org for notes, json, usage */
+	g_assert_cmpint(cli(&out, NULL, "stats", "--format", "org", NULL), ==, 0);
+	g_assert_true(g_str_has_prefix(out, "* Playtime ["));
+	g_assert_nonnull(strstr(out, "** By week"));
+	g_clear_pointer(&out, g_free);
+	g_assert_cmpint(cli(&out, NULL, "stats", "--format=json", "--weeks", "4", NULL), ==, 0);
+	g_assert_nonnull(strstr(out, "\"weeks\""));
+	g_clear_pointer(&out, g_free);
+	g_assert_cmpint(cli(NULL, &err, "stats", "--weeks", "0", NULL), ==, 2);
+	g_clear_pointer(&err, g_free);
+
 	/* health: nothing wrong with the games' launches; no covers; usage */
 	g_assert_cmpint(cli(&out, NULL, "health", "--format=tsv", NULL), ==, 0);
 	g_assert_nonnull(strstr(out, "no-cover\t"));

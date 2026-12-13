@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
+#include <sqlite3.h>
 #include "launch-test-util.h"
 
 typedef struct
@@ -934,6 +935,104 @@ test_pick_random(
 	}
 }
 
+/* a session with fixed times, written as another process would */
+static void
+insert_session(
+	Fixture     *f,
+	LaunchItem  *item,
+	gint64       started,
+	gint64       ended
+){
+	sqlite3 *db = NULL;
+	g_autofree gchar *sql = g_strdup_printf("INSERT INTO sessions (item_id, started_at, ended_at, exit_status) "
+	                                        "VALUES ('%s', %" G_GINT64_FORMAT ", %" G_GINT64_FORMAT ", 0)",
+	                                        launch_item_get_id(item), started, ended);
+
+	g_assert_cmpint(sqlite3_open(f->path, &db), ==, SQLITE_OK);
+	g_assert_cmpint(sqlite3_exec(db, sql, NULL, NULL, NULL), ==, SQLITE_OK);
+	sqlite3_close(db);
+}
+
+/*
+ * stats: ended sessions of the period only, summed per item (most
+ * first), per week (every week, oldest first; a session in the week it
+ * started) and per day; the org text carries the same
+ */
+static void
+test_stats(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GDateTime) now = g_date_time_new_now_local();
+	g_autoptr(GDateTime) today = NULL;
+	g_autoptr(GDateTime) monday = NULL;
+	g_autoptr(LaunchStats) stats = NULL;
+	g_autoptr(LaunchStats) copy = NULL;
+	g_autofree gchar *monday_key = NULL;
+	g_autofree gchar *org = NULL;
+	LaunchStatsEntry *entry;
+	LaunchItem *a;
+	LaunchItem *b;
+	gint64 m;
+
+	(void)data;
+	today = g_date_time_new_local(g_date_time_get_year(now), g_date_time_get_month(now),
+	                              g_date_time_get_day_of_month(now), 0, 0, 0);
+	monday = g_date_time_add_days(today, 1 - g_date_time_get_day_of_week(today));
+	monday_key = g_date_time_format(monday, "%Y-%m-%d");
+	m = g_date_time_to_unix(monday);
+	a = add(f->library, "Alpha | Game", "/bin/true");
+	b = add(f->library, "Beta", "/bin/false");
+
+	insert_session(f, a, m + 3600, m + 3600 + 7200);                         /* this week, 2h */
+	insert_session(f, a, m - 7 * 86400 + 3600, m - 7 * 86400 + 3600 + 1800); /* last week, 30m */
+	insert_session(f, b, m + 7200, m + 7200 + 600);                          /* this week, 10m */
+	insert_session(f, b, m + 9000, 0);                                       /* still running */
+	insert_session(f, a, m - 20 * 7 * 86400, m - 20 * 7 * 86400 + 999);      /* before the period */
+
+	stats = launch_library_get_stats(f->library, 12);
+	g_assert_cmpint(stats->seconds, ==, 9600);
+	g_assert_cmpuint(stats->sessions, ==, 3);
+	g_assert_cmpuint(stats->days, ==, 2);
+	g_assert_cmpuint(stats->items->len, ==, 2);
+	entry = g_ptr_array_index(stats->items, 0);
+	g_assert_cmpstr(entry->key, ==, launch_item_get_id(a));
+	g_assert_cmpint(entry->seconds, ==, 9000);
+	g_assert_cmpuint(entry->sessions, ==, 2);
+	entry = g_ptr_array_index(stats->items, 1);
+	g_assert_cmpstr(entry->key, ==, launch_item_get_id(b));
+	g_assert_cmpint(entry->seconds, ==, 600);
+	g_assert_cmpuint(stats->weeks->len, ==, 12);
+	entry = g_ptr_array_index(stats->weeks, 11);
+	g_assert_cmpstr(entry->key, ==, monday_key);
+	g_assert_cmpint(entry->seconds, ==, 7800);
+	g_assert_cmpuint(entry->sessions, ==, 2);
+	entry = g_ptr_array_index(stats->weeks, 10);
+	g_assert_cmpint(entry->seconds, ==, 1800);
+	entry = g_ptr_array_index(stats->weeks, 0);
+	g_assert_cmpint(entry->seconds, ==, 0);
+
+	/* copies are deep */
+	copy = launch_stats_copy(stats);
+	g_assert_true(copy->items != stats->items);
+	g_assert_cmpuint(copy->weeks->len, ==, 12);
+
+	/* org: the summary, items by title ('|' kept out of the table), weeks */
+	org = launch_stats_to_org(stats, f->library, 1);
+	g_assert_true(g_str_has_prefix(org, "* Playtime ["));
+	g_assert_nonnull(strstr(org, "2h 40m over 3 sessions on 2 days."));
+	g_assert_nonnull(strstr(org, "| Alpha / Game | 2h 30m | 2 |"));
+	g_assert_null(strstr(org, "| Beta |"));
+	g_assert_nonnull(strstr(org, "| 2h 10m | 2 |"));
+
+	/* one week: this one only */
+	g_clear_pointer(&stats, launch_stats_free);
+	stats = launch_library_get_stats(f->library, 1);
+	g_assert_cmpuint(stats->weeks->len, ==, 1);
+	g_assert_cmpint(stats->seconds, ==, 7800);
+	g_assert_cmpint(stats->since, ==, m);
+}
+
 gint
 main(
 	gint    argc,
@@ -955,6 +1054,7 @@ main(
 	ADD("/library/lookup", test_lookup);
 	ADD("/library/recent", test_recent);
 	ADD("/library/pick-random", test_pick_random);
+	ADD("/library/stats", test_stats);
 #undef ADD
 	g_test_add_func("/library/app-startup", test_app_startup);
 	return g_test_run();

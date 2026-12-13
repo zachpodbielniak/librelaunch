@@ -161,6 +161,16 @@ UPDATE items SET playtime = 95 * 60, last_played = strftime('%s', 'now') - 7200 
 UPDATE items SET playtime = 37 * 60, last_played = strftime('%s', 'now') - 172800 WHERE title = 'Neon Courier';
 UPDATE items SET playtime = 12 * 60, last_played = strftime('%s', 'now') - 400000 WHERE title = 'Moonlit Arcade';
 UPDATE sessions SET ended_at = started_at + 5400 WHERE item_id = (SELECT id FROM items WHERE title = 'Starfall Odyssey');
+-- twelve weeks of ended sessions, for the Stats page (a fixed pattern, not random)
+WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 60),
+games(k, title) AS (VALUES (0, 'Starfall Odyssey'), (1, 'Hollow Lanterns'), (2, 'Deepwell'),
+                           (3, 'Neon Courier'), (4, 'Moonlit Arcade'))
+INSERT INTO sessions (item_id, started_at, ended_at, exit_status)
+SELECT (SELECT id FROM items WHERE title = games.title),
+       strftime('%s', 'now') - (n.i * 33 + 7) * 3600,
+       strftime('%s', 'now') - (n.i * 33 + 7) * 3600 + (1800 + ((n.i * 37 + games.k * 13) % 7) * 1500) / (games.k + 1),
+       0
+FROM n JOIN games ON games.k = (n.i * 7) % 5;
 EOF
 	fi
 }

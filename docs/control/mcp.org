@@ -34,6 +34,7 @@ Add =-i NAME= or =-S PATH= before =mcp= for another instance.
 | =query_library= | =query= | =query= (LQL) |
 | =scan_library= | =scan= | [=provider=] |
 | =library_health= | =library.health= | |
+| =playtime_stats= | =library.stats= | [=weeks=], [=top=], [=format=] |
 | =pick_random= | =items.random= | [=kind=], [=tag=], [=any=] |
 | =list_collections= | =collections.list= | |
 | =collection_items= | =collections.items= | =collection= |
