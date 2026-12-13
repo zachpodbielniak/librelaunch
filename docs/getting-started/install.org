@@ -1,5 +1,5 @@
 #+title: Installing librelaunch
-#+description: What make install puts where, user installs, the Containerfile, uninstalling
+#+description: What make install puts where, make install-local, user installs, the Containerfile, uninstalling
 
 * Overview
 =make install= copies two binaries, the library (static and shared), its headers and pkg-config file, the GIR and typelib when they were built, the data files (themes, example plugins, Tallow's std library), the man page, the systemd user unit, and the desktop file with its icon. Build first (see [[file:building.org][Building]]); =install= depends on =all=, so a plain =make install= also builds.
@@ -15,12 +15,32 @@ All paths derive from =PREFIX= (default =/usr/local=); each can be overridden on
 | headers | =INCLUDEDIR= | =$(PREFIX)/include/librelaunch-1.0= |
 | themes, example plugins, Tallow std | =DATADIR= | =$(PREFIX)/share/librelaunch= |
 | =org.librelaunch.Launcher.desktop= | =DATADIR= | =$(PREFIX)/share/applications= |
-| icon (SVG) | =DATADIR= | =$(PREFIX)/share/icons/hicolor/scalable/apps= |
+| icon (=org.librelaunch.Launcher.png=, 256x256) | =DATADIR= | =$(PREFIX)/share/icons/hicolor/256x256/apps= |
 | =librelaunchctl.1= | =MANDIR= | =$(PREFIX)/share/man/man1= |
 | =librelaunch.service= (user unit) | =SYSTEMD_USER_DIR= | =$(PREFIX)/lib/systemd/user= |
 | =Launch-1.0.gir= / =.typelib= | =GIRDIR= / =TYPELIBDIR= | =$(DATADIR)/gir-1.0=, =$(LIBDIR)/girepository-1.0= |
 
 The =librelaunch= binary links librelaunch statically: it runs without the shared library being on the loader path. The shared library is for GObject introspection consumers and other programs.
+
+* Just the programs: make install-local
+=make install-local= is the quickest way to run a build you made yourself: it copies only =librelaunch= and =librelaunchctl= (no library, headers or data files) to =~/bin=, and adds a desktop entry and its icon so librelaunch appears in your application menu.
+
+#+begin_src bash
+make install-local
+make LOCAL_BINDIR="$HOME/.local/bin" install-local
+#+end_src
+
+| What | Variable | Default |
+|------+----------+---------|
+| =librelaunch=, =librelaunchctl= | =LOCAL_BINDIR= | =$HOME/bin= |
+| =org.librelaunch.Launcher.desktop= | =LOCAL_DATADIR= | =$XDG_DATA_HOME/applications=, else =~/.local/share/applications= |
+| icon (=org.librelaunch.Launcher.png=, 256x256) | =LOCAL_DATADIR= | =…/share/icons/hicolor/256x256/apps= |
+
+The desktop entry is =data/org.librelaunch.Launcher.desktop= with =Exec== (the window and the /Quick launch/ action) pointing at the installed binary by its full path and =Icon== at the installed icon file, so it works even when =LOCAL_BINDIR= is not on =$PATH= (the target says so when it isn't). A path with spaces works: =Exec== quotes it. =update-desktop-database= runs afterwards when it is installed, so the menu picks the entry up at once. =DESTDIR= is honoured for staging, and does not leak into the paths written in the entry.
+
+The binaries are self-contained (librelaunch is linked statically), so nothing else is needed to run them. What =install-local= leaves out: the example plugins and Tallow's std library (the binary looks for them under =DATADIR=; your own plugins under =$XDG_CONFIG_HOME/librelaunch= are unaffected), the man page, and the systemd user units. Use the next section's =make install= for those.
+
+=make uninstall-local=, with the same =LOCAL_BINDIR= and =LOCAL_DATADIR=, removes the two binaries, the entry and the icon.
 
 * A user install (no root)
 On an immutable host (Immutablue, Hyacinth Macaw, Silverblue) =/usr= is read-only and =/usr/local= is a symlink into =/var=; a per-user prefix is the least surprising place:
@@ -59,7 +79,7 @@ systemctl --user enable --now librelaunch.service
 The unit runs =librelaunch --daemon=: the library watch (=library.watch=), session tracking and the control socket stay up without a window. See [[file:../clients/daemon.org][the daemon]].
 
 * Uninstalling
-=make uninstall= with the same variables removes what =install= wrote. The library database, config, cache and exported desktop entries under your home directory are left alone:
+=make uninstall= with the same variables removes what =install= wrote (=make uninstall-local= is described [[*Just the programs: make install-local][above]]). The library database, config, cache and exported desktop entries under your home directory are left alone:
 
 | Kept | Where |
 |------+-------|

@@ -627,8 +627,7 @@ install: all
 	install -m 0644 data/librelaunchctl.1 $(DESTDIR)$(MANDIR)/man1/
 	install -D -m 0644 clients/emacs/librelaunch.el $(DESTDIR)$(DATADIR)/emacs/site-lisp/librelaunch.el
 	install -D -m 0644 data/org.librelaunch.Launcher.desktop $(DESTDIR)$(DATADIR)/applications/org.librelaunch.Launcher.desktop
-	install -D -m 0644 data/icons/hicolor/scalable/apps/org.librelaunch.Launcher.svg \
-		$(DESTDIR)$(DATADIR)/icons/hicolor/scalable/apps/org.librelaunch.Launcher.svg
+	install -D -m 0644 data/logo-$(ICON_SIZE).png $(DESTDIR)$(DATADIR)/$(ICON_SUBDIR)/$(APP_ID).png
 	sed 's|@BINDIR@|$(BINDIR)|g' data/systemd/librelaunch.service > $(DESTDIR)$(SYSTEMD_USER_DIR)/librelaunch.service
 	sed 's|@BINDIR@|$(BINDIR)|g' data/systemd/librelaunch-saves.service \
 		> $(DESTDIR)$(SYSTEMD_USER_DIR)/librelaunch-saves.service
@@ -643,9 +642,42 @@ uninstall:
 	rm -f $(DESTDIR)$(SYSTEMD_USER_DIR)/librelaunch-saves.service $(DESTDIR)$(SYSTEMD_USER_DIR)/librelaunch-saves.timer
 	rm -f $(DESTDIR)$(DATADIR)/applications/org.librelaunch.Launcher.desktop
 	rm -f $(DESTDIR)$(DATADIR)/emacs/site-lisp/librelaunch.el
-	rm -f $(DESTDIR)$(DATADIR)/icons/hicolor/scalable/apps/org.librelaunch.Launcher.svg
+	rm -f $(DESTDIR)$(DATADIR)/$(ICON_SUBDIR)/$(APP_ID).png
+	# the placeholder icon installs before v0.24.0 wrote
+	rm -f $(DESTDIR)$(DATADIR)/icons/hicolor/scalable/apps/$(APP_ID).svg
 	rm -f $(DESTDIR)$(LIBDIR)/$(LIB_BASENAME).* $(DESTDIR)$(PKGCONFIGDIR)/librelaunch-$(API_VERSION).pc
 	rm -rf $(DESTDIR)$(INCLUDEDIR)/librelaunch-$(API_VERSION) $(DESTDIR)$(DATADIR)/librelaunch
 	rm -f $(DESTDIR)$(GIRDIR)/$(GIR_NAMESPACE)-$(API_VERSION).gir $(DESTDIR)$(TYPELIBDIR)/$(GIR_NAMESPACE)-$(API_VERSION).typelib
+
+# -- per-user install --------------------------------------------------------
+# The desktop entry is data/$(APP_ID).desktop with Exec= and Icon= rewritten
+# to absolute paths, quoted for the Exec key so a path with spaces still works.
+# Every path is quoted in the recipes for the same reason.
+LOCAL_APPSDIR = $(LOCAL_DATADIR)/applications
+LOCAL_DESKTOP = $(LOCAL_APPSDIR)/$(APP_ID).desktop
+LOCAL_ICON    = $(LOCAL_DATADIR)/$(ICON_SUBDIR)/$(APP_ID).png
+
+.PHONY: install-local  ## Install librelaunch and librelaunchctl to LOCAL_BINDIR (~/bin), plus a desktop entry and icon
+install-local: all
+	install -d "$(DESTDIR)$(LOCAL_BINDIR)" "$(DESTDIR)$(LOCAL_APPSDIR)"
+	install -m 0755 $(BIN_TARGET) "$(DESTDIR)$(LOCAL_BINDIR)/"
+	$(if $(CTL_SOURCES),install -m 0755 $(CTL_TARGET) "$(DESTDIR)$(LOCAL_BINDIR)/")
+	install -D -m 0644 data/logo-$(ICON_SIZE).png "$(DESTDIR)$(LOCAL_ICON)"
+	sed -e 's|^Exec=librelaunch|Exec="$(LOCAL_BINDIR)/librelaunch"|' \
+		-e 's|^Icon=.*|Icon=$(LOCAL_ICON)|' \
+		data/$(APP_ID).desktop > "$(DESTDIR)$(LOCAL_DESKTOP)"
+	chmod 0644 "$(DESTDIR)$(LOCAL_DESKTOP)"
+	# let the desktop pick the entry up now; harmless when the tool is absent
+	-command -v update-desktop-database >/dev/null && \
+		update-desktop-database -q "$(DESTDIR)$(LOCAL_APPSDIR)"
+	@case ":$$PATH:" in *":$(LOCAL_BINDIR):"*) ;; \
+		*) echo "note: $(LOCAL_BINDIR) is not on PATH (the desktop entry works regardless)";; esac
+
+.PHONY: uninstall-local  ## Remove what install-local wrote (same LOCAL_BINDIR / LOCAL_DATADIR)
+uninstall-local:
+	rm -f "$(DESTDIR)$(LOCAL_BINDIR)/librelaunch" "$(DESTDIR)$(LOCAL_BINDIR)/librelaunchctl"
+	rm -f "$(DESTDIR)$(LOCAL_DESKTOP)" "$(DESTDIR)$(LOCAL_ICON)"
+	-command -v update-desktop-database >/dev/null && \
+		update-desktop-database -q "$(DESTDIR)$(LOCAL_APPSDIR)"
 
 include rules.mk

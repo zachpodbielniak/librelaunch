@@ -31,6 +31,18 @@ PKGCONFIGDIR = $(LIBDIR)/pkgconfig
 GIRDIR       = $(DATADIR)/gir-1.0
 TYPELIBDIR   = $(LIBDIR)/girepository-1.0
 
+# -- Per-user install (make install-local) -----------------------------------
+#
+# The binaries are self-contained (see BIN_STATIC_LIBS), so a user install
+# needs only them, the desktop entry and its icon.  The desktop entry is
+# written with absolute paths to both, so it works whether or not
+# LOCAL_BINDIR is on PATH.  Override either: make LOCAL_BINDIR=~/.local/bin
+LOCAL_BINDIR  ?= $(HOME)/bin
+LOCAL_DATADIR ?= $(or $(XDG_DATA_HOME),$(HOME)/.local/share)
+APP_ID         = org.librelaunch.Launcher
+ICON_SIZE      = 256
+ICON_SUBDIR    = icons/hicolor/$(ICON_SIZE)x$(ICON_SIZE)/apps
+
 # -- Toolchain and hardening ------------------------------------------------
 #
 # Zero warnings, and no -Wno-* escape hatch: an unused callback parameter

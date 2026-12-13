@@ -1,6 +1,9 @@
 #+title: librelaunch
 #+description: A library-first app and game launcher for GLib/GObject
 
+#+attr_html: :width 160
+[[file:data/logo.png]]
+
 librelaunch launches your apps and games, whatever they are and wherever they came from: system binaries, local scripts, AppImages, flatpaks (user and system), programs built from source, Steam and Lutris libraries, ROMs through emulators, Windows games through Wine/Proton. Each item can carry several launch profiles (different command lines, wrappers such as gamescope or mangohud, a sandbox, a runner), plus notes, tags, links and metadata pulled from online sources. One binary gives you a GTK4 client, a CLI built for fzf, and a headless daemon; =librelaunchctl= drives a running instance and serves MCP so AI agents can use it too.
 
 It is written in gnu89 C on GLib/GObject, library first: everything is in =librelaunch-1.0= (GIR namespace =Launch-1.0=), so any program, in C or any GI language, can embed it.
@@ -54,7 +57,10 @@ cd librelaunch
 make
 make tests
 build/release/librelaunch --help
+make install-local      # librelaunch + librelaunchctl to ~/bin, with a menu entry
 #+end_src
+
+=make install-local LOCAL_BINDIR=...= picks another folder; see [[file:docs/getting-started/install.org][installing]] for =make install= and the rest.
 
 Fedora packages for building are listed in [[file:docs/getting-started/building.org][docs/getting-started/building.org]]; on Immutablue put them in the image build.
 
