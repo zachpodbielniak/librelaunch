@@ -456,6 +456,141 @@ test_link(
 	g_assert_error(error, LAUNCH_ERROR, LAUNCH_ERROR_PROVIDER);
 }
 
+/* the issues of one item, as "kind" nicks joined by "," */
+static gchar *
+issues_of(
+	GPtrArray   *issues,
+	LaunchItem  *item
+){
+	GString *out = g_string_new(NULL);
+	guint i;
+
+	for (i = 0; i < issues->len; i++)
+	{
+		LaunchHealthIssue *issue = g_ptr_array_index(issues, i);
+
+		if (g_strcmp0(issue->item_id, launch_item_get_id(item)) == 0)
+			g_string_append_printf(out, "%s%s", out->len > 0 ? "," : "",
+			                       launch_enum_to_nick(LAUNCH_TYPE_HEALTH_KIND, issue->kind));
+	}
+	return g_string_free(out, FALSE);
+}
+
+/*
+ * health: a gone program cannot launch; games need covers (a cover whose
+ * file is gone counts), apps do not; titles equal but for case and
+ * punctuation are duplicates of the first; hidden and media items are
+ * never checked
+ */
+static void
+test_health(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GPtrArray) issues = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LaunchItem) film = NULL;
+	g_autofree gchar *program = NULL;
+	g_autofree gchar *bare_p = NULL;
+	g_autofree gchar *stale_p = NULL;
+	g_autofree gchar *twin_p = NULL;
+	g_autofree gchar *app_p = NULL;
+	g_autofree gchar *cover = NULL;
+	g_autofree gchar *gone_cover = NULL;
+	g_autofree gchar *text = NULL;
+	LaunchItem *fine;
+	LaunchItem *broken;
+	LaunchItem *bare;
+	LaunchItem *stale;
+	LaunchItem *twin;
+	LaunchItem *hidden;
+	LaunchItem *app;
+	LaunchHealthIssue *dup = NULL;
+	guint i;
+
+	(void)data;
+	program = write_script(f->dir, "game.sh", "exit 0");
+	/* one program per item: the library keeps references unique */
+	bare_p = write_script(f->dir, "bare.sh", "exit 0");
+	stale_p = write_script(f->dir, "stale.sh", "exit 0");
+	twin_p = write_script(f->dir, "twin.sh", "exit 0");
+	app_p = write_script(f->dir, "app.sh", "exit 0");
+	cover = write_script(f->dir, "cover.png", "not really a png");
+	gone_cover = g_build_filename(f->dir, "gone.png", NULL);
+
+	fine = add_program(f, "Half-Life 2", program);
+	g_assert_true(launch_library_set_artwork(f->library, launch_item_get_id(fine), LAUNCH_ARTWORK_COVER, cover, NULL,
+	                                         NULL, &error));
+	broken = add_program(f, "Broken", "/nonexistent/librelaunch/game");
+	bare = add_program(f, "Bare", bare_p);
+	stale = add_program(f, "Stale", stale_p);
+	g_assert_true(launch_library_set_artwork(f->library, launch_item_get_id(stale), LAUNCH_ARTWORK_COVER, gone_cover,
+	                                         NULL, NULL, &error));
+	twin = add_program(f, "half life 2!", twin_p);
+	g_assert_true(launch_library_set_artwork(f->library, launch_item_get_id(twin), LAUNCH_ARTWORK_COVER, cover, NULL,
+	                                         NULL, &error));
+	hidden = add_program(f, "Hidden", "/nonexistent/librelaunch/other");
+	launch_item_set_hidden(hidden, TRUE);
+	g_assert_true(launch_library_save_item(f->library, hidden, &error));
+	app = add_program(f, "Some App", app_p);
+	launch_item_set_kind(app, LAUNCH_ITEM_KIND_APP);
+	g_assert_true(launch_library_save_item(f->library, app, &error));
+	film = launch_item_new("Film", LAUNCH_ITEM_KIND_MOVIE, "jellyfin", "nowhere:1");
+	g_assert_true(launch_library_add_item(f->library, film, NULL, &error));
+	g_assert_no_error(error);
+
+	issues = launch_service_check_health(f->service);
+	text = issues_of(issues, broken);
+	g_assert_cmpstr(text, ==, "cannot-launch,no-cover");
+	g_free(text);
+	text = issues_of(issues, bare);
+	g_assert_cmpstr(text, ==, "no-cover");
+	g_free(text);
+	text = issues_of(issues, stale);
+	g_assert_cmpstr(text, ==, "no-cover");
+	g_free(text);
+	/* of the two equal titles, the later in library order is the duplicate */
+	{
+		g_autofree gchar *a = issues_of(issues, fine);
+		g_autofree gchar *b = issues_of(issues, twin);
+
+		g_assert_true((g_strcmp0(a, "duplicate") == 0 && g_strcmp0(b, "") == 0) ||
+		              (g_strcmp0(a, "") == 0 && g_strcmp0(b, "duplicate") == 0));
+	}
+	text = issues_of(issues, hidden);
+	g_assert_cmpstr(text, ==, "");
+	g_free(text);
+	text = issues_of(issues, app);
+	g_assert_cmpstr(text, ==, "");
+	g_free(text);
+	text = issues_of(issues, launch_library_get_item_by_id(f->library, launch_item_get_id(film)));
+	g_assert_cmpstr(text, ==, "");
+
+	/* the duplicate names the first, and says which */
+	for (i = 0; i < issues->len; i++)
+		if (((LaunchHealthIssue *)g_ptr_array_index(issues, i))->kind == LAUNCH_HEALTH_DUPLICATE)
+			dup = g_ptr_array_index(issues, i);
+	g_assert_nonnull(dup);
+	if (g_strcmp0(dup->item_id, launch_item_get_id(twin)) == 0)
+	{
+		g_assert_cmpstr(dup->other_id, ==, launch_item_get_id(fine));
+		g_assert_nonnull(strstr(dup->message, "\"Half-Life 2\""));
+	}
+	else
+	{
+		g_assert_cmpstr(dup->other_id, ==, launch_item_get_id(twin));
+		g_assert_nonnull(strstr(dup->message, "\"half life 2!\""));
+	}
+
+	/* the issue boxed type copies */
+	{
+		g_autoptr(LaunchHealthIssue) copy = launch_health_issue_copy(dup);
+
+		g_assert_cmpstr(copy->other_id, ==, dup->other_id);
+		g_assert_cmpint(copy->kind, ==, LAUNCH_HEALTH_DUPLICATE);
+	}
+}
+
 static void
 test_via(
 	Fixture       *f,
@@ -798,6 +933,7 @@ main(
 #define ADD(path, fn) g_test_add(path, Fixture, NULL, fixture_setup, fn, fixture_teardown)
 	ADD("/launch/pipeline", test_pipeline);
 	ADD("/launch/link", test_link);
+	ADD("/launch/health", test_health);
 	ADD("/launch/via", test_via);
 	ADD("/launch/launch-and-record", test_launch_and_record);
 	ADD("/launch/stop", test_stop);

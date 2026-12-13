@@ -229,6 +229,8 @@ shot_prepare(
 			launch_gtk_window_show_detail(window, best);
 			launch_gtk_window_run_command(window, "edit-profile");
 		}
+		else if (g_strcmp0(shot->page, "health") == 0)
+			launch_gtk_window_run_command(window, "show-health");
 		else if (g_strcmp0(shot->page, "item-menu") == 0)
 			check_item_menu(window);
 		else if (g_strcmp0(shot->page, "add-item") == 0)

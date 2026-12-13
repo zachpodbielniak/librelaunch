@@ -47,6 +47,11 @@ launch_service_new(
 	LaunchLibrary *library
 );
 
+LaunchLibrary *
+launch_service_get_library(
+	LaunchService *self
+);
+
 LaunchProviderRegistry *
 launch_service_get_providers(
 	LaunchService *self

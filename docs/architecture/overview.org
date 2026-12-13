@@ -33,6 +33,7 @@ Every write has exactly one owner. Records (items, profiles, tags, notes, links,
 | =launch-item.h=, =launch-profile.h=, =launch-records.h= | the model: see [[file:../library/items-and-profiles.org][items and profiles]] |
 | =launch-library.h= | =LaunchLibrary=, the record write boundary: see [[file:../library/storage.org][storage]] |
 | =launch-service.h= | =LaunchService=, the operation layer: see [[file:launch-pipeline.org][the launch pipeline]] |
+| =launch-health.h= | =LaunchHealthIssue=, =LaunchHealthKind= and =launch_service_check_health()=: items that cannot launch, games without covers, duplicate titles (see [[file:../clients/gtk.org::*Library health][Library health]]) |
 | =launch-command.h=, =launch-session.h= | commands and sessions |
 | =launch-query.h= | LQL over the library: see [[file:../library/lql.org][LQL]] |
 | =launch-provider.h=, =launch-provider-registry.h=, =launch-builtin-providers.h=, =launch-importer.h=, =launch-vdf.h= | providers and Valve's KeyValues parser: see [[file:../providers/index.org][providers]] |

@@ -173,7 +173,7 @@ static const Binding modal_normal[] = {
 	{ "C-+", "zoom-in" }, { "C-=", "zoom-in" }, { "C--", "zoom-out" },
 	{ "g l", "show-library" }, { "g f", "show-favorites" }, { "g r", "show-recent" }, { "g s", "show-running" },
 	{ "g c", "switch-collection" }, { "g t", "next-theme" },
-	{ "g w", "show-continue" }, { "E", "play-episode" }, { "W", "toggle-watched" },
+	{ "g w", "show-continue" }, { "E", "play-episode" }, { "W", "toggle-watched" }, { "g h", "show-health" },
 	{ NULL, NULL }
 };
 
@@ -187,7 +187,7 @@ static const Binding doom_leader[] = {
 	{ "n a", "add-note" }, { "n l", "add-link" },
 	{ "i a", "add-item" }, { "i e", "edit-item" }, { "i d", "remove-item" }, { "i m", "item-menu" },
 	{ "g l", "show-library" }, { "g f", "show-favorites" }, { "g r", "show-recent" }, { "g s", "show-running" },
-	{ "g w", "show-continue" }, { "l e", "play-episode" }, { "t w", "toggle-watched" },
+	{ "g w", "show-continue" }, { "g h", "show-health" }, { "l e", "play-episode" }, { "t w", "toggle-watched" },
 	{ "r s", "scan-library" }, { "r m", "fetch-metadata" }, { "r r", "refresh" },
 	{ "s s", "focus-search" }, { "s q", "query" },
 	{ "h b", "describe-bindings" }, { "h t", "next-theme" },
@@ -212,7 +212,7 @@ static const Binding emacs_global[] = {
 	{ "C-c o", "open-item" }, { "C-c t", "tag-item" }, { "C-c f", "toggle-favorite" }, { "C-c n", "add-note" },
 	{ "C-c s", "scan-library" }, { "C-c m", "fetch-metadata" }, { "C-c ,", "preferences" },
 	{ "C-c a", "add-item" }, { "C-c E", "edit-item" }, { "C-c i", "item-menu" }, { "S-<f10>", "item-menu" },
-	{ "C-c r", "random-item" },
+	{ "C-c r", "random-item" }, { "C-c h", "show-health" },
 	{ "C-c v", "show-continue" }, { "C-c e", "play-episode" }, { "C-c w", "toggle-watched" },
 	{ "C-x t v", "toggle-view" }, { "C-x t s", "toggle-sidebar" }, { "C-x t t", "next-theme" },
 	{ "C-h b", "describe-bindings" }, { "C-x C-c", "quit" }, { "C-x k", "go-back" },

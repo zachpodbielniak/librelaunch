@@ -188,6 +188,24 @@ methods_client(
 	g_assert_no_error(error);
 	g_assert_nonnull(query);
 
+	/* library.health: Truthy launches and is a tool (no cover needed) */
+	{
+		g_autoptr(JsonNode) health = call(client, "library.health", NULL, &error);
+		g_autoptr(JsonNode) picked = NULL;
+
+		g_assert_no_error(error);
+		g_assert_cmpuint(json_array_get_length(json_node_get_array(health)), ==, 0);
+		/* items.random: the one tool; a kind with nothing is not found */
+		picked = call(client, "items.random", "{\"kind\":\"tool\"}", &error);
+		g_assert_no_error(error);
+		g_assert_cmpstr(json_object_get_string_member(json_node_get_object(picked), "title"), ==, "Truthy");
+		g_clear_pointer(&picked, json_node_unref);
+		picked = call(client, "items.random", "{\"kind\":\"rom\"}", &error);
+		g_assert_null(picked);
+		g_assert_error(error, LAUNCH_ERROR, LAUNCH_ERROR_NOT_FOUND);
+		g_clear_error(&error);
+	}
+
 	value = call(client, "config.get", "{\"key\":\"ui.theme\"}", &error);
 	g_assert_no_error(error);
 	g_assert_cmpstr(json_node_get_string(value), ==, "catppuccin-mocha");

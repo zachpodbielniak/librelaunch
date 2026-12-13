@@ -25,7 +25,8 @@ typedef enum
 	VIEW_PROVIDER,
 	VIEW_CONTINUE,
 	VIEW_SERVER,
-	VIEW_MEDIA_LIBRARY /* view_arg: "SERVER-ID:LIBRARY-ID" */
+	VIEW_MEDIA_LIBRARY, /* view_arg: "SERVER-ID:LIBRARY-ID" */
+	VIEW_HEALTH         /* items launch_service_check_health() reports */
 } ViewKind;
 
 struct _LaunchGtkWindow
@@ -39,6 +40,9 @@ struct _LaunchGtkWindow
 	GtkWidget            *jump_back;     /* the "Jump back in" row */
 	GtkWidget            *jump_tiles;    /* its tiles */
 	gchar                *jump_ids;      /* the ids it shows, to skip rebuilds */
+	GHashTable           *health;        /* item id -> what is wrong; NULL until checked */
+	guint                 health_counts[3]; /* issues by LaunchHealthKind */
+	guint                 health_timer;  /* the debounced check */
 	LaunchService        *service;
 	LaunchKeymap         *keymap;
 	LaunchCommands       *commands;
@@ -138,6 +142,10 @@ filter_item(
 		break;
 	case VIEW_RUNNING:
 		if (!item_is_running(self, item))
+			return FALSE;
+		break;
+	case VIEW_HEALTH:
+		if (self->health == NULL || !g_hash_table_contains(self->health, launch_item_get_id(item)))
 			return FALSE;
 		break;
 	case VIEW_TAG:
@@ -320,12 +328,45 @@ sort_items(
 	return strcmp(collate_key(x), collate_key(y));
 }
 
+static gchar *item_subtitle(LaunchGtkWindow *self, LaunchItem *item);
+
+/*
+ * the subtitles of the cards and rows on screen, again: a view's
+ * subtitles can differ (Continue watching, Library health) while the
+ * widgets of items in both views are kept, not bound again
+ */
+static void
+resubtitle_cells(
+	LaunchGtkWindow *self,
+	GtkWidget       *view
+){
+	GtkWidget *child;
+
+	for (child = view != NULL ? gtk_widget_get_first_child(view) : NULL; child != NULL;
+	     child = gtk_widget_get_next_sibling(child))
+	{
+		GtkWidget *cell = gtk_widget_get_first_child(child);
+		GtkListItem *list_item = cell != NULL ? g_object_get_data(G_OBJECT(cell), "list-item") : NULL;
+		GtkLabel *subtitle = cell != NULL ? g_object_get_data(G_OBJECT(cell), "subtitle") : NULL;
+		LaunchItem *item = list_item != NULL ? gtk_list_item_get_item(list_item) : NULL;
+
+		if (item != NULL && subtitle != NULL)
+		{
+			g_autofree gchar *text = item_subtitle(self, item);
+
+			gtk_label_set_text(subtitle, text);
+		}
+	}
+}
+
 static void
 refilter(
 	LaunchGtkWindow *self
 ){
 	gtk_filter_changed(GTK_FILTER(self->filter), GTK_FILTER_CHANGE_DIFFERENT);
 	gtk_sorter_changed(GTK_SORTER(self->sorter), GTK_SORTER_CHANGE_DIFFERENT);
+	resubtitle_cells(self, GTK_WIDGET(self->grid));
+	resubtitle_cells(self, GTK_WIDGET(self->list));
 	update_heading(self);
 }
 
@@ -664,6 +705,7 @@ launch_gtk_window_open_minibuffer(
 		g_ptr_array_add(candidates, launch_candidate_new("view:favorites", "Favorites", "view"));
 		g_ptr_array_add(candidates, launch_candidate_new("view:recent", "Recently played", "view"));
 		g_ptr_array_add(candidates, launch_candidate_new("view:running", "Running", "view"));
+		g_ptr_array_add(candidates, launch_candidate_new("view:health", "Library health", "view"));
 		{
 			g_autoptr(GPtrArray) servers = launch_media_manager_list_servers(launch_app_get_media(self->app), NULL);
 			guint s_index;
@@ -880,6 +922,8 @@ on_minibuffer_accepted(
 			set_view(self, VIEW_RUNNING, NULL, "Running");
 		else if (g_strcmp0(value, "view:continue") == 0)
 			set_view(self, VIEW_CONTINUE, NULL, "Continue watching");
+		else if (g_strcmp0(value, "view:health") == 0)
+			launch_gtk_window_run_command(self, "show-health");
 		else if (g_strcmp0(value, "action:media-servers") == 0)
 			launch_gtk_media_servers_present(self);
 		else if (g_str_has_prefix(value, "server:"))
@@ -1168,6 +1212,73 @@ PROMPT_COMMAND(cmd_query, "query")
 PROMPT_COMMAND(cmd_new_collection, "new-collection")
 PROMPT_COMMAND(cmd_add_to_collection, "add-to-collection")
 PROMPT_COMMAND(cmd_describe_bindings, "describe-bindings")
+
+/*
+ * runs launch_service_check_health() and keeps, per item, what is wrong
+ * ("can't launch: …; no cover art"), for the health view, its subtitles
+ * and the sidebar's count
+ */
+static void
+check_health(
+	LaunchGtkWindow *self
+){
+	g_autoptr(GPtrArray) issues = launch_service_check_health(self->service);
+	GHashTable *health = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+	guint i;
+
+	memset(self->health_counts, 0, sizeof(self->health_counts));
+	for (i = 0; i < issues->len; i++)
+	{
+		LaunchHealthIssue *issue = g_ptr_array_index(issues, i);
+		const gchar *before = g_hash_table_lookup(health, issue->item_id);
+		g_autofree gchar *what = NULL;
+
+		if (issue->kind < G_N_ELEMENTS(self->health_counts))
+			self->health_counts[issue->kind]++;
+		what = issue->kind == LAUNCH_HEALTH_CANNOT_LAUNCH ? g_strdup_printf("can't launch: %s", issue->message)
+		                                                  : g_strdup(issue->message);
+		g_hash_table_insert(health, g_strdup(issue->item_id),
+		                    before != NULL ? g_strdup_printf("%s; %s", before, what) : g_steal_pointer(&what));
+	}
+	g_clear_pointer(&self->health, g_hash_table_unref);
+	self->health = health;
+}
+
+static gboolean
+on_health_timer(
+	gpointer user_data
+){
+	LaunchGtkWindow *self = user_data;
+
+	self->health_timer = 0;
+	check_health(self);
+	if (self->view == VIEW_HEALTH)
+		refilter(self);
+	refresh_sidebar(self);
+	return G_SOURCE_REMOVE;
+}
+
+/* a check soon, once changes settle (a scan changes many items) */
+static void
+schedule_health_check(
+	LaunchGtkWindow *self
+){
+	if (self->health_timer != 0)
+		g_source_remove(self->health_timer);
+	self->health_timer = g_timeout_add_seconds(2, on_health_timer, self);
+}
+
+/* show-health: the items with a problem, each saying what */
+COMMAND(cmd_show_health)
+{
+	LaunchGtkWindow *self = WINDOW(user_data);
+
+	(void)argument; (void)error;
+	check_health(self);
+	set_view(self, VIEW_HEALTH, NULL, "Library health");
+	refresh_sidebar(self);
+	return TRUE;
+}
 
 #define VIEW_COMMAND(fn, kind, title) \
 	COMMAND(fn) { (void)argument; (void)error; set_view(WINDOW(user_data), kind, NULL, title); return TRUE; }
@@ -1882,6 +1993,7 @@ register_commands(
 		{ "toggle-watched", "Mark the selected media item watched or unwatched", cmd_toggle_watched },
 		{ "media-servers", "Add, sync and remove media servers (Jellyfin, Plex)", cmd_media_servers },
 		{ "sync-media", "Sync the media servers now", cmd_sync_media },
+		{ "show-health", "Show what is wrong: items that cannot launch, missing covers, duplicates", cmd_show_health },
 		{ "random-item", "Pick something to play (the backlog and the never played first)", cmd_random_item },
 		{ "item-menu", "Show the selected item's menu (as a right click does)", cmd_item_menu },
 		{ "add-item", "Add your own program, script, game or link", cmd_add_item },
@@ -2140,6 +2252,8 @@ popup_item_menu(
 	menu_button(self, box, "folder-new-symbolic", "Add to collection…", "add-to-collection");
 	menu_button(self, box, "document-edit-symbolic", "Edit…", "edit-item");
 	if (!media)
+		menu_button(self, box, "folder-download-symbolic", "Fetch metadata and artwork", "fetch-metadata");
+	if (!media)
 		menu_button(self, box, "document-properties-symbolic", "Edit default profile…", "edit-profile");
 	menu_separator(box);
 	menu_button(self, box, launch_item_get_hidden(item) ? "view-reveal-symbolic" : "view-conceal-symbolic",
@@ -2290,6 +2404,8 @@ item_subtitle(
 	const gchar *kind;
 	LaunchMediaEntry *next;
 
+	if (self->view == VIEW_HEALTH && self->health != NULL && g_hash_table_contains(self->health, launch_item_get_id(item)))
+		return g_strdup(g_hash_table_lookup(self->health, launch_item_get_id(item)));
 	next = self->view == VIEW_CONTINUE && self->continue_entries != NULL
 	       ? g_hash_table_lookup(self->continue_entries, launch_item_get_id(item)) : NULL;
 	if (next != NULL && next->kind == LAUNCH_MEDIA_ENTRY_EPISODE)
@@ -2802,6 +2918,14 @@ refresh_sidebar(
 	gtk_list_box_append(self->sidebar, sidebar_row("document-open-recent-symbolic", "Recently played", NULL,
 	                                               "view:recent"));
 	gtk_list_box_append(self->sidebar, sidebar_row("media-playback-start-symbolic", "Running", NULL, "view:running"));
+	{
+		/* the count of items with a problem, once checked */
+		g_autofree gchar *problems = self->health != NULL ? g_strdup_printf("%u", g_hash_table_size(self->health)) : NULL;
+		gboolean fine = self->health != NULL && g_hash_table_size(self->health) == 0;
+
+		gtk_list_box_append(self->sidebar, sidebar_row(fine ? "emblem-ok-symbolic" : "dialog-warning-symbolic",
+		                                               "Library health", fine ? NULL : problems, "view:health"));
+	}
 
 	/* media servers: continue watching, then each server with its items */
 	{
@@ -3089,6 +3213,7 @@ update_jump_back(
 	if (g_strcmp0(ids->str, self->jump_ids) == 0)
 		return;
 	g_free(self->jump_ids);
+	g_clear_pointer(&self->health, g_hash_table_unref);
 	self->jump_ids = g_strdup(ids->str);
 	while ((child = gtk_widget_get_first_child(self->jump_tiles)) != NULL)
 		gtk_box_remove(GTK_BOX(self->jump_tiles), child);
@@ -3108,6 +3233,13 @@ update_heading(
 	/* an LQL search that does not parse says why instead of a count */
 	if (self->search_error != NULL)
 		count = g_strdup_printf("LQL: %s", self->search_error);
+	else if (self->view == VIEW_HEALTH)
+		count = n_visible(self) == 0
+		        ? g_strdup("Nothing wrong: every item launches, every game has a cover, no titles repeat")
+		        : g_strdup_printf("%u can't launch · %u without a cover · %u duplicates — right click an item to "
+		                          "fix, edit, hide or remove it", self->health_counts[LAUNCH_HEALTH_CANNOT_LAUNCH],
+		                          self->health_counts[LAUNCH_HEALTH_NO_COVER],
+		                          self->health_counts[LAUNCH_HEALTH_DUPLICATE]);
 	else
 		count = g_strdup_printf("%u items", n_visible(self));
 	gtk_label_set_text(self->subheading, count);
@@ -3232,6 +3364,7 @@ on_library_idle(
 	LaunchGtkWindow *self = user_data;
 
 	self->library_idle = 0;
+	schedule_health_check(self);
 	if (self->library_refilter)
 	{
 		self->library_refilter = FALSE;
@@ -3755,6 +3888,7 @@ launch_gtk_window_dispose(
 	g_clear_handle_id(&self->session_timer, g_source_remove);
 	g_clear_handle_id(&self->echo_timeout, g_source_remove);
 	g_clear_handle_id(&self->library_idle, g_source_remove);
+	g_clear_handle_id(&self->health_timer, g_source_remove);
 	g_clear_pointer(&self->collapsed_servers, g_hash_table_unref);
 	if (self->library != NULL)
 		g_signal_handlers_disconnect_by_data(self->library, self);
@@ -3918,6 +4052,8 @@ launch_gtk_window_new(
 	g_signal_connect(launch_app_get_media(self->app), "libraries-changed", G_CALLBACK(on_libraries_changed), self);
 	g_signal_connect(launch_app_get_media(self->app), "continue-changed", G_CALLBACK(on_continue_changed), self);
 	self->session_timer = g_timeout_add_seconds(1, on_session_tick, self);
+	/* the health count, once the window is up */
+	schedule_health_check(self);
 
 	refresh_sidebar(self);
 	refresh_sessions(self);

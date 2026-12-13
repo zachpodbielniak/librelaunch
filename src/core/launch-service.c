@@ -717,6 +717,20 @@ launch_service_get_metadata(
 }
 
 /**
+ * launch_service_get_library:
+ * @self: a #LaunchService
+ *
+ * Returns: (transfer none): the library it launches from
+ */
+LaunchLibrary *
+launch_service_get_library(
+	LaunchService *self
+){
+	g_return_val_if_fail(LAUNCH_IS_SERVICE(self), NULL);
+	return self->library;
+}
+
+/**
  * launch_service_get_providers:
  * @self: a #LaunchService
  *

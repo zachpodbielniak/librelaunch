@@ -353,6 +353,12 @@ launch_library_get_artwork(
 	LaunchArtworkKind  kind
 );
 
+GHashTable *
+launch_library_list_artwork_paths(
+	LaunchLibrary     *self,
+	LaunchArtworkKind  kind
+);
+
 GPtrArray *
 launch_library_list_artwork(
 	LaunchLibrary *self,
